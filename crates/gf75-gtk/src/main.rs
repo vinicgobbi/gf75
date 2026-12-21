@@ -37,6 +37,7 @@ fn main() -> glib::ExitCode {
         Some(window) => window.present(),
         None => window::build(app, false).present(),
     });
+    app.connect_startup(|_| gtk::Window::set_default_icon_name(APP_ID));
     app.connect_command_line(|app, command| {
         let hidden = command.options_dict().contains(session::BACKGROUND_OPTION);
         if !hidden {

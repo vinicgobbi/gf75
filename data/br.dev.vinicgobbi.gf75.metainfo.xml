@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: CC0-1.0 -->
+<component type="desktop-application">
+  <id>br.dev.vinicgobbi.gf75</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+
+  <name>gf75</name>
+  <summary>Control the lighting of the Aula F75 keyboard</summary>
+  <summary xml:lang="pt_BR">Controle a iluminação do teclado Aula F75</summary>
+
+  <description>
+    <p>gf75 controls the RGB lighting of the Epomaker x Aula F75 keyboard and can keep it in sync with the accent color of your desktop.</p>
+    <p xml:lang="pt_BR">O gf75 controla a iluminação RGB do teclado Epomaker x Aula F75 e pode mantê-la igual à cor de destaque do sistema.</p>
+    <ul>
+      <li>Preset colors and a free color picker</li>
+      <li xml:lang="pt_BR">Cores predefinidas e escolha livre de cor</li>
+      <li>Brightness and power control</li>
+      <li xml:lang="pt_BR">Brilho e liga/desliga</li>
+      <li>Automatic sync with the accent color, even with the window closed</li>
+      <li xml:lang="pt_BR">Sincronização automática com a cor de destaque, mesmo com a janela fechada</li>
+    </ul>
+    <p>Lighting can only be changed over the USB cable. The 2.4 GHz receiver and Bluetooth are detected, but not controlled.</p>
+    <p xml:lang="pt_BR">A iluminação só pode ser alterada pelo cabo USB. O receptor 2.4 GHz e o Bluetooth são detectados, mas não controlados.</p>
+    <p>Access to the keyboard requires a udev rule, which the Flatpak version cannot install. See the project page for instructions.</p>
+    <p xml:lang="pt_BR">O acesso ao teclado exige uma regra udev, que a versão Flatpak não consegue instalar. Veja as instruções na página do projeto.</p>
+    <p>This is an independent project, not affiliated with Epomaker or Aula. The interface is available in Brazilian Portuguese only.</p>
+    <p xml:lang="pt_BR">Projeto independente, sem vínculo com Epomaker ou Aula.</p>
+  </description>
+
+  <developer id="br.dev.vinicgobbi">
+    <name>Vinícius Gobbi</name>
+  </developer>
+
+  <launchable type="desktop-id">br.dev.vinicgobbi.gf75.desktop</launchable>
+  <url type="homepage">https://github.com/vinicgobbi/gf75</url>
+  <url type="bugtracker">https://github.com/vinicgobbi/gf75/issues</url>
+  <url type="vcs-browser">https://github.com/vinicgobbi/gf75</url>
+  <url type="help">https://github.com/vinicgobbi/gf75#acesso-ao-teclado</url>
+
+  <branding>
+    <color type="primary" scheme_preference="light">#99c1f1</color>
+    <color type="primary" scheme_preference="dark">#1a5fb4</color>
+  </branding>
+
+  <screenshots>
+    <screenshot type="default">
+      <image>https://raw.githubusercontent.com/vinicgobbi/gf75/main/data/screenshots/principal.png</image>
+      <caption>Color and brightness</caption>
+      <caption xml:lang="pt_BR">Cor e brilho</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/vinicgobbi/gf75/main/data/screenshots/preferencias.png</image>
+      <caption>Background and startup options</caption>
+      <caption xml:lang="pt_BR">Opções de segundo plano e início automático</caption>
+    </screenshot>
+  </screenshots>
+
+  <!-- Preenchido pelo workflow de release. -->
+  <releases>
+  </releases>
+
+  <provides>
+    <binary>gf75</binary>
+  </provides>
+  <requires>
+    <display_length compare="ge">360</display_length>
+  </requires>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+    <control>touch</control>
+  </supports>
+  <content_rating type="oars-1.1"/>
+</component>

@@ -1,0 +1,20 @@
+[tool.commitizen]
+name = "cz_customize"
+version_provider = "cargo"
+tag_format = "v$version"
+# Antes da 1.0.0, uma quebra de compatibilidade sobe a versão minor.
+major_version_zero = true
+update_changelog_on_bump = true
+bump_message = "chore(release): versão $new_version"
+pre_bump_hooks = ["python3 packaging/metainfo_release.py"]
+
+# As mesmas regras dos Conventional Commits, com o changelog em português.
+[tool.commitizen.customize]
+schema_pattern = '(?s)(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\(\S+\))?!?: ([^\n\r]+)((\n\n.*)|(\s*))?$'
+bump_pattern = '^((BREAKING[\-\ ]CHANGE|\w+)(\(.+\))?!?):'
+bump_map = { '^.+!$' = "MAJOR", '^BREAKING[\-\ ]CHANGE' = "MAJOR", '^feat' = "MINOR", '^fix' = "PATCH", '^refactor' = "PATCH", '^perf' = "PATCH" }
+bump_map_major_version_zero = { '^.+!$' = "MINOR", '^BREAKING[\-\ ]CHANGE' = "MINOR", '^feat' = "MINOR", '^fix' = "PATCH", '^refactor' = "PATCH", '^perf' = "PATCH" }
+changelog_pattern = '^(feat|fix|perf)(\(.+\))?!?:'
+commit_parser = '^(?P<change_type>feat|fix|perf)(?:\((?P<scope>[^()\r\n]*)\))?(?P<breaking>!)?:\s(?P<message>.*)?'
+change_type_order = ["Novidades", "Correções", "Desempenho"]
+change_type_map = { feat = "Novidades", fix = "Correções", perf = "Desempenho" }
