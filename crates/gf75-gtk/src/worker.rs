@@ -2,6 +2,8 @@
 
 //! Comunicação com o teclado em uma thread própria, para não travar a interface.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
 use std::time::Duration;
@@ -44,41 +46,60 @@ enum Event {
 
 /// Envia pedidos à thread do teclado.
 #[derive(Clone)]
-pub struct Worker(Sender<Event>);
+pub struct Worker {
+    events: Sender<Event>,
+    /// Gravações pedidas que ainda não terminaram.
+    writes: Arc<AtomicUsize>,
+}
 
 impl Worker {
     /// `on_status` é chamada na thread do teclado.
     pub fn start(on_status: impl Fn(Status) + Send + 'static) -> Self {
         let (sender, events) = mpsc::channel();
         let connections = sender.clone();
+        let writes = Arc::new(AtomicUsize::new(0));
+        let pending = writes.clone();
         thread::spawn(move || {
             let _watcher = Connection::watch(move |connection| {
                 let _ = connections.send(Event::Connection(connection));
             });
-            serve(&events, &mut Cable, on_status);
+            serve(&events, &mut Cable, &pending, on_status);
         });
-        Self(sender)
+        Self {
+            events: sender,
+            writes,
+        }
     }
 
     /// Tenta ler o teclado novamente.
     pub fn retry(&self) {
-        let _ = self.0.send(Event::Retry);
+        let _ = self.events.send(Event::Retry);
     }
 
     /// Atualiza o estado, que pode ter mudado pelo próprio teclado.
     pub fn refresh(&self) {
-        let _ = self.0.send(Event::Refresh);
+        let _ = self.events.send(Event::Refresh);
     }
 
     /// Grava os ajustes no teclado.
     pub fn apply(&self, change: Change) {
-        let _ = self.0.send(Event::Apply(change));
+        self.writes.fetch_add(1, Ordering::SeqCst);
+        if self.events.send(Event::Apply(change)).is_err() {
+            self.writes.fetch_sub(1, Ordering::SeqCst);
+        }
     }
 
-    /// Espera a gravação em andamento, para o app não encerrar no meio dela.
+    /// Espera as gravações pedidas, para o app não encerrar no meio delas.
+    ///
+    /// Uma leitura em andamento não segura o encerramento: interrompê-la não
+    /// altera o teclado, e esperar por ela atrasa a saída do processo, que
+    /// recusaria quem tentasse abrir o app de novo nesse meio-tempo.
     pub fn finish(&self) {
+        if self.writes.load(Ordering::SeqCst) == 0 {
+            return;
+        }
         let (sender, done) = mpsc::channel();
-        if self.0.send(Event::Finish(sender)).is_ok() {
+        if self.events.send(Event::Finish(sender)).is_ok() {
             let _ = done.recv_timeout(FINISH_TIMEOUT);
         }
     }
@@ -110,7 +131,12 @@ impl Device for Cable {
 }
 
 /// Atende os eventos até que todos os remetentes sejam descartados.
-fn serve(events: &Receiver<Event>, device: &mut impl Device, on_status: impl Fn(Status)) {
+fn serve(
+    events: &Receiver<Event>,
+    device: &mut impl Device,
+    writes: &AtomicUsize,
+    on_status: impl Fn(Status),
+) {
     let mut connection = Connection::Disconnected;
     let mut next = events.recv().ok();
     while let Some(first) = next.take() {
@@ -118,6 +144,7 @@ fn serve(events: &Receiver<Event>, device: &mut impl Device, on_status: impl Fn(
         let mut announce = false;
         let mut change: Option<Change> = None;
         let mut finished = None;
+        let mut requests = 0;
         for event in std::iter::once(first).chain(events.try_iter()) {
             match event {
                 Event::Connection(new) => {
@@ -127,7 +154,10 @@ fn serve(events: &Receiver<Event>, device: &mut impl Device, on_status: impl Fn(
                 }
                 Event::Retry => announce = true,
                 Event::Refresh => {}
-                Event::Apply(new) => change = Some(change.unwrap_or_default().then(new)),
+                Event::Apply(new) => {
+                    requests += 1;
+                    change = Some(change.unwrap_or_default().then(new));
+                }
                 Event::Finish(done) => finished = Some(done),
             }
         }
@@ -142,6 +172,8 @@ fn serve(events: &Receiver<Event>, device: &mut impl Device, on_status: impl Fn(
                 on_status(Status::ApplyFailed(describe(&error)));
             }
         }
+        // Gravados ou descartados, esses pedidos já não estão pendentes.
+        writes.fetch_sub(requests, Ordering::SeqCst);
 
         if let Some(done) = finished {
             let _ = done.send(());
@@ -247,13 +279,48 @@ mod tests {
     /// Entrega todos os eventos de uma vez, como se tivessem se acumulado.
     fn run(device: &mut Fake, batch: Vec<Event>) -> Vec<Status> {
         let (sender, events) = mpsc::channel();
+        // Conta como `Worker::apply`, antes de enviar.
+        let writes = AtomicUsize::new(
+            batch
+                .iter()
+                .filter(|event| matches!(event, Event::Apply(_)))
+                .count(),
+        );
         for event in batch {
             sender.send(event).unwrap();
         }
         drop(sender);
         let statuses = RefCell::new(Vec::new());
-        serve(&events, device, |status| statuses.borrow_mut().push(status));
+        serve(&events, device, &writes, |status| {
+            statuses.borrow_mut().push(status)
+        });
+        assert_eq!(writes.into_inner(), 0, "pedido de gravação ainda pendente");
         statuses.into_inner()
+    }
+
+    #[test]
+    fn encerrar_sem_gravacoes_nao_espera_a_leitura() {
+        let (events, received) = mpsc::channel();
+        let worker = Worker {
+            events,
+            writes: Arc::default(),
+        };
+        worker.refresh();
+        let start = std::time::Instant::now();
+        worker.finish();
+        assert!(start.elapsed() < Duration::from_millis(100));
+        assert!(matches!(received.try_recv(), Ok(Event::Refresh)));
+        assert!(received.try_recv().is_err(), "não pede para terminar");
+
+        // Com uma gravação pendente, espera a thread chegar ao pedido de terminar.
+        let writes = worker.writes.clone();
+        let serving = thread::spawn(move || {
+            serve(&received, &mut Fake::default(), &writes, |_| {});
+        });
+        worker.apply(Change::default());
+        worker.finish();
+        assert_eq!(worker.writes.load(Ordering::SeqCst), 0);
+        serving.join().unwrap();
     }
 
     #[test]
