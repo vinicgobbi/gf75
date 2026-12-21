@@ -289,6 +289,16 @@ Só avançar para o passo seguinte se o anterior tiver o resultado esperado.
 3. Conferir se efeito e brilho correspondem ao que o teclado mostra.
 4. Salvar um backup local dos dois blocos.
 
+A ferramenta `probe` executa esses passos. Sem argumentos, ela só mostra o que
+seria enviado:
+
+```sh
+cargo run -p gf75-core --example probe
+cargo run -p gf75-core --example probe -- --executar
+```
+
+O backup fica em `backups/`, que o git ignora.
+
 ### Gravação ([#5](https://github.com/vinicgobbi/gf75/issues/5))
 
 Exige autorização do mantenedor e outro teclado à mão.
