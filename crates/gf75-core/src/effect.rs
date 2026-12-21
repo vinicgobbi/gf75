@@ -27,8 +27,8 @@ const NAMES: [&str; 17] = [
     "Rotating storm",
 ];
 
-/// Efeitos já testados no teclado de referência.
-const VALIDATED: &[u8] = &[];
+/// Efeitos testados no teclado de referência. O 9, o 14 e o 18 não acenderam.
+const VALIDATED: &[u8] = &[2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 15, 16, 17];
 
 impl Effect {
     pub const MAX_SPEED: u8 = 4;
