@@ -70,7 +70,7 @@ if apache:
 if problems:
     sys.exit("\n".join(problems))
 
-print("Bibliotecas Rust embutidas no gf75 e suas licenças.")
+print("Bibliotecas Rust embutidas no GF75 e suas licenças.")
 print("A biblioteca padrão do Rust também está incluída, sob MIT OR Apache-2.0.")
 for text, names in texts.items():
     print("\n" + "=" * 80)

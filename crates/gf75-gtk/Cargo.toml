@@ -1,6 +1,6 @@
 [package]
 name = "gf75-gtk"
-description = "Interface GTK4/libadwaita do gf75"
+description = "Interface GTK4/libadwaita do GF75"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

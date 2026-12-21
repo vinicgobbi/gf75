@@ -44,7 +44,7 @@ fn describe_in_english(error: &Error) -> String {
             format!("{count} compatible keyboards found; connect only one")
         }
         Error::PermissionDenied(node) => {
-            format!("no permission to access {node}; install the gf75 udev rule")
+            format!("no permission to access {node}; install the GF75 udev rule")
         }
         Error::UnexpectedDescriptor => {
             "the HID descriptor is not the one expected for the F75".into()

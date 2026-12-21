@@ -18,7 +18,7 @@ pub fn preferences_dialog(preferences: &Preferences) -> adw::PreferencesDialog {
 
 pub fn about_dialog() -> adw::AboutDialog {
     adw::AboutDialog::builder()
-        .application_name("gf75")
+        .application_name("GF75")
         .application_icon(crate::APP_ID)
         .version(env!("CARGO_PKG_VERSION"))
         .developer_name("Vinícius Gobbi")

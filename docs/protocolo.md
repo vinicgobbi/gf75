@@ -1,7 +1,7 @@
 # Protocolo de iluminação do F75
 
 Este documento reúne o que se sabe sobre o protocolo usado para controlar a
-iluminação do Epomaker x Aula F75 pelo cabo USB. Ele define o que o gf75 pode
+iluminação do Epomaker x Aula F75 pelo cabo USB. Ele define o que o GF75 pode
 enviar ao teclado.
 
 > **Situação:** levantado a partir de fontes públicas e validado no teclado de
@@ -58,7 +58,7 @@ reduz a dúvida, mas não equivale a confirmações independentes.
 
 ### Modos de conexão
 
-| Modo | VID:PID | Confiança | Suporte no gf75 |
+| Modo | VID:PID | Confiança | Suporte no GF75 |
 |---|---|---|---|
 | Cabo USB | `258a:010c` | Observado | Iluminação |
 | Dongle 2.4 GHz | `3554:fa09` | Observado | Apenas detecção |
@@ -89,7 +89,7 @@ comando `0x82` e aceita apenas estes valores:
 | `03 00 00 00 00 c6` | Aceita pela fonte, sem indicar o modelo | Baixo |
 
 Não há comprovação de que os outros modelos com `258a:010c` respondam com valores
-diferentes. O gf75 só deve aceitar a assinatura confirmada no teclado de
+diferentes. O GF75 só deve aceitar a assinatura confirmada no teclado de
 referência.
 
 ### Interfaces HID
@@ -153,7 +153,7 @@ No teclado de referência, uma leitura da paleta veio com o cabeçalho
 `21 00 00 00 01 00 00 02`, em vez de `06 8a 00 00 01 00 00 02`. Os pedidos eram
 enviados sem intervalo entre si. A causa não foi comprovada, mas o f75-studio
 relata que o software oficial espera 20 ms antes de cada pedido, e o cloudglides,
-que ele repete a leitura até 5 vezes. Por isso o gf75 usa um intervalo maior e
+que ele repete a leitura até 5 vezes. Por isso o GF75 usa um intervalo maior e
 aceita até duas releituras.
 
 ### Gravação
@@ -165,7 +165,7 @@ aceita até duas releituras.
 
 ## Comandos permitidos
 
-Nenhum outro comando pode ser enviado pelo gf75.
+Nenhum outro comando pode ser enviado pelo GF75.
 
 | Função | Comando | Subcomando | Tamanho | Confiança |
 |---|---|---|---|---|
@@ -211,7 +211,7 @@ Teste no teclado de referência: ao trocar pelo próprio teclado do efeito 6
 (animado) para a cor fixa, com outra cor, só os bytes 10 (`06` para `01`) e 59
 (`31` para `33`) mudaram. A paleta permaneceu igual.
 
-O bloco também guarda opções sem relação com o gf75, como suspensão e função do
+O bloco também guarda opções sem relação com o GF75, como suspensão e função do
 botão giratório. **Todos os outros bytes devem ser preservados.**
 
 ## Paleta (512 bytes)
@@ -234,7 +234,7 @@ assinatura do modelo.
 
 ### Cor livre
 
-Nenhuma fonte descreve um espaço reservado para uma cor livre. O gf75 usa a
+Nenhuma fonte descreve um espaço reservado para uma cor livre. O GF75 usa a
 primeira posição da cor fixa, que de fábrica é vermelha. Enquanto a cor livre
 estiver gravada, ela ocupa o lugar do vermelho nesse efeito.
 
@@ -262,7 +262,7 @@ ser ligados antes de gravar uma cor.
 
 O cloudglides observou que alterar o efeito leva a configuração para a memória
 flash em cerca de 600 ms. Como esse tipo de memória tem um número limitado de
-gravações, o gf75 não deve gravar enquanto o usuário arrasta um controle, nem
+gravações, o GF75 não deve gravar enquanto o usuário arrasta um controle, nem
 regravar um estado igual ao atual.
 
 ## Efeitos nativos
@@ -279,7 +279,7 @@ comando novo: basta mudar o byte 10 da configuração.
 Nem todo efeito aceita uma cor escolhida pelo usuário. Alguns usam um padrão de
 cores próprio, definido pelo firmware.
 
-1. Nos efeitos com **padrão próprio**, o gf75 só seleciona o efeito e, depois de
+1. Nos efeitos com **padrão próprio**, o GF75 só seleciona o efeito e, depois de
    validados, ajusta brilho e velocidade. Ele nunca altera o índice de cor nem a
    paleta.
 2. Se as fontes divergirem sobre um efeito aceitar cor, ele é tratado como padrão
@@ -476,7 +476,7 @@ O sinowealth-kb-tool usa o report `0x05` da interface 1 para colocar teclados
 dessa família em modo de gravação de firmware, e lista o F75 como compatível. O
 mesmo report existe no descritor do teclado de referência.
 
-O gf75 não deve enviar nem solicitar esse report em nenhuma circunstância.
+O GF75 não deve enviar nem solicitar esse report em nenhuma circunstância.
 
 ### Comandos fora do escopo
 
@@ -500,7 +500,7 @@ projetos que controlam a iluminação por ele, mas o risco relatado é alto:
 - Os blocos dos dois modos são parecidos, mas não idênticos: o projeto encontrou
   8 bytes diferentes entre os 128.
 
-Sem comprovação própria de que é seguro, o gf75 não envia nada pelo dongle, nem
+Sem comprovação própria de que é seguro, o GF75 não envia nada pelo dongle, nem
 mesmo consultas. A presença do receptor também não prova que o teclado está ligado.
 A reavaliação está na issue [#23](https://github.com/vinicgobbi/gf75/issues/23).
 
@@ -508,7 +508,7 @@ A reavaliação está na issue [#23](https://github.com/vinicgobbi/gf75/issues/2
 
 O f75-studio relata que as respostas chegam incompletas por Bluetooth e que o
 tráfego de configuração atrapalha a digitação. Segundo ele, o software oficial
-também não oferece esse modo. O gf75 apenas detecta a conexão.
+também não oferece esse modo. O GF75 apenas detecta a conexão.
 
 ## Plano de validação
 

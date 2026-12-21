@@ -59,7 +59,7 @@ impl fmt::Display for Error {
             Self::Ambiguous(n) => write!(f, "{n} teclados compatíveis encontrados; conecte só um"),
             Self::PermissionDenied(node) => write!(
                 f,
-                "sem permissão para acessar {node}; instale a regra udev do gf75"
+                "sem permissão para acessar {node}; instale a regra udev do GF75"
             ),
             Self::UnexpectedDescriptor => {
                 write!(f, "o descritor HID não corresponde ao esperado para o F75")
