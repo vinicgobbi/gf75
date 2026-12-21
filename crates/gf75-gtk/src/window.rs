@@ -2,18 +2,24 @@
 
 use std::cell::{Cell, OnceCell, RefCell};
 use std::rc::Rc;
+use std::time::Duration;
 
 use adw::prelude::*;
 use gf75_core::Change;
 use gtk::{gio, glib};
 
+use crate::accent::Accent;
 use crate::controls::Controls;
+use crate::dialog::preferences_dialog;
 use crate::preferences::Preferences;
 use crate::worker::{Status, Worker};
 
 const PERMISSION_HELP: &str = "https://github.com/vinicgobbi/gf75#acesso-ao-teclado";
 const USE_CABLE: &str = "A iluminação só pode ser controlada pelo cabo USB. \
     Conecte o cabo e coloque a chave lateral do teclado no modo com fio.";
+
+/// Trocas seguidas da cor do sistema viram uma gravação só.
+const SYNC_DELAY: Duration = Duration::from_millis(500);
 
 thread_local! {
     /// Conteúdo da janela, acessado só pela thread da interface.
@@ -27,20 +33,35 @@ struct Content {
     /// A última escolha só é oferecida na primeira leitura após abrir o app.
     offered: Cell<bool>,
     offer: RefCell<Option<adw::Toast>>,
+    /// A cor do sistema mudou ou o cabo foi reconectado, e falta acompanhar.
+    sync_due: Cell<bool>,
+    accent_known: Cell<bool>,
+    sync_timer: RefCell<Option<glib::SourceId>>,
+    apply: Rc<dyn Fn(Change)>,
 }
 
 impl Content {
     fn new(preferences: Preferences, on_apply: impl Fn(Change) + 'static) -> Rc<Self> {
-        let choices = preferences.clone();
+        let (choices, sync) = (preferences.clone(), preferences.clone());
+        let apply: Rc<dyn Fn(Change)> = Rc::new(move |change| {
+            choices.save_choice(&change);
+            on_apply(change);
+        });
+        let on_click = apply.clone();
         Rc::new(Self {
             toasts: adw::ToastOverlay::new(),
-            controls: Controls::new(move |change| {
-                choices.save_choice(&change);
-                on_apply(change);
-            }),
+            controls: Controls::new(
+                preferences.sync(),
+                move |on| sync.set_sync(on),
+                move |change| on_click(change),
+            ),
             preferences,
             offered: Cell::default(),
             offer: RefCell::default(),
+            sync_due: Cell::default(),
+            accent_known: Cell::default(),
+            sync_timer: RefCell::default(),
+            apply,
         })
     }
 
@@ -58,6 +79,9 @@ impl Content {
                 if !self.controls.has_edits() {
                     self.dismiss_offer();
                 }
+                if self.sync_timer.borrow().is_none() {
+                    self.sync_if_due();
+                }
             }
             Status::ApplyFailed(error) => {
                 let toast = adw::Toast::new(&format!("Não foi possível aplicar: {error}"));
@@ -67,11 +91,52 @@ impl Content {
                 self.toasts.add_toast(toast);
             }
             other => {
+                if matches!(
+                    other,
+                    Status::Disconnected | Status::Receiver | Status::Bluetooth
+                ) {
+                    self.sync_due.set(true);
+                }
                 self.controls.reset();
                 self.dismiss_offer();
                 self.controls.apply.set_visible(false);
                 self.set_child(message_page(other).upcast_ref());
             }
+        }
+    }
+
+    /// A primeira cor, lida ao abrir o app, só é oferecida. As trocas seguintes
+    /// vão sozinhas para o teclado.
+    fn set_accent(self: &Rc<Self>, accent: Accent) {
+        let first = !self.accent_known.replace(true);
+        self.controls.set_accent(accent);
+        if !self.controls.has_edits() {
+            self.dismiss_offer();
+        }
+        if first {
+            self.sync_if_due();
+            return;
+        }
+        self.sync_due.set(true);
+        let weak = Rc::downgrade(self);
+        let timer = glib::timeout_add_local_once(SYNC_DELAY, move || {
+            if let Some(content) = weak.upgrade() {
+                content.sync_timer.take();
+                content.sync_if_due();
+            }
+        });
+        if let Some(previous) = self.sync_timer.replace(Some(timer)) {
+            previous.remove();
+        }
+    }
+
+    /// Leva a cor do sistema ao teclado sem esperar o clique em "Aplicar".
+    fn sync_if_due(&self) {
+        if self.controls.is_ready()
+            && self.sync_due.replace(false)
+            && let Some(change) = self.controls.sync_change()
+        {
+            (self.apply)(change);
         }
     }
 
@@ -90,7 +155,7 @@ impl Content {
         toast.connect_button_clicked(move |_| {
             if let Some(content) = weak.upgrade() {
                 content.preferences.forget_choice();
-                content.controls.offer(Change::default());
+                content.controls.keep_current();
             }
         });
         self.toasts.add_toast(toast.clone());
@@ -105,6 +170,17 @@ impl Content {
 
     fn view(&self) -> adw::ToolbarView {
         let header = adw::HeaderBar::new();
+        let menu = gio::Menu::new();
+        menu.append(Some("Preferências"), Some("win.preferences"));
+        menu.append(Some("Encerrar"), Some("app.quit"));
+        header.pack_end(
+            &gtk::MenuButton::builder()
+                .icon_name("open-menu-symbolic")
+                .tooltip_text("Menu Principal")
+                .menu_model(&menu)
+                .primary(true)
+                .build(),
+        );
         header.pack_end(&self.controls.apply);
         let view = adw::ToolbarView::builder().content(&self.toasts).build();
         view.add_top_bar(&header);
@@ -119,7 +195,9 @@ impl Content {
     }
 }
 
-pub fn show(app: &adw::Application) {
+/// Cria a janela sem mostrá-la. Com `hidden`, a cor do sistema é aplicada na
+/// primeira leitura, porque não há ninguém para clicar em "Aplicar".
+pub fn build(app: &adw::Application, hidden: bool) -> adw::ApplicationWindow {
     let worker = Worker::start(|status| {
         glib::idle_add_once(move || {
             CONTENT.with(|content| {
@@ -131,8 +209,20 @@ pub fn show(app: &adw::Application) {
     });
 
     let changes = worker.clone();
-    let content = Content::new(Preferences::load(), move |change| changes.apply(change));
+    let preferences = Preferences::load();
+    let content = Content::new(preferences.clone(), move |change| changes.apply(change));
+    content.sync_due.set(hidden);
     content.show(&Status::Reading);
+
+    let accent = Rc::downgrade(&content);
+    glib::spawn_future_local(async move {
+        Accent::watch(|color| {
+            if let Some(content) = accent.upgrade() {
+                content.set_accent(color);
+            }
+        })
+        .await;
+    });
 
     let view = content.view();
     let window = adw::ApplicationWindow::builder()
@@ -148,6 +238,8 @@ pub fn show(app: &adw::Application) {
         let _ = slot.set(content);
     });
 
+    keep_in_background(&window, preferences.clone());
+
     let refresh = worker.clone();
     window.connect_is_active_notify(move |window| {
         if window.is_active() {
@@ -157,6 +249,11 @@ pub fn show(app: &adw::Application) {
     window.add_action_entries([
         gio::ActionEntry::builder("retry")
             .activate(move |_, _, _| worker.retry())
+            .build(),
+        gio::ActionEntry::builder("preferences")
+            .activate(move |window: &adw::ApplicationWindow, _, _| {
+                preferences_dialog(&preferences).present(Some(window));
+            })
             .build(),
         gio::ActionEntry::builder("permission-help")
             .activate(|window: &adw::ApplicationWindow, _, _| {
@@ -168,7 +265,19 @@ pub fn show(app: &adw::Application) {
             })
             .build(),
     ]);
-    window.present();
+    window
+}
+
+/// Com a opção ligada, fechar só esconde a janela, e a sincronização continua.
+fn keep_in_background(window: &adw::ApplicationWindow, preferences: Preferences) {
+    window.connect_close_request(move |window| {
+        if preferences.background() {
+            window.set_visible(false);
+            glib::Propagation::Stop
+        } else {
+            glib::Propagation::Proceed
+        }
+    });
 }
 
 /// Telas sem controles, para quando o teclado não está pronto.
@@ -250,7 +359,7 @@ fn buttons(items: &[(&str, &str, bool)]) -> gtk::Box {
 
 #[cfg(test)]
 mod tests {
-    use std::time::{Duration, Instant};
+    use std::time::Instant;
 
     use gf75_core::{Lighting, Mode, Rgb};
 
@@ -307,6 +416,159 @@ mod tests {
         assert!(!content.controls.has_edits());
         assert_eq!(content.preferences.choice(), Change::default());
         assert_eq!(applied.get(), None);
+
+        // Com a cor do sistema ligada, ela vale no lugar da última cor.
+        let (preferences, _) = crate::preferences::tests::in_memory();
+        preferences.save_choice(&choice);
+        preferences.set_sync(true);
+        let content = Content::new(preferences, |_| {});
+        content.show(&ready(yellow));
+        assert!(content.offer.borrow().is_some());
+        content.set_accent(Accent::Color(yellow));
+        assert!(!content.controls.has_edits());
+        assert!(content.offer.borrow().is_none());
+        assert!(content.preferences.sync());
+    }
+
+    /// O portal desta sessão precisa responder pelo laço principal do GTK.
+    fn check_portal() {
+        let accent = Rc::new(Cell::new(Accent::Loading));
+        let record = accent.clone();
+        let task = glib::spawn_future_local(Accent::watch(move |color| record.set(color)));
+        wait(Duration::from_secs(1));
+        eprintln!("cor de destaque: {:?}", accent.get());
+        assert_ne!(accent.get(), Accent::Loading);
+        task.abort();
+    }
+
+    fn check_sync() {
+        let blue = Rgb::new(0x35, 0x84, 0xe4);
+        let orange = Rgb::new(0xed, 0x5b, 0x00);
+        let green = Rgb::new(0x3a, 0x94, 0x4a);
+        let ready = |color| {
+            Status::Ready(Lighting {
+                mode: Mode::Fixed,
+                color: Some(color),
+                brightness: 9,
+                custom_slot: color,
+            })
+        };
+        let open = |synced| {
+            let (preferences, _) = crate::preferences::tests::in_memory();
+            preferences.set_sync(synced);
+            let applied = Rc::new(RefCell::new(Vec::new()));
+            let record = applied.clone();
+            let content = Content::new(preferences, move |change: Change| {
+                record.borrow_mut().push(change.color.unwrap());
+            });
+            (content, applied)
+        };
+
+        // Ao abrir, a cor só é oferecida. Trocas seguidas geram um só envio.
+        let (content, applied) = open(true);
+        content.show(&ready(blue));
+        content.set_accent(Accent::Color(orange));
+        wait(SYNC_DELAY * 2);
+        assert_eq!(applied.take(), []);
+        assert!(content.controls.has_edits());
+        for color in [blue, orange, green] {
+            content.set_accent(Accent::Color(color));
+            // Uma releitura no meio não antecipa o envio.
+            content.show(&ready(blue));
+        }
+        assert_eq!(applied.take(), []);
+        wait(SYNC_DELAY * 2);
+        assert_eq!(applied.take(), [green]);
+
+        // Se falhar, não insiste sozinho.
+        content.show(&Status::ApplyFailed("falha".into()));
+        content.show(&ready(blue));
+        content.show(&ready(blue));
+        assert_eq!(applied.take(), []);
+
+        // Reconectar aplica uma vez, e só se a cor for outra.
+        content.show(&Status::Disconnected);
+        content.show(&Status::Reading);
+        content.show(&ready(blue));
+        content.show(&ready(blue));
+        assert_eq!(applied.take(), [green]);
+        content.show(&Status::Bluetooth);
+        content.show(&ready(green));
+        assert_eq!(applied.take(), []);
+
+        // Uma troca com o teclado desconectado vale ao reconectar.
+        content.show(&Status::Disconnected);
+        content.set_accent(Accent::Color(orange));
+        wait(SYNC_DELAY * 2);
+        assert_eq!(applied.take(), []);
+        content.show(&ready(green));
+        assert_eq!(applied.take(), [orange]);
+
+        // Conectar antes de o portal responder também funciona.
+        let (content, applied) = open(true);
+        content.show(&Status::Disconnected);
+        content.show(&ready(blue));
+        assert_eq!(applied.take(), []);
+        content.set_accent(Accent::Color(green));
+        assert_eq!(applied.take(), [green]);
+
+        // Iniciado sem janela, aplica já na primeira leitura.
+        let (content, applied) = open(true);
+        content.sync_due.set(true);
+        content.show(&Status::Reading);
+        content.set_accent(Accent::Color(green));
+        content.show(&ready(blue));
+        assert_eq!(applied.take(), [green]);
+
+        // Com a opção desligada, nada é enviado.
+        let (content, applied) = open(false);
+        content.sync_due.set(true);
+        content.show(&ready(blue));
+        for color in [green, orange] {
+            content.set_accent(Accent::Color(color));
+        }
+        wait(SYNC_DELAY * 2);
+        content.show(&Status::Disconnected);
+        content.show(&ready(blue));
+        assert_eq!(applied.take(), []);
+        assert!(!content.controls.has_edits());
+    }
+
+    fn check_background() {
+        let (preferences, _) = crate::preferences::tests::in_memory();
+        let app = adw::Application::builder()
+            .application_id(crate::APP_ID)
+            .flags(gio::ApplicationFlags::NON_UNIQUE)
+            .build();
+        app.register(gio::Cancellable::NONE).unwrap();
+        let window = adw::ApplicationWindow::builder().application(&app).build();
+        keep_in_background(&window, preferences.clone());
+        window.present();
+        wait(Duration::from_millis(200));
+
+        // Ligada: fechar esconde, e o app reencontra a mesma janela.
+        preferences.set_background(true);
+        window.close();
+        wait(Duration::from_millis(200));
+        assert!(!window.is_visible());
+        assert_eq!(app.active_window().as_ref(), Some(window.upcast_ref()));
+        window.present();
+        assert!(window.is_visible());
+
+        // Desligada: fechar remove a única janela, o que encerra o app.
+        preferences.set_background(false);
+        window.close();
+        wait(Duration::from_millis(200));
+        assert!(app.windows().is_empty());
+    }
+
+    fn wait(time: Duration) {
+        let context = glib::MainContext::default();
+        let start = Instant::now();
+        while start.elapsed() < time {
+            context.iteration(false);
+            std::thread::sleep(Duration::from_millis(5));
+        }
     }
 
     /// Gera uma imagem de cada estado, para conferência visual:
@@ -321,6 +583,10 @@ mod tests {
         // O GTK só aceita uma thread, então as duas conferências ficam no mesmo teste.
         crate::controls::tests::check_controls();
         check_last_choice();
+        check_portal();
+        check_sync();
+        check_background();
+        crate::dialog::tests::check_dialog(|| wait(Duration::from_millis(100)));
 
         let lighting = Lighting {
             mode: Mode::Fixed,
@@ -340,6 +606,7 @@ mod tests {
             ),
             ("cabo", Status::Ready(lighting)),
             ("ultima-escolha", Status::Ready(lighting)),
+            ("preferencias", Status::Ready(lighting)),
             (
                 "predefinida",
                 Status::Ready(Lighting {
@@ -366,6 +633,10 @@ mod tests {
                 });
             }
             let content = Content::new(preferences, |_| {});
+            content.set_accent(match name {
+                "efeito" => Accent::Unavailable,
+                _ => Accent::Color(Rgb::new(0x35, 0x84, 0xe4)),
+            });
             content.show(&status);
             if let Some(page) = content.toasts.child().and_downcast::<adw::StatusPage>()
                 && let Some(icon) = page.icon_name().filter(|icon| !icon.is_empty())
@@ -379,13 +650,12 @@ mod tests {
                 .content(&content.view())
                 .build();
             window.present();
-
-            let context = glib::MainContext::default();
-            let start = Instant::now();
-            while start.elapsed() < Duration::from_millis(400) {
-                context.iteration(false);
-                std::thread::sleep(Duration::from_millis(5));
+            if name == "preferencias" {
+                let (preferences, _) = crate::preferences::tests::in_memory();
+                preferences_dialog(&preferences).present(Some(&window));
             }
+
+            wait(Duration::from_millis(400));
             let (width, height) = (window.width(), window.height());
             let snapshot = gtk::Snapshot::new();
             gtk::WidgetPaintable::new(Some(&window)).snapshot(

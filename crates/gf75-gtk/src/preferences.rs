@@ -11,6 +11,9 @@ use crate::APP_ID;
 const COLOR: &str = "color";
 const BRIGHTNESS: &str = "brightness";
 const ORIGINAL_SLOT: &str = "original-slot-color";
+const SYNC: &str = "sync-accent-color";
+const BACKGROUND: &str = "run-in-background";
+const AUTOSTART: &str = "autostart";
 
 /// Sem o esquema instalado, o app funciona, mas não guarda nada.
 #[derive(Clone, Default)]
@@ -25,6 +28,11 @@ impl Preferences {
         Self(
             schema.map(|schema| gio::Settings::new_full(&schema, gio::SettingsBackend::NONE, None)),
         )
+    }
+
+    /// Se há onde guardar as escolhas.
+    pub fn is_available(&self) -> bool {
+        self.0.is_some()
     }
 
     /// Última cor e último brilho aplicados pelo app.
@@ -54,6 +62,39 @@ impl Preferences {
             settings.reset(COLOR);
             settings.reset(BRIGHTNESS);
         }
+    }
+
+    /// Se a cor do teclado deve seguir a cor de destaque do sistema.
+    pub fn sync(&self) -> bool {
+        self.0
+            .as_ref()
+            .is_some_and(|settings| settings.boolean(SYNC))
+    }
+
+    pub fn set_sync(&self, on: bool) {
+        self.set(SYNC, on);
+    }
+
+    /// Se fechar a janela deve manter o app em execução.
+    pub fn background(&self) -> bool {
+        self.0
+            .as_ref()
+            .is_some_and(|settings| settings.boolean(BACKGROUND))
+    }
+
+    pub fn set_background(&self, on: bool) {
+        self.set(BACKGROUND, on);
+    }
+
+    /// Última escolha aceita pelo sistema para o início automático.
+    pub fn autostart(&self) -> bool {
+        self.0
+            .as_ref()
+            .is_some_and(|settings| settings.boolean(AUTOSTART))
+    }
+
+    pub fn set_autostart(&self, on: bool) {
+        self.set(AUTOSTART, on);
     }
 
     /// Guarda a cor da posição livre só na primeira vez, antes de o app trocá-la.
@@ -137,6 +178,16 @@ pub mod tests {
         assert_eq!(preferences.color(ORIGINAL_SLOT), Some(RED));
         preferences.forget_choice();
         assert_eq!(preferences.color(ORIGINAL_SLOT), Some(RED));
+    }
+
+    #[test]
+    fn guarda_a_sincronizacao() {
+        let (preferences, _) = in_memory();
+        assert!(!preferences.sync());
+        preferences.set_sync(true);
+        assert!(preferences.sync());
+        preferences.forget_choice();
+        assert!(preferences.sync(), "não faz parte da última escolha");
     }
 
     #[test]
