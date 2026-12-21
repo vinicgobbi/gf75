@@ -10,6 +10,7 @@ use gtk::{gio, glib};
 
 use crate::accent::Accent;
 use crate::controls::Controls;
+use crate::dialog::preferences_dialog;
 use crate::preferences::Preferences;
 use crate::worker::{Status, Worker};
 
@@ -194,7 +195,9 @@ impl Content {
     }
 }
 
-pub fn show(app: &adw::Application) {
+/// Cria a janela sem mostrá-la. Com `hidden`, a cor do sistema é aplicada na
+/// primeira leitura, porque não há ninguém para clicar em "Aplicar".
+pub fn build(app: &adw::Application, hidden: bool) -> adw::ApplicationWindow {
     let worker = Worker::start(|status| {
         glib::idle_add_once(move || {
             CONTENT.with(|content| {
@@ -208,6 +211,7 @@ pub fn show(app: &adw::Application) {
     let changes = worker.clone();
     let preferences = Preferences::load();
     let content = Content::new(preferences.clone(), move |change| changes.apply(change));
+    content.sync_due.set(hidden);
     content.show(&Status::Reading);
 
     let accent = Rc::downgrade(&content);
@@ -261,7 +265,7 @@ pub fn show(app: &adw::Application) {
             })
             .build(),
     ]);
-    window.present();
+    window
 }
 
 /// Com a opção ligada, fechar só esconde a janela, e a sincronização continua.
@@ -274,27 +278,6 @@ fn keep_in_background(window: &adw::ApplicationWindow, preferences: Preferences)
             glib::Propagation::Proceed
         }
     });
-}
-
-fn preferences_dialog(preferences: &Preferences) -> adw::PreferencesDialog {
-    let background = adw::SwitchRow::builder()
-        .title("Continuar em Segundo Plano")
-        .subtitle(
-            "Fechar a janela mantém a sincronização com a cor do sistema. \
-             Para sair, abra o app e escolha Encerrar no menu.",
-        )
-        .build();
-    preferences.bind_background(&background);
-
-    let group = adw::PreferencesGroup::new();
-    group.add(&background);
-    let page = adw::PreferencesPage::new();
-    page.add(&group);
-    let dialog = adw::PreferencesDialog::builder()
-        .title("Preferências")
-        .build();
-    dialog.add(&page);
-    dialog
 }
 
 /// Telas sem controles, para quando o teclado não está pronto.
@@ -529,8 +512,17 @@ mod tests {
         content.set_accent(Accent::Color(green));
         assert_eq!(applied.take(), [green]);
 
+        // Iniciado sem janela, aplica já na primeira leitura.
+        let (content, applied) = open(true);
+        content.sync_due.set(true);
+        content.show(&Status::Reading);
+        content.set_accent(Accent::Color(green));
+        content.show(&ready(blue));
+        assert_eq!(applied.take(), [green]);
+
         // Com a opção desligada, nada é enviado.
         let (content, applied) = open(false);
+        content.sync_due.set(true);
         content.show(&ready(blue));
         for color in [green, orange] {
             content.set_accent(Accent::Color(color));
@@ -543,7 +535,7 @@ mod tests {
     }
 
     fn check_background() {
-        let (preferences, settings) = crate::preferences::tests::in_memory();
+        let (preferences, _) = crate::preferences::tests::in_memory();
         let app = adw::Application::builder()
             .application_id(crate::APP_ID)
             .flags(gio::ApplicationFlags::NON_UNIQUE)
@@ -554,12 +546,8 @@ mod tests {
         window.present();
         wait(Duration::from_millis(200));
 
-        // Ligada pela chave: fechar esconde, e o app reencontra a mesma janela.
-        let row = adw::SwitchRow::new();
-        preferences.bind_background(&row);
-        assert!(!row.is_active() && !preferences.background());
-        row.set_active(true);
-        assert!(settings.boolean("run-in-background"));
+        // Ligada: fechar esconde, e o app reencontra a mesma janela.
+        preferences.set_background(true);
         window.close();
         wait(Duration::from_millis(200));
         assert!(!window.is_visible());
@@ -568,7 +556,7 @@ mod tests {
         assert!(window.is_visible());
 
         // Desligada: fechar remove a única janela, o que encerra o app.
-        row.set_active(false);
+        preferences.set_background(false);
         window.close();
         wait(Duration::from_millis(200));
         assert!(app.windows().is_empty());
@@ -598,6 +586,7 @@ mod tests {
         check_portal();
         check_sync();
         check_background();
+        crate::dialog::tests::check_dialog(|| wait(Duration::from_millis(100)));
 
         let lighting = Lighting {
             mode: Mode::Fixed,

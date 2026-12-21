@@ -13,6 +13,7 @@ const BRIGHTNESS: &str = "brightness";
 const ORIGINAL_SLOT: &str = "original-slot-color";
 const SYNC: &str = "sync-accent-color";
 const BACKGROUND: &str = "run-in-background";
+const AUTOSTART: &str = "autostart";
 
 /// Sem o esquema instalado, o app funciona, mas não guarda nada.
 #[derive(Clone, Default)]
@@ -27,6 +28,11 @@ impl Preferences {
         Self(
             schema.map(|schema| gio::Settings::new_full(&schema, gio::SettingsBackend::NONE, None)),
         )
+    }
+
+    /// Se há onde guardar as escolhas.
+    pub fn is_available(&self) -> bool {
+        self.0.is_some()
     }
 
     /// Última cor e último brilho aplicados pelo app.
@@ -76,12 +82,19 @@ impl Preferences {
             .is_some_and(|settings| settings.boolean(BACKGROUND))
     }
 
-    /// Liga a opção de segundo plano a uma chave da interface.
-    pub fn bind_background(&self, row: &adw::SwitchRow) {
-        match &self.0 {
-            Some(settings) => settings.bind(BACKGROUND, row, "active").build(),
-            None => row.set_sensitive(false),
-        }
+    pub fn set_background(&self, on: bool) {
+        self.set(BACKGROUND, on);
+    }
+
+    /// Última escolha aceita pelo sistema para o início automático.
+    pub fn autostart(&self) -> bool {
+        self.0
+            .as_ref()
+            .is_some_and(|settings| settings.boolean(AUTOSTART))
+    }
+
+    pub fn set_autostart(&self, on: bool) {
+        self.set(AUTOSTART, on);
     }
 
     /// Guarda a cor da posição livre só na primeira vez, antes de o app trocá-la.
