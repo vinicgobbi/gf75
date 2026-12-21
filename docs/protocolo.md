@@ -268,7 +268,7 @@ regravar um estado igual ao atual.
 ## Efeitos nativos
 
 > **Situação:** 14 efeitos validados no teclado de referência em 2026-12-21, para a
-> issue [#20](https://github.com/vinicgobbi/gf75/issues/20). O app ainda não os
+> issue [#20](https://github.com/vinicgobbi/gf75/issues/20). São os únicos que o app
 > oferece.
 
 São animações executadas pelo próprio firmware. Escolher uma não exige nenhum

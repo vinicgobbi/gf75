@@ -15,8 +15,8 @@
     <ul>
       <li>Preset colors and a free color picker</li>
       <li xml:lang="pt_BR">Cores predefinidas e escolha livre de cor</li>
-      <li>Brightness and power control</li>
-      <li xml:lang="pt_BR">Brilho e liga/desliga</li>
+      <li>Fourteen of the keyboard's own effects, with brightness and speed</li>
+      <li xml:lang="pt_BR">Quatorze efeitos do próprio teclado, com brilho e velocidade</li>
       <li>Automatic sync with the accent color, even with the window closed</li>
       <li xml:lang="pt_BR">Sincronização automática com a cor de destaque, mesmo com a janela fechada</li>
     </ul>
@@ -47,8 +47,8 @@
     <screenshot type="default">
       <image>https://raw.githubusercontent.com/vinicgobbi/gf75/main/data/screenshots/main.png</image>
       <image xml:lang="pt_BR">https://raw.githubusercontent.com/vinicgobbi/gf75/main/data/screenshots/principal.png</image>
-      <caption>Color and brightness</caption>
-      <caption xml:lang="pt_BR">Cor e brilho</caption>
+      <caption>Effect, color, brightness and speed</caption>
+      <caption xml:lang="pt_BR">Efeito, cor, brilho e velocidade</caption>
     </screenshot>
     <screenshot>
       <image>https://raw.githubusercontent.com/vinicgobbi/gf75/main/data/screenshots/preferences.png</image>
