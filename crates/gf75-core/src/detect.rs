@@ -16,7 +16,11 @@ const BUS_USB: u32 = 0x03;
 const BUS_BLUETOOTH: u32 = 0x05;
 const CABLE: Id = (BUS_USB, 0x258a, 0x010c);
 const RECEIVER: Id = (BUS_USB, 0x3554, 0xfa09);
-const BLUETOOTH: Id = (BUS_BLUETOOTH, 0x3554, 0xfa08);
+/// "AULA-F75 5.0 KB" e "AULA-F75 3.0 KB".
+const BLUETOOTH: [Id; 2] = [
+    (BUS_BLUETOOTH, 0x3554, 0xfa07),
+    (BUS_BLUETOOTH, 0x3554, 0xfa08),
+];
 const LIGHTING_INTERFACE: &str = "/input1";
 
 /// Barramento, fabricante e produto.
@@ -48,12 +52,11 @@ impl Connection {
     /// O cabo tem prioridade por ser o único modo com controle. O receptor fica
     /// por último porque pode estar conectado com o teclado em outro modo.
     fn from_nodes(nodes: &[Node]) -> Self {
-        let present = |id| nodes.iter().any(|node| node.id == id);
         if nodes.iter().any(Node::is_lighting) {
             Self::Cable
-        } else if present(BLUETOOTH) {
+        } else if nodes.iter().any(|node| BLUETOOTH.contains(&node.id)) {
             Self::Bluetooth
-        } else if present(RECEIVER) {
+        } else if nodes.iter().any(|node| node.id == RECEIVER) {
             Self::Receiver
         } else {
             Self::Disconnected
@@ -129,7 +132,7 @@ fn scan(root: &Path) -> Result<Vec<Node>, Error> {
             let device = entry.path().join("device");
             let uevent = fs::read_to_string(device.join("uevent")).ok()?;
             let id = parse_id(property(&uevent, "HID_ID")?)?;
-            [CABLE, RECEIVER, BLUETOOTH].contains(&id).then_some(())?;
+            (id == CABLE || id == RECEIVER || BLUETOOTH.contains(&id)).then_some(())?;
             Some(Node {
                 name: entry.file_name().into_string().ok()?,
                 id,
@@ -175,7 +178,8 @@ mod tests {
     const CABLE_KEYS: (&str, &str) = ("0003:0000258A:0000010C", "usb-1/input0");
     const CABLE_LIGHTS: (&str, &str) = ("0003:0000258A:0000010C", "usb-1/input1");
     const DONGLE: (&str, &str) = ("0003:00003554:0000FA09", "usb-2/input1");
-    const WIRELESS: (&str, &str) = ("0005:00003554:0000FA08", "aa:bb:cc:dd:ee:ff");
+    const WIRELESS: (&str, &str) = ("0005:00003554:0000FA07", "aa:bb:cc:dd:ee:ff");
+    const WIRELESS_3_0: (&str, &str) = ("0005:00003554:0000FA08", "aa:bb:cc:dd:ee:ff");
     const MOUSE: (&str, &str) = ("0005:0000046D:0000B034", "aa:bb:cc:dd:ee:00");
 
     /// Imita `/sys/class/hidraw` em um diretório temporário.
@@ -237,6 +241,7 @@ mod tests {
             (&[MOUSE, CABLE_KEYS, CABLE_LIGHTS], Connection::Cable),
             (&[DONGLE, MOUSE], Connection::Receiver),
             (&[WIRELESS], Connection::Bluetooth),
+            (&[WIRELESS_3_0], Connection::Bluetooth),
         ] {
             assert_eq!(FakeSys::with(devices).detect(), expected, "{devices:?}");
         }
