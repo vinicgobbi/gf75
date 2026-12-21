@@ -11,7 +11,7 @@ const REPORT_ID: u8 = 0x06;
 const HEADER_LEN: usize = 8;
 const TRAILER: [u8; 2] = [0x5a, 0xa5];
 /// Índice de cor do modo multicolorido.
-const MULTICOLOR: u8 = 7;
+pub(crate) const MULTICOLOR: u8 = 7;
 
 pub(crate) type Report = [u8; REPORT_LEN];
 
@@ -286,12 +286,13 @@ impl Config {
 
     /// Mesma configuração com a cor fixa ativa, usando a primeira cor da paleta.
     pub fn with_first_fixed_color(&self) -> Self {
-        self.with_palette_color(FixedColor::First)
+        self.with_palette_color(0)
     }
 
-    pub(crate) fn with_palette_color(&self, color: FixedColor) -> Self {
+    /// `index` é a posição da cor na paleta, de 0 a 6.
+    pub(crate) fn with_palette_color(&self, index: u8) -> Self {
         let mut next = self.with_fixed_effect();
-        next.0[59] = (next.0[59] & 0xf0) | color.index();
+        next.0[59] = (next.0[59] & 0xf0) | index;
         next
     }
 
@@ -373,6 +374,11 @@ impl Config {
         Some(self.0[effect_offset(effect)?])
     }
 
+    /// Velocidade do efeito, de 0 a 4 nos valores conhecidos.
+    pub fn speed(&self, effect: u8) -> Option<u8> {
+        Some(self.0[effect_offset(effect)? + 1] >> 4)
+    }
+
     /// Índice da cor do efeito na paleta. O valor 7 é o modo multicolorido.
     pub fn color_index(&self, effect: u8) -> Option<u8> {
         Some(self.0[effect_offset(effect)? + 1] & 0x0f)
@@ -380,24 +386,6 @@ impl Config {
 
     pub const fn as_bytes(&self) -> &[u8; 128] {
         &self.0
-    }
-}
-
-/// Posição da cor fixa na paleta.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum FixedColor {
-    /// Usada pelo gf75 para a cor livre. É a única que ele altera.
-    First,
-    /// Uma das outras seis, de 1 a 6.
-    Factory(u8),
-}
-
-impl FixedColor {
-    const fn index(self) -> u8 {
-        match self {
-            Self::First => 0,
-            Self::Factory(index) => index,
-        }
     }
 }
 
@@ -414,11 +402,10 @@ impl Palette {
         Ok(Self(bytes))
     }
 
-    /// Posição que já tem a cor, sem contar a primeira, que é reservada à cor livre.
-    pub(crate) fn find_factory(&self, color: Rgb) -> Option<FixedColor> {
-        (1..=6)
-            .find(|&index| self.color(1, index) == Some(color))
-            .map(FixedColor::Factory)
+    /// Posição do efeito que já tem a cor, sem contar a primeira, que é reservada
+    /// à cor livre.
+    pub(crate) fn find_factory(&self, effect: u8, color: Rgb) -> Option<u8> {
+        (1..=6).find(|&index| self.color(effect, index) == Some(color))
     }
 
     /// Cor na posição que o gf75 usa para a cor livre. De fábrica, vermelho.

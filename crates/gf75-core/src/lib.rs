@@ -17,6 +17,6 @@ pub use color::Rgb;
 pub use detect::{Connection, Watcher};
 pub use effect::Effect;
 pub use error::Error;
-pub use keyboard::{Change, Keyboard, Lighting, Mode, Snapshot};
+pub use keyboard::{Change, Keyboard, Lighting, Mode, Settings, Snapshot, Style};
 pub use protocol::{Config, Palette, ReadCommand, Signature, WriteCommand};
 pub use transport::DeviceNode;

@@ -57,6 +57,11 @@ impl Effect {
         !matches!(self.0, 3 | 15 | 16 | 17)
     }
 
+    /// Se os LEDs só acendem enquanto as teclas são pressionadas.
+    pub const fn is_reactive(self) -> bool {
+        matches!(self.0, 4 | 7 | 12)
+    }
+
     pub fn is_validated(self) -> bool {
         VALIDATED.contains(&self.0)
     }

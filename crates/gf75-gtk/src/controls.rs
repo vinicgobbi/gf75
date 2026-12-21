@@ -9,7 +9,7 @@ use std::f64::consts::TAU;
 use std::rc::Rc;
 
 use adw::prelude::*;
-use gf75_core::{Change, Lighting, Mode, Rgb};
+use gf75_core::{Change, Effect, Lighting, Mode, Rgb, Style};
 use gtk::{gdk, glib};
 
 use crate::accent::Accent;
@@ -30,20 +30,61 @@ const PRESETS: [((&str, &str), Rgb); 10] = [
     (("White", "Branco"), Rgb::new(0xff, 0xff, 0xff)),
 ];
 
+/// Amostra do modo multicolorido.
+const RAINBOW: [Rgb; 6] = [
+    Rgb::new(0xff, 0x00, 0x00),
+    Rgb::new(0xff, 0xff, 0x00),
+    Rgb::new(0x00, 0xff, 0x00),
+    Rgb::new(0x00, 0xff, 0xff),
+    Rgb::new(0x00, 0x00, 0xff),
+    Rgb::new(0xff, 0x00, 0xff),
+];
+
+/// Nomes dos efeitos nativos validados, pelo número.
+const EFFECTS: [(u8, (&str, &str)); 14] = [
+    (2, ("Breathing", "Respiração")),
+    (3, ("Color Cycle", "Ciclo de Cores")),
+    (4, ("Row Trail", "Rastro na Linha")),
+    (5, ("Rain", "Chuva")),
+    (6, ("Swirl", "Redemoinho")),
+    (7, ("Ripple", "Ondulação")),
+    (8, ("Twinkle", "Pisca-Pisca")),
+    (10, ("Back and Forth", "Vaivém")),
+    (11, ("Neon", "Neon")),
+    (12, ("Key Reaction", "Reação às Teclas")),
+    (13, ("Center Wave", "Onda Central")),
+    (15, ("Color Wheel", "Roda de Cores")),
+    (16, ("Waterfall", "Cachoeira")),
+    (17, ("Color Circles", "Círculos de Cores")),
+];
+
 pub struct Controls {
     pub page: adw::PreferencesPage,
     /// Fica na barra de título.
     pub apply: gtk::Button,
     power: adw::SwitchRow,
+    effect: adw::ComboRow,
+    effect_names: gtk::StringList,
+    /// Na mesma ordem da lista em `effect`.
+    styles: Vec<Style>,
+    colors: adw::PreferencesGroup,
     sync: adw::SwitchRow,
+    grid: gtk::FlowBox,
     presets: Vec<(gtk::ToggleButton, Rgb)>,
+    multicolor: gtk::ToggleButton,
+    multicolor_cell: gtk::FlowBoxChild,
     custom: gtk::ColorDialogButton,
     brightness_row: adw::ActionRow,
     brightness: gtk::Scale,
+    speed_row: adw::ActionRow,
+    /// De 1 a 5, um a mais que no teclado.
+    speed: gtk::Scale,
     /// Último estado lido do teclado.
     saved: Cell<Option<Lighting>>,
     /// Ajustes ainda não gravados.
     edits: Cell<Change>,
+    /// Efeito a mostrar, e a ligar, enquanto os LEDs estão desligados.
+    last_style: Cell<Style>,
     /// Se a cor deve seguir a do sistema. Vale só quando há uma cor em `accent`.
     synced: Cell<bool>,
     accent: Cell<Accent>,
@@ -61,6 +102,26 @@ impl Controls {
     ) -> Rc<Self> {
         let power = adw::SwitchRow::builder()
             .title(tr("Lighting", "Iluminação"))
+            .build();
+
+        let styles: Vec<Style> = std::iter::once(Style::Fixed)
+            .chain(
+                EFFECTS
+                    .iter()
+                    .filter_map(|(number, _)| Effect::new(*number).map(Style::Effect)),
+            )
+            .collect();
+        let names: Vec<&str> = std::iter::once(tr("Solid Color", "Cor Fixa"))
+            .chain(
+                EFFECTS
+                    .iter()
+                    .map(|(_, (english, portuguese))| tr(english, portuguese)),
+            )
+            .collect();
+        let effect_names = gtk::StringList::new(&names);
+        let effect = adw::ComboRow::builder()
+            .title(tr("Effect", "Efeito"))
+            .model(&effect_names)
             .build();
 
         let sync = adw::SwitchRow::builder()
@@ -84,11 +145,22 @@ impl Controls {
                 .halign(gtk::Align::Center)
                 .build();
             button.update_property(&[gtk::accessible::Property::Label(name)]);
-            button.set_child(Some(&swatch(color, &button)));
+            button.set_child(Some(&swatch(Some(color), &button)));
             button.set_group(presets.first().map(|(first, _)| first));
             grid.append(&button);
             presets.push((button, color));
         }
+        let name = tr("Multicolor", "Multicolorido");
+        let multicolor = gtk::ToggleButton::builder()
+            .tooltip_text(name)
+            .css_classes(["circular", "flat"])
+            .halign(gtk::Align::Center)
+            .build();
+        multicolor.update_property(&[gtk::accessible::Property::Label(name)]);
+        multicolor.set_child(Some(&swatch(None, &multicolor)));
+        multicolor.set_group(presets.first().map(|(first, _)| first));
+        let multicolor_cell = gtk::FlowBoxChild::builder().child(&multicolor).build();
+        grid.append(&multicolor_cell);
         // O foco fica nos botões, não nas células que os contêm.
         let mut cell = grid.first_child();
         while let Some(widget) = cell {
@@ -111,16 +183,11 @@ impl Controls {
             .build();
         custom_row.add_suffix(&custom);
 
-        let brightness = gtk::Scale::with_range(gtk::Orientation::Horizontal, 1.0, 9.0, 1.0);
-        brightness.set_draw_value(true);
-        brightness.set_value_pos(gtk::PositionType::Left);
-        brightness.set_width_request(200);
-        brightness.set_hexpand(true);
-        brightness.update_property(&[gtk::accessible::Property::Label(tr("Brightness", "Brilho"))]);
-        let brightness_row = adw::ActionRow::builder()
-            .title(tr("Brightness", "Brilho"))
-            .build();
-        brightness_row.add_suffix(&brightness);
+        let (brightness_row, brightness) = scale_row(tr("Brightness", "Brilho"), 9.0);
+        let (speed_row, speed) = scale_row(
+            tr("Speed", "Velocidade"),
+            f64::from(Effect::MAX_SPEED) + 1.0,
+        );
 
         let keyboard = adw::PreferencesGroup::new();
         keyboard.add(
@@ -130,6 +197,7 @@ impl Controls {
                 .build(),
         );
         keyboard.add(&power);
+        keyboard.add(&effect);
         let colors = adw::PreferencesGroup::builder()
             .title(tr("Color", "Cor"))
             .build();
@@ -143,6 +211,7 @@ impl Controls {
         colors.add(&custom_row);
         let level = adw::PreferencesGroup::new();
         level.add(&brightness_row);
+        level.add(&speed_row);
 
         let page = adw::PreferencesPage::new();
         page.add(&keyboard);
@@ -163,13 +232,23 @@ impl Controls {
             page,
             apply,
             power,
+            effect,
+            effect_names,
+            styles,
+            colors,
             sync,
+            grid,
             presets,
+            multicolor,
+            multicolor_cell,
             custom,
             brightness_row,
             brightness,
+            speed_row,
+            speed,
             saved: Cell::default(),
             edits: Cell::default(),
+            last_style: Cell::new(Style::Fixed),
             synced: Cell::new(synced),
             accent: Cell::default(),
             updating: Cell::default(),
@@ -186,6 +265,22 @@ impl Controls {
             if let Some(controls) = weak.upgrade() {
                 let on = row.is_active();
                 controls.edit(|edits| edits.power = Some(on));
+            }
+        });
+
+        let weak = Rc::downgrade(self);
+        self.effect.connect_selected_notify(move |row| {
+            if let Some(controls) = weak.upgrade() {
+                // Sem um efeito, foi escolhido o modo desconhecido, que já está em uso.
+                let style = controls.styles.get(row.selected() as usize).copied();
+                // Os ajustes pendentes eram do efeito anterior. Escolher liga os LEDs.
+                controls.edit(|edits| {
+                    *edits = Change {
+                        power: Some(true),
+                        style,
+                        ..Change::default()
+                    };
+                });
             }
         });
 
@@ -213,6 +308,20 @@ impl Controls {
             });
         }
 
+        let weak = Rc::downgrade(self);
+        self.multicolor.connect_clicked(move |_| {
+            if let Some(controls) = weak.upgrade()
+                && !controls.updating.get()
+            {
+                controls.set_synced(false);
+                controls.edit(|edits| {
+                    edits.color = None;
+                    edits.multicolor = true;
+                    edits.power = Some(true);
+                });
+            }
+        });
+
         // Só muda quando o usuário confirma a cor na janela de escolha.
         let weak = Rc::downgrade(self);
         self.custom.connect_rgba_notify(move |button| {
@@ -231,12 +340,21 @@ impl Controls {
         });
 
         let weak = Rc::downgrade(self);
+        self.speed.connect_change_value(move |_, _, value| {
+            if let Some(controls) = weak.upgrade() {
+                let speed = value.round().clamp(1.0, 5.0) as u8 - 1;
+                controls.edit(|edits| edits.speed = Some(speed));
+            }
+            glib::Propagation::Stop
+        });
+
+        let weak = Rc::downgrade(self);
         self.apply.connect_clicked(move |button| {
             if let Some(controls) = weak.upgrade() {
                 // Voltam a responder quando o teclado for relido.
                 button.set_sensitive(false);
                 controls.page.set_sensitive(false);
-                on_apply(controls.edits.get());
+                on_apply(controls.request());
             }
         });
     }
@@ -262,8 +380,42 @@ impl Controls {
     fn show_color(&self, color: Rgb) {
         self.edit(|edits| {
             edits.color = Some(color);
+            edits.multicolor = false;
             edits.power = Some(true);
         });
+    }
+
+    /// Efeito aceso no teclado ou, com os LEDs desligados, o que será ligado.
+    /// `None` em um modo que o app não controla.
+    fn saved_style(&self) -> Option<Style> {
+        let saved = self.saved.get()?;
+        match saved.mode {
+            Mode::Off => Some(self.last_style.get()),
+            _ => saved.style(),
+        }
+    }
+
+    /// Efeito mostrado nos controles, com os ajustes por cima.
+    fn style(&self) -> Option<Style> {
+        let edits = self.edits.get();
+        edits
+            .style
+            .or_else(|| self.saved_style())
+            .or(edits.color.map(|_| Style::Fixed))
+    }
+
+    /// Ajustes a enviar, dizendo sempre a que efeito se referem.
+    fn request(&self) -> Change {
+        let edits = self.edits.get();
+        let only_off = edits
+            == Change {
+                power: Some(false),
+                ..Change::default()
+            };
+        Change {
+            style: self.style().filter(|_| !only_off),
+            ..edits
+        }
     }
 
     fn set_synced(&self, on: bool) {
@@ -272,19 +424,23 @@ impl Controls {
         }
     }
 
-    /// Se o teclado e a cor do sistema já são conhecidos.
+    /// Se o teclado e a cor do sistema já são conhecidos e nada está sendo gravado.
     pub fn is_ready(&self) -> bool {
-        self.saved.get().is_some() && self.accent.get() != Accent::Loading
+        self.saved.get().is_some()
+            && self.accent.get() != Accent::Loading
+            && self.page.is_sensitive()
     }
 
     /// Ajuste que leva a cor do sistema ao teclado, se a opção estiver ligada.
     ///
-    /// Com os LEDs desligados ou em um efeito escolhido no próprio teclado, não
-    /// há nada a acompanhar.
+    /// Com os LEDs desligados ou em um efeito com cores próprias, não há nada a
+    /// acompanhar.
     pub fn sync_change(&self) -> Option<Change> {
         let color = self.accent.get().color().filter(|_| self.synced.get())?;
         let saved = self.saved.get()?;
-        (saved.mode == Mode::Fixed && saved.color != Some(color)).then(|| Change {
+        let style = saved.style().filter(|style| style.accepts_color())?;
+        (saved.settings(style).color != Some(color)).then(|| Change {
+            style: Some(style),
             color: Some(color),
             ..Change::default()
         })
@@ -323,6 +479,9 @@ impl Controls {
 
     /// Recebe o estado lido do teclado, mantendo os ajustes ainda não gravados.
     pub fn update(&self, lighting: &Lighting) {
+        if let Some(style) = lighting.style() {
+            self.last_style.set(style);
+        }
         self.saved.set(Some(*lighting));
         self.page.set_sensitive(true);
         self.render();
@@ -355,46 +514,129 @@ impl Controls {
             return;
         };
         let saved_on = saved.mode != Mode::Off;
-        // Em outro efeito, a cor guardada não é a que os LEDs mostram.
-        let saved_color = saved.color.filter(|_| saved.mode != Mode::Other);
+        let mut edits = self.edits.get();
+        let on = edits.power.unwrap_or(saved_on);
+
+        if !saved_on {
+            // O teclado não guarda qual efeito estava em uso ao desligar.
+            if let Some(style) = edits.style.take() {
+                self.last_style.set(style);
+            }
+            edits.style = Some(self.last_style.get()).filter(|style| on && *style != Style::Fixed);
+        } else if edits.style == saved.style() {
+            edits.style = None;
+        }
 
         // Um ajuste igual ao que já está no teclado deixa de ser ajuste.
-        let mut edits = self.edits.get();
+        self.edits.set(edits);
+        let target = self.style();
+        let accepts_color = target.is_none_or(Style::accepts_color);
+        let is_effect = matches!(target, Some(Style::Effect(_)));
+        let current = target.map(|style| saved.settings(style));
+        // Em um modo desconhecido, a cor guardada não é a que os LEDs mostram.
+        let saved_color = current
+            .filter(|_| saved.mode != Mode::Other || edits.style.is_some())
+            .and_then(|settings| settings.color);
         edits.color = accent
             .or(edits.color)
-            .filter(|color| Some(*color) != saved_color);
-        let on = edits.power.unwrap_or(saved_on);
+            .filter(|color| accepts_color && Some(*color) != saved_color);
+        edits.multicolor &=
+            is_effect && accepts_color && edits.color.is_none() && saved_color.is_some();
+        edits.brightness = edits
+            .brightness
+            .filter(|level| current.is_none_or(|settings| settings.brightness != *level));
+        edits.speed = edits
+            .speed
+            .filter(|speed| is_effect && current.is_some_and(|settings| settings.speed != *speed));
+        if !on && is_effect {
+            // Os ajustes de um efeito só podem ser gravados com ele aceso.
+            edits = Change {
+                style: edits.style,
+                ..Change::default()
+            };
+        }
         // Uma cor sozinha ligaria os LEDs, então "desligado" precisa ir junto.
         let keep_off = !on && edits.color.is_some();
         edits.power = (on != saved_on || keep_off).then_some(on);
-        edits.brightness = edits.brightness.filter(|level| *level != saved.brightness);
         self.edits.set(edits);
 
-        let color = edits.color.or(saved_color);
-        let other_effect = saved.mode == Mode::Other && edits.color.is_none();
+        let style = self.style();
+        let color = edits
+            .color
+            .or(saved_color.filter(|_| style.is_some() && !edits.multicolor));
+        let multicolor = is_effect && accepts_color && color.is_none();
 
         self.updating.set(true);
         self.power.set_active(on);
-        self.power.set_subtitle(if on && other_effect {
+        self.power.set_subtitle(if on && style.is_none() {
             tr(
-                "A keyboard effect is in use. Choosing a color replaces it.",
-                "Um efeito do teclado está em uso. Escolher uma cor o substitui.",
+                "The keyboard is in a mode gf75 does not control. Choosing an effect or a color replaces it.",
+                "O teclado está em um modo que o gf75 não controla. Escolher um efeito ou uma cor o substitui.",
             )
         } else {
             ""
         });
+        // O último item só existe com o teclado em um modo desconhecido.
+        let unknown = self.styles.len() as u32;
+        let has_unknown = self.effect_names.n_items() > unknown;
+        if saved.mode == Mode::Other && !has_unknown {
+            self.effect_names
+                .append(tr("Other Keyboard Mode", "Outro Modo do Teclado"));
+        }
+        self.effect.set_selected(
+            style
+                .and_then(|style| self.styles.iter().position(|item| *item == style))
+                .map_or(unknown, |index| index as u32),
+        );
+        if saved.mode != Mode::Other && has_unknown {
+            self.effect_names.remove(unknown);
+        }
+        self.effect.set_subtitle(match style {
+            Some(Style::Effect(effect)) if effect.is_reactive() => tr(
+                "Lights up only while you type",
+                "Só acende enquanto você digita",
+            ),
+            Some(style) if !style.accepts_color() => {
+                tr("Uses its own colors", "Usa as próprias cores")
+            }
+            _ => "",
+        });
+        self.colors.set_visible(accepts_color);
+        self.multicolor_cell.set_visible(is_effect);
+        // Com o multicolorido são 11, em duas linhas parecidas.
+        self.grid
+            .set_max_children_per_line(if is_effect { 6 } else { 10 });
         for (button, preset) in &self.presets {
             button.set_active(color == Some(*preset));
         }
+        self.multicolor.set_active(multicolor);
         if let Some(color) = color {
             self.custom.set_rgba(&to_rgba(color));
         }
-        self.brightness_row.set_sensitive(on && !other_effect);
+        self.brightness_row.set_sensitive(on && style.is_some());
+        self.speed_row.set_sensitive(on);
+        self.speed_row.set_visible(is_effect);
+        // Em um modo desconhecido, sem uma cor escolhida, mostra os da cor fixa.
+        let shown = current.unwrap_or_else(|| saved.settings(Style::Fixed));
         self.brightness
-            .set_value(f64::from(edits.brightness.unwrap_or(saved.brightness)));
+            .set_value(f64::from(edits.brightness.unwrap_or(shown.brightness)));
+        self.speed
+            .set_value(f64::from(edits.speed.unwrap_or(shown.speed)) + 1.0);
         self.apply.set_sensitive(!edits.is_empty());
         self.updating.set(false);
     }
+}
+
+fn scale_row(title: &str, max: f64) -> (adw::ActionRow, gtk::Scale) {
+    let scale = gtk::Scale::with_range(gtk::Orientation::Horizontal, 1.0, max, 1.0);
+    scale.set_draw_value(true);
+    scale.set_value_pos(gtk::PositionType::Left);
+    scale.set_width_request(200);
+    scale.set_hexpand(true);
+    scale.update_property(&[gtk::accessible::Property::Label(title)]);
+    let row = adw::ActionRow::builder().title(title).build();
+    row.add_suffix(&scale);
+    (row, scale)
 }
 
 fn to_rgba(color: Rgb) -> gdk::RGBA {
@@ -409,7 +651,8 @@ fn from_rgba(rgba: &gdk::RGBA) -> Rgb {
 }
 
 /// Amostra decorativa, marcada quando o botão está ativo. O nome da cor fica nele.
-fn swatch(color: Rgb, button: &gtk::ToggleButton) -> gtk::DrawingArea {
+/// Sem uma cor, mostra várias.
+fn swatch(color: Option<Rgb>, button: &gtk::ToggleButton) -> gtk::DrawingArea {
     let area = gtk::DrawingArea::builder()
         .content_width(28)
         .content_height(28)
@@ -423,20 +666,39 @@ fn swatch(color: Rgb, button: &gtk::ToggleButton) -> gtk::DrawingArea {
     });
     let button = button.downgrade();
     area.set_draw_func(move |_, context, width, height| {
-        let [r, g, b] = [color.r, color.g, color.b].map(|channel| f64::from(channel) / 255.0);
         let (x, y) = (f64::from(width) / 2.0, f64::from(height) / 2.0);
-        context.arc(x, y, x.min(y) - 0.5, 0.0, TAU);
-        context.set_source_rgb(r, g, b);
-        let _ = context.fill_preserve();
+        let radius = x.min(y) - 0.5;
+        let channels =
+            |color: Rgb| [color.r, color.g, color.b].map(|channel| f64::from(channel) / 255.0);
+        // Preto ou branco, o que contrastar mais com a cor.
+        let mut ink = 0.0;
+        if let Some(color) = color {
+            let [r, g, b] = channels(color);
+            if 0.299 * r + 0.587 * g + 0.114 * b <= 0.5 {
+                ink = 1.0;
+            }
+            context.arc(x, y, radius, 0.0, TAU);
+            context.set_source_rgb(r, g, b);
+            let _ = context.fill();
+        } else {
+            let slice = TAU / RAINBOW.len() as f64;
+            for (index, color) in RAINBOW.into_iter().enumerate() {
+                let [r, g, b] = channels(color);
+                let start = slice * index as f64;
+                context.move_to(x, y);
+                context.arc(x, y, radius, start, start + slice);
+                context.set_source_rgb(r, g, b);
+                let _ = context.fill();
+            }
+        }
+        context.new_path();
+        context.arc(x, y, radius, 0.0, TAU);
         // Contorno para as cores claras aparecerem no tema claro.
         context.set_source_rgba(0.0, 0.0, 0.0, 0.25);
         context.set_line_width(1.0);
         let _ = context.stroke();
 
         if button.upgrade().is_some_and(|button| button.is_active()) {
-            // Preto ou branco, o que contrastar mais com a cor.
-            let luminance = 0.299 * r + 0.587 * g + 0.114 * b;
-            let ink = if luminance > 0.5 { 0.0 } else { 1.0 };
             context.set_source_rgb(ink, ink, ink);
             context.set_line_width(3.0);
             context.move_to(x - 6.0, y);
@@ -450,6 +712,8 @@ fn swatch(color: Rgb, button: &gtk::ToggleButton) -> gtk::DrawingArea {
 
 #[cfg(test)]
 pub mod tests {
+    use gf75_core::Settings;
+
     use super::*;
 
     #[test]
@@ -478,6 +742,7 @@ pub mod tests {
             color,
             brightness,
             custom_slot: PRESETS[0].1,
+            effects: Default::default(),
         };
         let move_to = |value: f64| {
             let _: bool = controls
@@ -510,16 +775,17 @@ pub mod tests {
         assert_eq!(sent.take(), []);
         controls.apply.emit_clicked();
         let expected = Change {
-            power: None,
+            style: Some(Style::Fixed),
             color: Some(blue),
             brightness: Some(4),
+            ..Change::default()
         };
         assert_eq!(sent.take(), [expected]);
         assert!(!controls.apply.is_sensitive() && !controls.page.is_sensitive());
 
         // Se falhar, os ajustes continuam prontos para tentar de novo.
         controls.update(&lighting(Mode::Fixed, Some(PRESETS[2].1), 9));
-        assert_eq!(controls.edits.get(), expected);
+        assert_eq!(controls.request(), expected);
         assert!(controls.apply.is_sensitive() && controls.page.is_sensitive());
 
         controls.update(&lighting(Mode::Fixed, Some(blue), 4));
@@ -555,9 +821,9 @@ pub mod tests {
 
         // A última escolha só é oferecida no que difere do teclado.
         let choice = Change {
-            power: None,
             color: Some(blue),
             brightness: Some(7),
+            ..Change::default()
         };
         controls.offer(choice);
         assert!(controls.apply.is_sensitive());
@@ -609,6 +875,7 @@ pub mod tests {
 
         // Só acompanha uma cor fixa acesa e diferente.
         let follow = Some(Change {
+            style: Some(Style::Fixed),
             color: Some(blue),
             ..Change::default()
         });
@@ -628,6 +895,141 @@ pub mod tests {
         assert_eq!(synced.take(), Some(false));
         assert!(!controls.has_edits());
         assert_eq!(controls.sync_change(), None);
+        assert_eq!(sent.take(), []);
+        check_effects(&controls, &sent);
+    }
+
+    fn check_effects(controls: &Controls, sent: &Cell<Vec<Change>>) {
+        let (blue, red) = (Rgb::new(0x35, 0x84, 0xe4), PRESETS[0].1);
+        let effect = |number| Effect::new(number).unwrap();
+        let style = |number| Some(Style::Effect(effect(number)));
+        let state = |mode, color| Lighting {
+            mode,
+            color: Some(red),
+            brightness: 9,
+            custom_slot: red,
+            effects: [Settings {
+                color,
+                brightness: 7,
+                speed: 3,
+            }; 17],
+        };
+        let pick = |wanted: Option<Style>| {
+            let index = controls.styles.iter().position(|s| Some(*s) == wanted);
+            controls.effect.set_selected(index.unwrap() as u32);
+        };
+        let reset = |state| {
+            controls.reset();
+            controls.update(&state);
+            assert!(!controls.has_edits());
+        };
+
+        // Todos os validados têm nome, na mesma ordem.
+        let validated: Vec<Style> = Effect::all()
+            .filter(|effect| effect.is_validated())
+            .map(Style::Effect)
+            .collect();
+        assert_eq!(controls.styles[1..], validated);
+
+        // Escolher um efeito mostra os ajustes dele e descarta os do anterior.
+        reset(state(Mode::Fixed, None));
+        assert!(!controls.speed_row.is_visible() && !controls.multicolor_cell.is_visible());
+        controls.presets[5].0.emit_clicked();
+        pick(style(6));
+        assert_eq!(controls.brightness.value(), 7.0);
+        assert_eq!(controls.speed.value(), 4.0);
+        assert!(controls.speed_row.is_visible() && controls.multicolor.is_active());
+        let _: bool = controls
+            .speed
+            .emit_by_name("change-value", &[&gtk::ScrollType::Jump, &1.0]);
+        controls.apply.emit_clicked();
+        let swirl = Change {
+            style: style(6),
+            speed: Some(0),
+            ..Change::default()
+        };
+        assert_eq!(sent.take(), [swirl]);
+        controls.update(&state(Mode::Fixed, None));
+        assert_eq!(controls.request(), swirl, "a falha mantém os ajustes");
+
+        // Cor e multicolorido se excluem.
+        reset(state(Mode::Effect(effect(6)), Some(red)));
+        assert!(controls.presets[0].0.is_active());
+        controls.multicolor.emit_clicked();
+        assert!(controls.request().multicolor && controls.multicolor.is_active());
+        controls.presets[3].0.emit_clicked();
+        assert!(!controls.request().multicolor);
+        assert_eq!(controls.request().color, Some(PRESETS[3].1));
+        controls.presets[0].0.emit_clicked();
+        assert!(!controls.has_edits());
+
+        // Voltar ao efeito aceso ou à cor fixa.
+        pick(style(3));
+        pick(style(6));
+        assert!(!controls.has_edits());
+        pick(Some(Style::Fixed));
+        assert_eq!(controls.request().style, Some(Style::Fixed));
+
+        // Desligado, lembra o efeito; ligar de novo o seleciona.
+        reset(state(Mode::Effect(effect(6)), Some(red)));
+        controls.power.set_active(false);
+        let off = Change {
+            power: Some(false),
+            ..Change::default()
+        };
+        assert_eq!(controls.request(), off);
+        controls.update(&state(Mode::Off, Some(red)));
+        assert!(!controls.has_edits());
+        assert_eq!(controls.style(), style(6));
+        controls.power.set_active(true);
+        let on = Change {
+            power: Some(true),
+            style: style(6),
+            ..Change::default()
+        };
+        assert_eq!(controls.request(), on);
+        controls.power.set_active(false);
+        assert!(!controls.has_edits());
+        pick(Some(Style::Fixed));
+        assert_eq!(controls.request().style, Some(Style::Fixed));
+        assert_eq!(controls.request().power, Some(true));
+
+        // A cor do sistema também vale para os efeitos que aceitam cor.
+        controls.set_accent(Accent::Color(blue));
+        reset(state(Mode::Effect(effect(6)), Some(red)));
+        controls.sync.set_active(true);
+        let follow = Change {
+            style: style(6),
+            color: Some(blue),
+            ..Change::default()
+        };
+        assert_eq!(controls.request(), follow);
+        assert_eq!(controls.sync_change(), Some(follow));
+        controls.multicolor.emit_clicked();
+        assert!(!controls.synced.get());
+
+        // Nos que têm cores próprias, a cor some e a preferência continua.
+        controls.sync.set_active(true);
+        for number in [3, 15, 16, 17] {
+            controls.reset();
+            controls.update(&state(Mode::Effect(effect(number)), None));
+            assert!(!controls.has_edits() && !controls.colors.is_visible());
+            assert_eq!(controls.sync_change(), None);
+            assert!(controls.synced.get());
+        }
+        controls.set_synced(false);
+
+        // Um modo desconhecido tem um item próprio, que some depois.
+        reset(state(Mode::Other, None));
+        let unknown = controls.styles.len() as u32;
+        assert_eq!(controls.effect.selected(), unknown);
+        pick(Some(Style::Fixed));
+        assert_eq!(controls.request().style, Some(Style::Fixed));
+        controls.effect.set_selected(unknown);
+        assert!(!controls.has_edits());
+        reset(state(Mode::Fixed, None));
+        assert_eq!(controls.effect_names.n_items(), unknown);
+        assert_eq!(controls.effect.selected(), 0);
         assert_eq!(sent.take(), []);
     }
 }

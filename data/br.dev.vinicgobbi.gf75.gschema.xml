@@ -2,6 +2,22 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <schemalist>
   <schema id="br.dev.vinicgobbi.gf75" path="/br/dev/vinicgobbi/gf75/">
+    <key name="effect" type="i">
+      <range min="0" max="18"/>
+      <default>0</default>
+      <summary>Último efeito aplicado</summary>
+      <description>Número do efeito no teclado: 1 é a cor fixa. Zero enquanto nenhum for aplicado pelo app.</description>
+    </key>
+    <key name="speed" type="i">
+      <range min="0" max="5"/>
+      <default>0</default>
+      <summary>Última velocidade aplicada ao efeito</summary>
+      <description>De 1 a 5. Zero enquanto nenhuma velocidade for aplicada pelo app.</description>
+    </key>
+    <key name="multicolor" type="b">
+      <default>false</default>
+      <summary>Se o último efeito aplicado usa várias cores</summary>
+    </key>
     <key name="color" type="s">
       <default>''</default>
       <summary>Última cor aplicada</summary>
