@@ -64,8 +64,11 @@ fn run() -> Result<(), Box<dyn Error>> {
     println!("Efeito: {}", state.config.effect());
     println!("Cores por tecla: {}", state.config.is_per_key());
     println!("Brilho da cor fixa: {}", state.config.fixed_brightness());
-    println!("Índice da cor fixa: {}", state.config.fixed_color_index());
-    println!("Cor fixa: {}", state.palette.fixed_color());
+    let index = state.config.fixed_color_index();
+    match state.palette.fixed_color(index) {
+        Some(color) => println!("Cor fixa: {color} (índice {index})"),
+        None => println!("Cor fixa: multicolorida (índice {index})"),
+    }
     println!("\nConfiguração:");
     for (row, bytes) in state.config.as_bytes().chunks(16).enumerate() {
         println!("  {:3}  {}", row * 16, hex(bytes, " "));

@@ -157,9 +157,17 @@ impl Config {
 pub struct Palette(pub(crate) [u8; 512]);
 
 impl Palette {
-    /// Primeira cor da cor fixa.
-    pub const fn fixed_color(&self) -> Rgb {
-        Rgb::new(self.0[21], self.0[22], self.0[23])
+    /// Cor da cor fixa no índice dado, ou `None` fora da paleta (modo multicolorido).
+    pub fn fixed_color(&self, index: u8) -> Option<Rgb> {
+        if index > 6 {
+            return None;
+        }
+        let start = 21 + 3 * usize::from(index);
+        Some(Rgb::new(
+            self.0[start],
+            self.0[start + 1],
+            self.0[start + 2],
+        ))
     }
 
     pub const fn as_bytes(&self) -> &[u8; 512] {

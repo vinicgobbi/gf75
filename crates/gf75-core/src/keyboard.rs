@@ -118,7 +118,16 @@ mod tests {
     fn palette() -> Vec<u8> {
         reply(
             ReadCommand::Palette,
-            &[(21, 0x35), (22, 0x84), (23, 0xe4), (506, 0x5a), (507, 0xa5)],
+            &[
+                (21, 0x35),
+                (22, 0x84),
+                (23, 0xe4),
+                (39, 1),
+                (40, 2),
+                (41, 3),
+                (506, 0x5a),
+                (507, 0xa5),
+            ],
         )
     }
 
@@ -141,7 +150,12 @@ mod tests {
         assert_eq!(state.config.fixed_brightness(), 7);
         assert_eq!(state.config.fixed_color_index(), 0);
         assert!(!state.config.is_per_key());
-        assert_eq!(state.palette.fixed_color(), Rgb::new(0x35, 0x84, 0xe4));
+        assert_eq!(
+            state.palette.fixed_color(0),
+            Some(Rgb::new(0x35, 0x84, 0xe4))
+        );
+        assert_eq!(state.palette.fixed_color(6), Some(Rgb::new(1, 2, 3)));
+        assert_eq!(state.palette.fixed_color(7), None);
         assert_eq!(commands(&sent), [0x82, 0x84, 0x84, 0x8a, 0x8a]);
     }
 
