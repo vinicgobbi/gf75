@@ -25,6 +25,20 @@ do GNOME. Escrito em Rust com GTK4 e libadwaita.
 | Dongle 2.4 GHz | Apenas detecção |
 | Bluetooth | Apenas detecção |
 
+## Limitações
+
+- Funciona só com o Epomaker x Aula F75 (`258a:010c`). Outros modelos são recusados,
+  mesmo os parecidos.
+- Foi testado em um único teclado.
+- Mostra uma cor fixa em todas as teclas. Os efeitos do próprio teclado continuam
+  disponíveis pelos atalhos dele, mas não pelo app.
+- Ao religar a iluminação pelo app, volta a cor fixa, não o efeito que estava em uso.
+- Uma cor que não esteja na paleta de fábrica ocupa, no teclado, o lugar do vermelho.
+  Para devolvê-lo, aplique **Vermelho** no app.
+- A sincronização não altera o teclado se a iluminação estiver desligada ou se um
+  efeito estiver em uso.
+- A interface está disponível só em português do Brasil.
+
 ## Segurança
 
 O gf75 não altera firmware nem envia comandos de bootloader. Somente comandos de
@@ -104,6 +118,33 @@ sudo udevadm control --reload
 > teclas. Com a regra instalada, programas executados pelo seu usuário podem ler a
 > digitação enviada por esse canal.
 
+## Solução de problemas
+
+**Nenhum teclado encontrado:** use o cabo USB e coloque a chave lateral do teclado no
+modo com fio. Confira se ele aparece em `lsusb` como `258a:010c`.
+
+**Sem acesso ao teclado:** instale a [regra udev](#acesso-ao-teclado) e reconecte o
+cabo. Se continuar, confira se o arquivo está em `/usr/lib/udev/rules.d/` ou em
+`/etc/udev/rules.d/` e se você está usando a sessão local, não uma sessão remota.
+
+**A opção "Usar Cor do Sistema" está desativada:** o sistema não informou uma cor de
+destaque pelo XDG Desktop Portal. É preciso um ambiente com suporte, como o GNOME 47 ou
+mais recente. Este comando deve mostrar três números:
+
+```sh
+gdbus call --session --dest org.freedesktop.portal.Desktop \
+  --object-path /org/freedesktop/portal/desktop \
+  --method org.freedesktop.portal.Settings.ReadOne org.freedesktop.appearance accent-color
+```
+
+**O app não inicia com a sessão:** desligue e ligue **Iniciar com a Sessão** nas
+preferências. Isso é necessário se o programa mudou de lugar, por exemplo ao trocar a
+instalação manual pelo pacote.
+
+**Outro problema:** abra uma [issue](https://github.com/vinicgobbi/gf75/issues) com a
+versão do app, a distribuição e a mensagem mostrada. Para ver mais detalhes, feche o app
+com **Encerrar** e execute `G_MESSAGES_DEBUG=gf75 gf75` em um terminal.
+
 ## Desenvolvimento
 
 O trabalho é organizado em [milestones](https://github.com/vinicgobbi/gf75/milestones)
@@ -126,6 +167,7 @@ git switch development && git pull && git merge origin/main
 
 ## Licença
 
-[GPL-3.0-or-later](LICENSE).
+[GPL-3.0-or-later](LICENSE). Os pacotes trazem também as licenças das bibliotecas Rust
+usadas.
 
 Projeto independente, sem vínculo com Epomaker ou Aula.
