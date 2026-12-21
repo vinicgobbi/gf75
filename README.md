@@ -1,5 +1,7 @@
 # gf75
 
+*[English](#english)*
+
 Aplicativo nativo para Linux que controla a iluminação RGB do teclado
 **Epomaker x Aula F75**, com sincronização com a cor de destaque (accent color)
 do GNOME. Escrito em Rust com GTK4 e libadwaita.
@@ -13,6 +15,7 @@ do GNOME. Escrito em Rust com GTK4 e libadwaita.
 - Sincronização com o accent color do GNOME, via XDG Desktop Portal
 - Execução em segundo plano e início automático, ambos opcionais
 - Brilho e liga/desliga dos LEDs
+- Interface em português e em inglês, conforme o idioma do sistema
 
 ## Conexões
 
@@ -34,7 +37,6 @@ do GNOME. Escrito em Rust com GTK4 e libadwaita.
   Para devolvê-lo, aplique **Vermelho** no app.
 - A sincronização não altera o teclado se a iluminação estiver desligada ou se um
   efeito estiver em uso.
-- A interface está disponível só em português do Brasil.
 
 ## Segurança
 
@@ -138,6 +140,10 @@ gdbus call --session --dest org.freedesktop.portal.Desktop \
 preferências. Isso é necessário se o programa mudou de lugar, por exemplo ao trocar a
 instalação manual pelo pacote.
 
+**Quero o app em outro idioma:** ele segue o sistema: português, ou inglês nos demais
+idiomas. Para testar o outro, encerre o app e execute `LANGUAGE=pt_BR gf75` ou
+`LANGUAGE=en gf75`.
+
 **Outro problema:** abra uma [issue](https://github.com/vinicgobbi/gf75/issues) com a
 versão do app, a distribuição e a mensagem mostrada. Para ver mais detalhes, feche o app
 com **Encerrar** e execute `G_MESSAGES_DEBUG=gf75 gf75` em um terminal.
@@ -168,3 +174,45 @@ git switch development && git pull && git merge origin/main
 usadas.
 
 Projeto independente, sem vínculo com Epomaker ou Aula.
+
+## English
+
+gf75 is a native Linux app that controls the RGB lighting of the **Epomaker x Aula F75**
+keyboard and can keep it in sync with the GNOME accent color. The interface is available
+in English and Brazilian Portuguese.
+
+Lighting can only be changed over the USB cable. The 2.4 GHz receiver and Bluetooth are
+detected, but not controlled. The app never touches the firmware.
+
+Download the `.deb` or `.rpm` package from the
+[releases](https://github.com/vinicgobbi/gf75/releases), install it, then reconnect the
+cable:
+
+```sh
+sudo apt install ./gf75_*_amd64.deb     # Ubuntu 24.04+ and Debian 13+
+sudo dnf install ./gf75-*.x86_64.rpm    # Fedora 44 and 45
+```
+
+### Keyboard access
+
+By default, only root can reach the lighting channel. A udev rule grants access to the
+user of the active session, only over the USB cable. The packages already include it. On
+Flatpak, which cannot change the system, download
+[`70-gf75.rules`](https://raw.githubusercontent.com/vinicgobbi/gf75/main/data/udev/70-gf75.rules)
+and run, in the folder where you saved it:
+
+```sh
+sudo install -m 644 70-gf75.rules /etc/udev/rules.d/
+sudo udevadm control --reload
+```
+
+Then disconnect and reconnect the cable. To remove it:
+
+```sh
+sudo rm /etc/udev/rules.d/70-gf75.rules
+sudo udevadm control --reload
+```
+
+> **Warning:** the keyboard uses the same interface for the lighting and for some of the
+> keys. With the rule installed, programs run by your user can read the keystrokes sent
+> through that channel.
