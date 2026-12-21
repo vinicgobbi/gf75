@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use crate::protocol::{Config, Palette, REPORT_LEN, ReadCommand, Signature, WriteCommand};
+use crate::protocol::{
+    Config, EffectAccess, Palette, REPORT_LEN, ReadCommand, Signature, WriteCommand,
+};
 use crate::transport::{DeviceNode, HidTransport, Transport};
 use crate::{Error, Rgb, protocol::FixedColor, protocol::Report};
 
@@ -12,6 +14,7 @@ pub struct Keyboard {
     transport: Box<dyn Transport>,
     rejected_replies: Vec<Error>,
     read_attempts: usize,
+    effects: EffectAccess,
 }
 
 /// Estado da iluminação em um dado momento.
@@ -170,7 +173,13 @@ impl Keyboard {
             config = fixed;
             self.replace(WriteCommand::Palette, &current.palette.0, &next.palette.0)?;
         }
-        self.replace(WriteCommand::Config, &config.0, &next.config.0)
+        let effects = self.effects;
+        if effects == EffectAccess::Validated {
+            self.effects = EffectAccess::Returning([current.config.0[9], current.config.0[10]]);
+        }
+        let result = self.replace(WriteCommand::Config, &config.0, &next.config.0);
+        self.effects = effects;
+        result
     }
 
     /// Grava e confere, se houver diferença.
@@ -196,6 +205,7 @@ impl Keyboard {
             transport,
             rejected_replies: Vec::new(),
             read_attempts: READ_ATTEMPTS,
+            effects: EffectAccess::Validated,
         };
         let signature = Signature(keyboard.read(ReadCommand::Signature)?);
         if signature != Signature::F75 {
@@ -215,6 +225,12 @@ impl Keyboard {
     /// Desliga as releituras: a primeira resposta malformada vira erro.
     pub fn disable_read_retries(&mut self) {
         self.read_attempts = 1;
+    }
+
+    /// Libera os efeitos nativos ainda não testados. Só para a ferramenta que os
+    /// valida no teclado de referência.
+    pub fn allow_unvalidated_effects(&mut self) {
+        self.effects = EffectAccess::All;
     }
 
     /// Respostas malformadas descartadas até agora, para diagnóstico.
@@ -257,7 +273,7 @@ impl Keyboard {
         current: &[u8; N],
         next: &[u8; N],
     ) -> Result<(), Error> {
-        let request = command.request(current, next)?;
+        let request = command.request(current, next, self.effects)?;
         self.transport.write(&request)?;
         if self.read::<N>(command.read_back())? != *next {
             return Err(Error::VerifyFailed(command));
@@ -301,6 +317,7 @@ mod tests {
     use std::{cell::RefCell, collections::VecDeque, rc::Rc};
 
     use super::*;
+    use crate::Effect;
 
     /// Teclado simulado: entrega as respostas na ordem e registra os pedidos.
     struct Simulated {
@@ -583,6 +600,31 @@ mod tests {
     }
 
     #[test]
+    fn efeito_nao_validado_exige_liberacao_e_volta_ao_backup() {
+        let (mut keyboard, writes) = with_memory(config(9), false);
+        let base = keyboard.config().unwrap();
+        let effect = Effect::all().find(|effect| !effect.is_validated()).unwrap();
+        let selected = base.with_native_effect(effect);
+        assert!(matches!(
+            keyboard.write_config(&selected),
+            Err(Error::ProtectedByte { offset: 10, .. })
+        ));
+        assert!(writes.borrow().is_empty());
+
+        keyboard.allow_unvalidated_effects();
+        keyboard.write_config(&selected).unwrap();
+        let adjusted = selected
+            .with_effect_brightness(effect, 3)
+            .and_then(|config| config.with_effect_speed(effect, 4))
+            .and_then(|config| config.with_effect_color(effect, 2))
+            .unwrap();
+        keyboard.write_config(&adjusted).unwrap();
+        keyboard.write_config(&base).unwrap();
+        assert_eq!(keyboard.config().unwrap(), base);
+        assert_eq!(commands(&writes), [0x04; 3]);
+    }
+
+    #[test]
     fn nao_grava_sobre_leitura_invalida() {
         let (mut keyboard, writes) = with_memory(ReadCommand::Config.request().to_vec(), false);
         let mut bytes = [0; 128];
@@ -749,7 +791,7 @@ mod tests {
 
     #[test]
     fn devolve_a_cor_original_mantendo_o_modo() {
-        for fields in [&[][..], &[(10, 0)], &[(10, 6)]] {
+        for fields in [&[][..], &[(10, 0)], &[(10, 6)], &[(9, 1), (10, 21)]] {
             let (mut keyboard, _) = factory(fields);
             let before = keyboard.snapshot().unwrap();
             let original = before.palette.custom_slot();

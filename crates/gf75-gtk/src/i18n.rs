@@ -59,6 +59,10 @@ fn describe_in_english(error: &Error) -> String {
         }
         Error::VerifyFailed(_) => format!("the keyboard did not keep the change: {error:?}"),
         Error::InvalidBrightness(level) => format!("brightness {level} is not between 0 and 9"),
+        Error::InvalidSpeed(speed) => format!("speed {speed} is not between 0 and 4"),
+        Error::InvalidEffectColor { effect, index } => {
+            format!("effect {effect} does not accept color index {index}")
+        }
         Error::InvalidColor(text) => format!("invalid color: {text}; use #RRGGBB"),
         Error::Hid(message) => format!("HID communication failed: {message}"),
     }

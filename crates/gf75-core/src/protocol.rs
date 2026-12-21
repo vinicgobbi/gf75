@@ -4,12 +4,14 @@
 
 use std::fmt;
 
-use crate::{Error, Rgb};
+use crate::{Effect, Error, Rgb};
 
 pub(crate) const REPORT_LEN: usize = 520;
 const REPORT_ID: u8 = 0x06;
 const HEADER_LEN: usize = 8;
 const TRAILER: [u8; 2] = [0x5a, 0xa5];
+/// Índice de cor do modo multicolorido.
+const MULTICOLOR: u8 = 7;
 
 pub(crate) type Report = [u8; REPORT_LEN];
 
@@ -132,24 +134,27 @@ impl WriteCommand {
         }
     }
 
-    /// Únicos bytes que uma gravação pode mudar.
-    const fn is_writable(self, offset: usize) -> bool {
+    /// Únicas mudanças que uma gravação pode fazer.
+    fn allows(self, current: &[u8], next: &[u8], offset: usize, effects: EffectAccess) -> bool {
         match self {
-            Self::Config => matches!(offset, 9 | 10 | 58 | 59),
+            Self::Config => allows_config_change(current, next, offset, effects),
             Self::Palette => matches!(offset, 21..=23),
         }
     }
 
-    /// Monta a gravação, recusando mudanças fora dos bytes permitidos.
+    /// Monta a gravação, recusando mudanças não permitidas.
     pub(crate) fn request<const N: usize>(
         self,
         current: &[u8; N],
         next: &[u8; N],
+        effects: EffectAccess,
     ) -> Result<Report, Error> {
         if N != self.read_back().payload_len() {
             return Err(Error::InvalidBlock(self));
         }
-        if let Some(offset) = (0..N).find(|&i| current[i] != next[i] && !self.is_writable(i)) {
+        if let Some(offset) =
+            (0..N).find(|&i| current[i] != next[i] && !self.allows(current, next, i, effects))
+        {
             return Err(Error::ProtectedByte {
                 command: self,
                 offset,
@@ -168,6 +173,45 @@ impl fmt::Display for WriteCommand {
             Self::Config => "gravação da configuração",
             Self::Palette => "gravação da paleta",
         })
+    }
+}
+
+/// Quais efeitos nativos podem ser selecionados.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum EffectAccess {
+    Validated,
+    /// Também o modo (bytes 9 e 10) que já estava ativo no teclado.
+    Returning([u8; 2]),
+    /// Só para testar os efeitos no teclado de referência.
+    All,
+}
+
+/// `offset` é um byte que difere entre os dois blocos de configuração.
+fn allows_config_change(current: &[u8], next: &[u8], offset: usize, effects: EffectAccess) -> bool {
+    let value = next[offset];
+    let returning = effects == EffectAccess::Returning([next[9], next[10]]);
+    match offset {
+        9 | 10 if returning => true,
+        9 => value == 0,
+        10 => {
+            value <= 1
+                || Effect::new(value)
+                    .is_some_and(|effect| effects == EffectAccess::All || effect.is_validated())
+        }
+        // Ajustes da cor fixa e do efeito que está saindo ou entrando.
+        _ => [1, current[10], next[10]].into_iter().any(|number| {
+            let Some(settings) = effect_offset(number) else {
+                return false;
+            };
+            if offset == settings {
+                return value <= 9;
+            }
+            let same_color = value & 0x0f == current[offset] & 0x0f;
+            let accepts_color = Effect::new(number).is_none_or(Effect::accepts_color);
+            offset == settings + 1
+                && value >> 4 <= Effect::MAX_SPEED
+                && (same_color || accepts_color && value & 0x0f <= MULTICOLOR)
+        }),
     }
 }
 
@@ -244,6 +288,47 @@ impl Config {
     /// Mesma configuração com os LEDs desligados.
     pub fn with_leds_off(&self) -> Self {
         self.with_effect(0)
+    }
+
+    /// Mesma configuração com um efeito nativo ativo, mantendo os ajustes dele.
+    pub fn with_native_effect(&self, effect: Effect) -> Self {
+        self.with_effect(effect.number())
+    }
+
+    /// Mesma configuração com outro brilho no efeito, de 0 a 9.
+    pub fn with_effect_brightness(&self, effect: Effect, level: u8) -> Result<Self, Error> {
+        if level > 9 {
+            return Err(Error::InvalidBrightness(level));
+        }
+        let mut next = self.clone();
+        next.0[56 + 2 * usize::from(effect.number())] = level;
+        Ok(next)
+    }
+
+    /// Mesma configuração com outra velocidade no efeito, de 0 a 4.
+    pub fn with_effect_speed(&self, effect: Effect, speed: u8) -> Result<Self, Error> {
+        if speed > Effect::MAX_SPEED {
+            return Err(Error::InvalidSpeed(speed));
+        }
+        let mut next = self.clone();
+        let byte = &mut next.0[57 + 2 * usize::from(effect.number())];
+        *byte = speed << 4 | *byte & 0x0f;
+        Ok(next)
+    }
+
+    /// Mesma configuração com outra cor da paleta no efeito. O índice 7 é o modo
+    /// multicolorido. Falha se o efeito tiver um padrão de cores próprio.
+    pub fn with_effect_color(&self, effect: Effect, index: u8) -> Result<Self, Error> {
+        if index > MULTICOLOR || !effect.accepts_color() {
+            return Err(Error::InvalidEffectColor {
+                effect: effect.number(),
+                index,
+            });
+        }
+        let mut next = self.clone();
+        let byte = &mut next.0[57 + 2 * usize::from(effect.number())];
+        *byte = *byte & 0xf0 | index;
+        Ok(next)
     }
 
     fn with_effect(&self, effect: u8) -> Self {
@@ -389,26 +474,130 @@ mod tests {
         );
     }
 
+    /// Bytes de `current` que aceitam algum valor diferente do atual.
+    fn writable<const N: usize>(
+        command: WriteCommand,
+        current: [u8; N],
+        effects: EffectAccess,
+    ) -> Vec<usize> {
+        (0..N)
+            .filter(|&offset| {
+                (0..=255).any(|value| {
+                    let mut next = current;
+                    next[offset] = value;
+                    value != current[offset] && command.request(&current, &next, effects).is_ok()
+                })
+            })
+            .collect()
+    }
+
+    /// Valores aceitos em um byte, com o efeito `number` ativo.
+    fn accepted(number: u8, offset: usize, before: u8, effects: EffectAccess) -> Vec<u8> {
+        let mut current = [0; 128];
+        current[10] = number;
+        current[offset] = before;
+        (0..=255)
+            .filter(|&value| {
+                let mut next = current;
+                next[offset] = value;
+                value != before
+                    && WriteCommand::Config
+                        .request(&current, &next, effects)
+                        .is_ok()
+            })
+            .collect()
+    }
+
     #[test]
     fn gravacao_so_muda_bytes_documentados() {
-        fn writable<const N: usize>(command: WriteCommand) -> Vec<usize> {
-            let current = [0u8; N];
-            (0..N)
-                .filter(|&offset| {
-                    let mut next = current;
-                    next[offset] = 1;
-                    command.request(&current, &next).is_ok()
-                })
-                .collect()
+        let mut config = [0; 128];
+        config[9] = 1;
+        for (effect, expected) in [
+            (0, &[9, 10, 58, 59][..]),
+            (1, &[9, 10, 58, 59]),
+            (6, &[9, 10, 58, 59, 68, 69]),
+            (18, &[9, 10, 58, 59, 92, 93]),
+            (19, &[9, 10, 58, 59]),
+            (21, &[9, 10, 58, 59]),
+        ] {
+            config[10] = effect;
+            let offsets = writable(WriteCommand::Config, config, EffectAccess::Validated);
+            assert_eq!(offsets, expected, "efeito {effect}");
         }
-        assert_eq!(writable::<128>(WriteCommand::Config), [9, 10, 58, 59]);
-        assert_eq!(writable::<512>(WriteCommand::Palette), [21, 22, 23]);
+        for effects in [EffectAccess::Validated, EffectAccess::All] {
+            let offsets = writable(WriteCommand::Palette, [0; 512], effects);
+            assert_eq!(offsets, [21, 22, 23]);
+        }
+    }
+
+    #[test]
+    fn gravacao_so_aceita_valores_documentados() {
+        use EffectAccess::{All, Validated};
+        assert_eq!(accepted(1, 9, 1, All), [0], "cores por tecla");
+        assert_eq!(accepted(1, 9, 0, All), [0; 0], "cores por tecla");
+        assert_eq!(accepted(0, 10, 0, All), (1..=18).collect::<Vec<_>>());
+        let validated: Vec<u8> = Effect::all()
+            .filter(|effect| effect.is_validated())
+            .map(Effect::number)
+            .collect();
+        assert_eq!(accepted(0, 10, 0, Validated), [vec![1], validated].concat());
+        assert_eq!(accepted(6, 68, 9, All), (0..=8).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn gravacao_preserva_as_cores_dos_efeitos_com_padrao_proprio() {
+        for effect in Effect::all() {
+            let offset = 57 + 2 * usize::from(effect.number());
+            let values = accepted(effect.number(), offset, 0x37, EffectAccess::All);
+            assert!(values.iter().all(|value| value >> 4 <= 4));
+            if effect.accepts_color() {
+                assert_eq!(values.len(), 5 * 8 - 1);
+            } else {
+                assert_eq!(values, [0x07, 0x17, 0x27, 0x47], "{effect:?}");
+            }
+        }
+        let fixed_pattern: Vec<u8> = Effect::all()
+            .filter(|effect| !effect.accepts_color())
+            .map(Effect::number)
+            .collect();
+        assert_eq!(fixed_pattern, [3, 15, 16, 17]);
+    }
+
+    #[test]
+    fn ajustes_do_efeito_mudam_so_o_proprio_byte() {
+        let mut bytes = [0; 128];
+        bytes[126..].copy_from_slice(&TRAILER);
+        bytes[68..70].copy_from_slice(&[9, 0x32]);
+        let config = Config::from_bytes(bytes).unwrap();
+        let wheel = Effect::new(6).unwrap();
+        let changed = |next: Config| -> Vec<(usize, u8)> {
+            (0..128)
+                .filter(|&i| next.0[i] != bytes[i])
+                .map(|i| (i, next.0[i]))
+                .collect()
+        };
+        assert_eq!(changed(config.with_native_effect(wheel)), [(10, 6)]);
+        let brightness = config.with_effect_brightness(wheel, 3).unwrap();
+        assert_eq!(changed(brightness), [(68, 3)]);
+        let speed = config.with_effect_speed(wheel, 4).unwrap();
+        assert_eq!(changed(speed), [(69, 0x42)]);
+        let color = config.with_effect_color(wheel, 7).unwrap();
+        assert_eq!(changed(color), [(69, 0x37)]);
+
+        assert!(config.with_effect_brightness(wheel, 10).is_err());
+        assert!(config.with_effect_speed(wheel, 5).is_err());
+        assert!(config.with_effect_color(wheel, 8).is_err());
+        let rainbow = Effect::new(3).unwrap();
+        assert!(config.with_effect_color(rainbow, 0).is_err());
+        for number in [0, 1, 19, 20, 21, 255] {
+            assert_eq!(Effect::new(number), None);
+        }
     }
 
     #[test]
     fn gravacao_recusa_tamanho_de_outro_bloco() {
         assert_eq!(
-            WriteCommand::Palette.request(&[0; 128], &[0; 128]),
+            WriteCommand::Palette.request(&[0; 128], &[0; 128], EffectAccess::All),
             Err(Error::InvalidBlock(WriteCommand::Palette))
         );
     }

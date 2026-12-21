@@ -7,6 +7,7 @@
 
 mod color;
 mod detect;
+mod effect;
 mod error;
 mod keyboard;
 mod protocol;
@@ -14,6 +15,7 @@ mod transport;
 
 pub use color::Rgb;
 pub use detect::{Connection, Watcher};
+pub use effect::Effect;
 pub use error::Error;
 pub use keyboard::{Change, Keyboard, Lighting, Mode, Snapshot};
 pub use protocol::{Config, Palette, ReadCommand, Signature, WriteCommand};
