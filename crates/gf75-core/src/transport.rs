@@ -11,7 +11,11 @@ use crate::protocol::Report;
 const VENDOR_ID: u16 = 0x258a;
 const PRODUCT_ID: u16 = 0x010c;
 const LIGHTING_INTERFACE: i32 = 1;
+/// Intervalo antes de cada mensagem. Sem ele, o teclado já devolveu resposta inválida.
+const REQUEST_GAP: Duration = Duration::from_millis(100);
 const REPLY_DELAY: Duration = Duration::from_millis(25);
+/// O firmware reaplica a iluminação algum tempo depois da gravação.
+const WRITE_DELAY: Duration = Duration::from_millis(400);
 
 /// Coleção do fabricante com o feature report `0x06` de 519 bytes.
 const LIGHTING_COLLECTION: [u8; 39] = [
@@ -24,6 +28,9 @@ const LIGHTING_COLLECTION: [u8; 39] = [
 pub(crate) trait Transport {
     /// Envia o pedido e grava a resposta em `reply`, devolvendo seu tamanho.
     fn exchange(&mut self, request: &Report, reply: &mut Report) -> Result<usize, Error>;
+
+    /// Envia uma gravação e aguarda o firmware aplicá-la.
+    fn write(&mut self, request: &Report) -> Result<(), Error>;
 }
 
 /// Nó hidraw do canal de iluminação, no cabo USB.
@@ -81,11 +88,19 @@ impl HidTransport {
 
 impl Transport for HidTransport {
     fn exchange(&mut self, request: &Report, reply: &mut Report) -> Result<usize, Error> {
+        thread::sleep(REQUEST_GAP);
         self.0.send_feature_report(request)?;
         thread::sleep(REPLY_DELAY);
         reply.fill(0);
         reply[0] = request[0];
         Ok(self.0.get_feature_report(reply)?)
+    }
+
+    fn write(&mut self, request: &Report) -> Result<(), Error> {
+        thread::sleep(REQUEST_GAP);
+        self.0.send_feature_report(request)?;
+        thread::sleep(WRITE_DELAY);
+        Ok(())
     }
 }
 

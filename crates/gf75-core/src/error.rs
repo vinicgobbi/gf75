@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use crate::protocol::{ReadCommand, Signature};
+use crate::protocol::{ReadCommand, Signature, WriteCommand};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Error {
@@ -29,6 +29,16 @@ pub enum Error {
     },
     /// Duas leituras seguidas do mesmo bloco retornaram dados diferentes.
     UnstableRead(ReadCommand),
+    /// Bloco sem a assinatura esperada; não pode ser usado em gravações.
+    InvalidBlock(WriteCommand),
+    /// A gravação mudaria um byte fora dos documentados. Nada foi enviado.
+    ProtectedByte {
+        command: WriteCommand,
+        offset: usize,
+    },
+    /// O teclado não ficou com o conteúdo gravado.
+    VerifyFailed(WriteCommand),
+    InvalidBrightness(u8),
     Hid(String),
 }
 
@@ -60,12 +70,31 @@ impl fmt::Display for Error {
             Self::UnstableRead(command) => {
                 write!(f, "duas leituras de {command} retornaram dados diferentes")
             }
+            Self::InvalidBlock(command) => write!(f, "bloco inválido para {command}"),
+            Self::ProtectedByte { command, offset } => write!(
+                f,
+                "{command} mudaria o byte protegido {offset}; nada foi enviado"
+            ),
+            Self::VerifyFailed(command) => {
+                write!(f, "o conteúdo lido após {command} difere do enviado")
+            }
+            Self::InvalidBrightness(level) => write!(f, "brilho {level} fora de 0 a 9"),
             Self::Hid(message) => write!(f, "falha de comunicação HID: {message}"),
         }
     }
 }
 
 impl std::error::Error for Error {}
+
+impl Error {
+    /// Resposta malformada, que pode ser passageira quando o teclado está ocupado.
+    pub(crate) const fn is_malformed_reply(&self) -> bool {
+        matches!(
+            self,
+            Self::ShortReply { .. } | Self::HeaderMismatch { .. } | Self::MissingTrailer { .. }
+        )
+    }
+}
 
 impl From<hidapi::HidError> for Error {
     fn from(error: hidapi::HidError) -> Self {
