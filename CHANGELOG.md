@@ -1,3 +1,10 @@
+## v0.2.1 (2026-12-21)
+
+### Correções
+
+- **gtk**: impede o encerramento durante uma gravação
+- **gtk**: encerra o app sem esperar uma leitura do teclado
+
 ## v0.2.0 (2026-12-21)
 
 ### Novidades
