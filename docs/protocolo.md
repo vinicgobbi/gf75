@@ -185,10 +185,9 @@ Ler paleta          06 8a 00 00 01 00 00 02
 Gravar paleta       06 0a 00 00 01 00 00 02
 ```
 
-As gravações do app só podem mudar os bytes 9, 10, 58 e 59 da configuração e 21 a
-23 da paleta. O `gf75-core` recusa qualquer outra diferença antes de enviar. As
-exceções são os ajustes e a primeira cor dos [efeitos nativos](#efeitos-nativos), que
-só a ferramenta de validação altera por enquanto.
+As gravações só podem mudar os bytes 9, 10, 58 e 59 da configuração, 21 a 23 da
+paleta, e os ajustes e a primeira cor dos [efeitos nativos](#efeitos-nativos)
+validados. O `gf75-core` recusa qualquer outra diferença antes de enviar.
 
 ## Bloco de configuração (128 bytes)
 
@@ -221,7 +220,7 @@ Guarda as cores usadas pelos efeitos do firmware, não as cores de cada tecla.
 
 | Posição | Conteúdo | Confiança |
 |---|---|---|
-| `21n + 3c` | Vermelho, verde e azul da cor `c` do efeito `n` | Médio |
+| `21n + 3c` | Vermelho, verde e azul da cor `c` do efeito `n` | Observado para `c = 0` nos efeitos validados que aceitam cor |
 | 21, 22 e 23 | Primeira cor (`c = 0`) da cor fixa (`n = 1`) | Observado |
 | 483 a 488 | Cópia da assinatura do modelo | Observado |
 | 506 e 507 | Assinatura `5a a5` | Observado |
@@ -374,22 +373,21 @@ A trava do `gf75-core` segue estas regras:
 - O byte 10 só aceita `0`, `1` e efeitos validados. Voltar ao modo que já estava
   ativo no teclado também é permitido.
 - Só a ferramenta de validação pode selecionar efeitos ainda não validados.
-- Na paleta, o app só pode mudar os bytes 21 a 23, da cor fixa. A ferramenta de
-  validação também pode mudar os bytes `21n` a `21n + 2` dos efeitos validados que
-  aceitam cor.
+- Na paleta, só podem mudar os bytes 21 a 23, da cor fixa, e `21n` a `21n + 2` dos
+  efeitos validados que aceitam cor.
 
 ### Cor livre nos efeitos
 
-Para um efeito seguir a cor do sistema ou usar uma cor fora da paleta, a ideia é
-fazer o mesmo que na cor fixa: gravar a cor na primeira posição dele (bytes `21n` a
-`21n + 2`) e selecionar o índice `0`.
+Para um efeito seguir a cor do sistema ou usar uma cor fora da paleta, vale o mesmo
+que na cor fixa: gravar a cor na primeira posição dele (bytes `21n` a `21n + 2`) e
+selecionar o índice `0`. De fábrica, essa posição é vermelha. Os efeitos 3, 15, 16 e
+17 ficam fora: neles, nem a paleta muda.
 
-A posição vem da fórmula da [paleta](#paleta-512-bytes) e **ainda não foi
-comprovada** nos efeitos, porque a paleta de fábrica repete as mesmas sete cores em
-todos. Também não foi testado gravar a paleta com um efeito ativo. Os efeitos 3, 15,
-16 e 17 ficam fora: neles, nem a paleta muda.
+Validado em 2026-12-21 nos dez efeitos que aceitam cor. Com o efeito ativo, a primeira
+cor mostrou vermelho e, depois de trocada na paleta, azul e laranja. A digitação
+continuou normal.
 
-Para testar, um efeito por vez:
+Para repetir o teste, um efeito por vez:
 
 ```sh
 cargo run -p gf75-core --example efeitos -- backups/ARQUIVO.txt 6 --cor-livre --executar
