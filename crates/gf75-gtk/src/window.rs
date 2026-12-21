@@ -181,7 +181,7 @@ impl Content {
             Some(tr("Preferences", "Preferências")),
             Some("win.preferences"),
         );
-        menu.append(Some(tr("About gf75", "Sobre o gf75")), Some("win.about"));
+        menu.append(Some(tr("About GF75", "Sobre o GF75")), Some("win.about"));
         menu.append(Some(tr("Quit", "Encerrar")), Some("app.quit"));
         header.pack_end(
             &gtk::MenuButton::builder()
@@ -237,7 +237,7 @@ pub fn build(app: &adw::Application, hidden: bool) -> adw::ApplicationWindow {
     let view = content.view();
     let window = adw::ApplicationWindow::builder()
         .application(app)
-        .title("gf75")
+        .title("GF75")
         .default_width(480)
         .default_height(700)
         .width_request(360)
@@ -745,7 +745,7 @@ mod tests {
                 assert!(theme.has_icon(&icon), "ícone ausente: {icon}");
             }
             let window = adw::Window::builder()
-                .title("gf75")
+                .title("GF75")
                 .default_width(if name == "estreita" { 360 } else { 480 })
                 .default_height(if name == "estreita" { 360 } else { 700 })
                 .content(&content.view())

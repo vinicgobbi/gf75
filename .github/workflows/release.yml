@@ -170,6 +170,6 @@ jobs:
         run: >
           gh release create "v$VERSION"
           --verify-tag
-          --title "gf75 $VERSION"
+          --title "GF75 $VERSION"
           --notes-file "$RUNNER_TEMP/release/bump/notas.md"
           "$RUNNER_TEMP"/release/pacotes/*

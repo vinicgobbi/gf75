@@ -122,7 +122,7 @@ fn create_autostart(file: &Path, program: &Path) -> Result<(), String> {
     let entry = glib::KeyFile::new();
     let set = |key: &str, value: &str| entry.set_string("Desktop Entry", key, value);
     set("Type", "Application");
-    set("Name", "gf75");
+    set("Name", "GF75");
     set("Exec", &format!("{} --{BACKGROUND_OPTION}", quote(program)));
     // Se o app for desinstalado, a sessão ignora o arquivo.
     set("TryExec", program);
