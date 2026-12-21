@@ -11,6 +11,7 @@ const READ_ATTEMPTS: usize = 3;
 pub struct Keyboard {
     transport: Box<dyn Transport>,
     rejected_replies: Vec<Error>,
+    read_attempts: usize,
 }
 
 /// Estado da iluminação em um dado momento.
@@ -30,6 +31,7 @@ impl Keyboard {
         let mut keyboard = Self {
             transport,
             rejected_replies: Vec::new(),
+            read_attempts: READ_ATTEMPTS,
         };
         let signature = Signature(keyboard.read(ReadCommand::Signature)?);
         if signature != Signature::F75 {
@@ -44,6 +46,11 @@ impl Keyboard {
             config: self.config()?,
             palette: self.palette()?,
         })
+    }
+
+    /// Desliga as releituras: a primeira resposta malformada vira erro.
+    pub fn disable_read_retries(&mut self) {
+        self.read_attempts = 1;
     }
 
     /// Respostas malformadas descartadas até agora, para diagnóstico.
@@ -98,7 +105,7 @@ impl Keyboard {
             match self.read_once(command) {
                 Err(error) if error.is_malformed_reply() => {
                     self.rejected_replies.push(error.clone());
-                    if attempt == READ_ATTEMPTS {
+                    if attempt >= self.read_attempts {
                         return Err(error);
                     }
                     attempt += 1;
@@ -280,6 +287,17 @@ mod tests {
 
         assert_eq!(keyboard.rejected_replies().len(), 1);
         assert_eq!(commands(&sent), [0x82, 0x84, 0x84, 0x8a, 0x8a, 0x8a]);
+    }
+
+    #[test]
+    fn sem_releituras_para_na_primeira_resposta_malformada() {
+        let mut truncated = config(7);
+        truncated.truncate(9);
+        let (transport, sent) = simulate(vec![signature(0xcd), truncated, config(7)]);
+        let mut keyboard = Keyboard::identify(transport).unwrap();
+        keyboard.disable_read_retries();
+        assert!(matches!(keyboard.snapshot(), Err(Error::ShortReply { .. })));
+        assert_eq!(commands(&sent), [0x82, 0x84]);
     }
 
     /// Teclado simulado com memória, para testar gravações.

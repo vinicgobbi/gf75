@@ -54,6 +54,10 @@ fn run(step: &str, backup: &str, execute: bool) -> Result<()> {
     }
 
     let mut keyboard = Keyboard::open(&DeviceNode::locate()?)?;
+    if !keyboard.rejected_replies().is_empty() {
+        return Err("resposta malformada na identificação; nada foi gravado".into());
+    }
+    keyboard.disable_read_retries();
     let result = if step == "restaurar" {
         restore(&mut keyboard, &base)
     } else {
