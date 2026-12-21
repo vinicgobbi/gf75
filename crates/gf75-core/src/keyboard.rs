@@ -55,6 +55,15 @@ impl Change {
     pub fn is_empty(&self) -> bool {
         *self == Self::default()
     }
+
+    /// Junta dois pedidos; onde ambos ajustam o mesmo item, vale o mais novo.
+    pub fn then(self, newer: Self) -> Self {
+        Self {
+            power: newer.power.or(self.power),
+            color: newer.color.or(self.color),
+            brightness: newer.brightness.or(self.brightness),
+        }
+    }
 }
 
 impl Snapshot {

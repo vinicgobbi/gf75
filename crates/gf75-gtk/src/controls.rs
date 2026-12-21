@@ -261,6 +261,24 @@ impl Controls {
         }
     }
 
+    /// Se o teclado e a cor do sistema já são conhecidos.
+    pub fn is_ready(&self) -> bool {
+        self.saved.get().is_some() && self.accent.get() != Accent::Loading
+    }
+
+    /// Ajuste que leva a cor do sistema ao teclado, se a opção estiver ligada.
+    ///
+    /// Com os LEDs desligados ou em um efeito escolhido no próprio teclado, não
+    /// há nada a acompanhar.
+    pub fn sync_change(&self) -> Option<Change> {
+        let color = self.accent.get().color().filter(|_| self.synced.get())?;
+        let saved = self.saved.get()?;
+        (saved.mode == Mode::Fixed && saved.color != Some(color)).then(|| Change {
+            color: Some(color),
+            ..Change::default()
+        })
+    }
+
     /// Sem uma cor do sistema, a opção fica desativada e explica o motivo.
     pub fn set_accent(&self, accent: Accent) {
         self.accent.set(accent);
@@ -564,9 +582,28 @@ pub mod tests {
         controls.set_accent(Accent::Color(blue));
         assert!(controls.sync.is_active());
         assert_eq!(synced.take(), None);
+
+        // Só acompanha uma cor fixa acesa e diferente.
+        let follow = Some(Change {
+            color: Some(blue),
+            ..Change::default()
+        });
+        for (mode, color, expected) in [
+            (Mode::Fixed, Some(PRESETS[2].1), follow),
+            (Mode::Fixed, None, follow),
+            (Mode::Fixed, Some(blue), None),
+            (Mode::Off, Some(PRESETS[2].1), None),
+            (Mode::Other, Some(PRESETS[2].1), None),
+        ] {
+            controls.update(&lighting(mode, color, 9));
+            assert_eq!(controls.sync_change(), expected, "{mode:?} {color:?}");
+        }
+
+        controls.update(&lighting(Mode::Fixed, Some(PRESETS[2].1), 9));
         controls.keep_current();
         assert_eq!(synced.take(), Some(false));
         assert!(!controls.has_edits());
+        assert_eq!(controls.sync_change(), None);
         assert_eq!(sent.take(), []);
     }
 }

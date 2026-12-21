@@ -102,7 +102,7 @@ fn serve(events: &Receiver<Event>, device: &mut impl Device, on_status: impl Fn(
     while let Some(first) = next.take() {
         // Junta o que se acumulou enquanto o teclado estava ocupado.
         let mut announce = false;
-        let mut change = None;
+        let mut change: Option<Change> = None;
         for event in std::iter::once(first).chain(events.try_iter()) {
             match event {
                 Event::Connection(new) => {
@@ -112,7 +112,7 @@ fn serve(events: &Receiver<Event>, device: &mut impl Device, on_status: impl Fn(
                 }
                 Event::Retry => announce = true,
                 Event::Refresh => {}
-                Event::Apply(new) => change = Some(new),
+                Event::Apply(new) => change = Some(change.unwrap_or_default().then(new)),
             }
         }
 
@@ -227,18 +227,23 @@ mod tests {
     }
 
     #[test]
-    fn pedidos_acumulados_gravam_so_o_ultimo() {
+    fn pedidos_acumulados_viram_um_so() {
         let mut device = Fake::default();
         let statuses = run(
             &mut device,
             vec![
                 Event::Connection(Connection::Cable),
-                Event::Apply(OFF),
-                Event::Refresh,
                 Event::Apply(COLOR),
+                Event::Refresh,
+                Event::Apply(OFF),
             ],
         );
-        assert_eq!(device.applied, [COLOR]);
+        // O mais novo prevalece, sem perder o que só o anterior ajustava.
+        let expected = Change {
+            power: Some(false),
+            ..COLOR
+        };
+        assert_eq!(device.applied, [expected]);
         assert_eq!(statuses, [Status::Reading, Status::Ready(LIGHTING)]);
         assert_eq!(device.reads, 1);
     }
