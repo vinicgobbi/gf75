@@ -169,6 +169,17 @@ impl Content {
 
     fn view(&self) -> adw::ToolbarView {
         let header = adw::HeaderBar::new();
+        let menu = gio::Menu::new();
+        menu.append(Some("Preferências"), Some("win.preferences"));
+        menu.append(Some("Encerrar"), Some("app.quit"));
+        header.pack_end(
+            &gtk::MenuButton::builder()
+                .icon_name("open-menu-symbolic")
+                .tooltip_text("Menu Principal")
+                .menu_model(&menu)
+                .primary(true)
+                .build(),
+        );
         header.pack_end(&self.controls.apply);
         let view = adw::ToolbarView::builder().content(&self.toasts).build();
         view.add_top_bar(&header);
@@ -195,7 +206,8 @@ pub fn show(app: &adw::Application) {
     });
 
     let changes = worker.clone();
-    let content = Content::new(Preferences::load(), move |change| changes.apply(change));
+    let preferences = Preferences::load();
+    let content = Content::new(preferences.clone(), move |change| changes.apply(change));
     content.show(&Status::Reading);
 
     let accent = Rc::downgrade(&content);
@@ -222,6 +234,8 @@ pub fn show(app: &adw::Application) {
         let _ = slot.set(content);
     });
 
+    keep_in_background(&window, preferences.clone());
+
     let refresh = worker.clone();
     window.connect_is_active_notify(move |window| {
         if window.is_active() {
@@ -231,6 +245,11 @@ pub fn show(app: &adw::Application) {
     window.add_action_entries([
         gio::ActionEntry::builder("retry")
             .activate(move |_, _, _| worker.retry())
+            .build(),
+        gio::ActionEntry::builder("preferences")
+            .activate(move |window: &adw::ApplicationWindow, _, _| {
+                preferences_dialog(&preferences).present(Some(window));
+            })
             .build(),
         gio::ActionEntry::builder("permission-help")
             .activate(|window: &adw::ApplicationWindow, _, _| {
@@ -243,6 +262,39 @@ pub fn show(app: &adw::Application) {
             .build(),
     ]);
     window.present();
+}
+
+/// Com a opção ligada, fechar só esconde a janela, e a sincronização continua.
+fn keep_in_background(window: &adw::ApplicationWindow, preferences: Preferences) {
+    window.connect_close_request(move |window| {
+        if preferences.background() {
+            window.set_visible(false);
+            glib::Propagation::Stop
+        } else {
+            glib::Propagation::Proceed
+        }
+    });
+}
+
+fn preferences_dialog(preferences: &Preferences) -> adw::PreferencesDialog {
+    let background = adw::SwitchRow::builder()
+        .title("Continuar em Segundo Plano")
+        .subtitle(
+            "Fechar a janela mantém a sincronização com a cor do sistema. \
+             Para sair, abra o app e escolha Encerrar no menu.",
+        )
+        .build();
+    preferences.bind_background(&background);
+
+    let group = adw::PreferencesGroup::new();
+    group.add(&background);
+    let page = adw::PreferencesPage::new();
+    page.add(&group);
+    let dialog = adw::PreferencesDialog::builder()
+        .title("Preferências")
+        .build();
+    dialog.add(&page);
+    dialog
 }
 
 /// Telas sem controles, para quando o teclado não está pronto.
@@ -490,6 +542,38 @@ mod tests {
         assert!(!content.controls.has_edits());
     }
 
+    fn check_background() {
+        let (preferences, settings) = crate::preferences::tests::in_memory();
+        let app = adw::Application::builder()
+            .application_id(crate::APP_ID)
+            .flags(gio::ApplicationFlags::NON_UNIQUE)
+            .build();
+        app.register(gio::Cancellable::NONE).unwrap();
+        let window = adw::ApplicationWindow::builder().application(&app).build();
+        keep_in_background(&window, preferences.clone());
+        window.present();
+        wait(Duration::from_millis(200));
+
+        // Ligada pela chave: fechar esconde, e o app reencontra a mesma janela.
+        let row = adw::SwitchRow::new();
+        preferences.bind_background(&row);
+        assert!(!row.is_active() && !preferences.background());
+        row.set_active(true);
+        assert!(settings.boolean("run-in-background"));
+        window.close();
+        wait(Duration::from_millis(200));
+        assert!(!window.is_visible());
+        assert_eq!(app.active_window().as_ref(), Some(window.upcast_ref()));
+        window.present();
+        assert!(window.is_visible());
+
+        // Desligada: fechar remove a única janela, o que encerra o app.
+        row.set_active(false);
+        window.close();
+        wait(Duration::from_millis(200));
+        assert!(app.windows().is_empty());
+    }
+
     fn wait(time: Duration) {
         let context = glib::MainContext::default();
         let start = Instant::now();
@@ -513,6 +597,7 @@ mod tests {
         check_last_choice();
         check_portal();
         check_sync();
+        check_background();
 
         let lighting = Lighting {
             mode: Mode::Fixed,
@@ -532,6 +617,7 @@ mod tests {
             ),
             ("cabo", Status::Ready(lighting)),
             ("ultima-escolha", Status::Ready(lighting)),
+            ("preferencias", Status::Ready(lighting)),
             (
                 "predefinida",
                 Status::Ready(Lighting {
@@ -575,6 +661,10 @@ mod tests {
                 .content(&content.view())
                 .build();
             window.present();
+            if name == "preferencias" {
+                let (preferences, _) = crate::preferences::tests::in_memory();
+                preferences_dialog(&preferences).present(Some(&window));
+            }
 
             wait(Duration::from_millis(400));
             let (width, height) = (window.width(), window.height());

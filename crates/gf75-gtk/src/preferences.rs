@@ -12,6 +12,7 @@ const COLOR: &str = "color";
 const BRIGHTNESS: &str = "brightness";
 const ORIGINAL_SLOT: &str = "original-slot-color";
 const SYNC: &str = "sync-accent-color";
+const BACKGROUND: &str = "run-in-background";
 
 /// Sem o esquema instalado, o app funciona, mas não guarda nada.
 #[derive(Clone, Default)]
@@ -66,6 +67,21 @@ impl Preferences {
 
     pub fn set_sync(&self, on: bool) {
         self.set(SYNC, on);
+    }
+
+    /// Se fechar a janela deve manter o app em execução.
+    pub fn background(&self) -> bool {
+        self.0
+            .as_ref()
+            .is_some_and(|settings| settings.boolean(BACKGROUND))
+    }
+
+    /// Liga a opção de segundo plano a uma chave da interface.
+    pub fn bind_background(&self, row: &adw::SwitchRow) {
+        match &self.0 {
+            Some(settings) => settings.bind(BACKGROUND, row, "active").build(),
+            None => row.set_sensitive(false),
+        }
     }
 
     /// Guarda a cor da posição livre só na primeira vez, antes de o app trocá-la.
