@@ -226,6 +226,7 @@ dependencies = [
 name = "gf75-gtk"
 version = "0.1.0"
 dependencies = [
+ "gf75-core",
  "gtk4",
  "libadwaita",
 ]

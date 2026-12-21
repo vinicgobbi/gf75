@@ -38,6 +38,23 @@ pub struct Lighting {
     pub color: Option<Rgb>,
     /// De 0 a 9.
     pub brightness: u8,
+    /// Cor guardada em [`Palette::custom_slot`], mesmo que não esteja em uso.
+    pub custom_slot: Rgb,
+}
+
+/// Ajustes a aplicar juntos. `None` mantém o que está no teclado.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Change {
+    pub power: Option<bool>,
+    pub color: Option<Rgb>,
+    /// De 0 a 9.
+    pub brightness: Option<u8>,
+}
+
+impl Change {
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
 }
 
 impl Snapshot {
@@ -55,29 +72,48 @@ impl Snapshot {
                 .color_index(1)
                 .and_then(|index| palette.color(1, index)),
             brightness: config.brightness(1).unwrap_or_default(),
+            custom_slot: palette.custom_slot(),
         }
     }
 }
 
 impl Keyboard {
-    /// Mostra a cor em todas as teclas, ligando os LEDs se preciso.
+    /// Aplica vários ajustes de uma vez, gravando só o que mudou.
     ///
-    /// Se a cor já existir na paleta, só a seleciona. Senão, ela ocupa a posição
-    /// de [`Palette::custom_slot`]; guarde o valor anterior para poder devolvê-lo
+    /// Uma cor liga os LEDs, a não ser que `power` peça o contrário. Se ela já
+    /// existir na paleta, só é selecionada. Senão, ocupa a posição de
+    /// [`Palette::custom_slot`]; guarde o valor anterior para poder devolvê-lo
     /// com [`Self::restore_custom_slot`].
-    pub fn set_color(&mut self, color: Rgb) -> Result<(), Error> {
+    pub fn change(&mut self, change: &Change) -> Result<(), Error> {
+        if change.is_empty() {
+            return Ok(());
+        }
         let current = self.snapshot()?;
-        let next = match current.palette.find_factory(color) {
-            Some(factory) => Snapshot {
-                config: current.config.with_palette_color(factory),
-                palette: current.palette.clone(),
-            },
-            None => Snapshot {
-                config: current.config.with_palette_color(FixedColor::First),
-                palette: current.palette.with_first_fixed_color(color),
-            },
-        };
+        let mut next = current.clone();
+        if let Some(color) = change.color {
+            let position = current.palette.find_factory(color).unwrap_or_else(|| {
+                next.palette = current.palette.with_first_fixed_color(color);
+                FixedColor::First
+            });
+            next.config = next.config.with_palette_color(position);
+        }
+        if let Some(level) = change.brightness {
+            next.config = next.config.with_fixed_brightness(level)?;
+        }
+        match change.power {
+            Some(true) => next.config = next.config.with_fixed_effect(),
+            Some(false) => next.config = next.config.with_leds_off(),
+            None => {}
+        }
         self.apply(&current, &next)
+    }
+
+    /// Mostra a cor em todas as teclas, ligando os LEDs se preciso.
+    pub fn set_color(&mut self, color: Rgb) -> Result<(), Error> {
+        self.change(&Change {
+            color: Some(color),
+            ..Change::default()
+        })
     }
 
     /// Muda o brilho da cor fixa, de 0 a 9, sem ligar os LEDs nem trocar o efeito.
@@ -626,6 +662,7 @@ mod tests {
                 mode,
                 color,
                 brightness: 9,
+                custom_slot: RED,
             };
             assert_eq!(lighting(&mut keyboard), expected, "{fields:?}");
         }
@@ -723,6 +760,56 @@ mod tests {
             keyboard.set_brightness(10),
             Err(Error::InvalidBrightness(10))
         );
+        assert!(writes.borrow().is_empty());
+    }
+
+    #[test]
+    fn ajustes_juntos_gravam_uma_vez_cada_bloco() {
+        let (mut keyboard, writes) = factory(&[]);
+        let change = Change {
+            power: Some(true),
+            color: Some(BLUE),
+            brightness: Some(4),
+        };
+        keyboard.change(&change).unwrap();
+        assert_eq!(commands(&writes), [0x0a, 0x04]);
+        let expected = Lighting {
+            mode: Mode::Fixed,
+            color: Some(BLUE),
+            brightness: 4,
+            custom_slot: BLUE,
+        };
+        assert_eq!(lighting(&mut keyboard), expected);
+
+        // Repetir os mesmos ajustes, ou não pedir nenhum, não grava.
+        keyboard.change(&change).unwrap();
+        keyboard.change(&Change::default()).unwrap();
+        assert_eq!(commands(&writes), [0x0a, 0x04]);
+    }
+
+    #[test]
+    fn desligar_junto_com_a_cor_guarda_a_cor() {
+        let (mut keyboard, _) = factory(&[]);
+        keyboard
+            .change(&Change {
+                power: Some(false),
+                color: Some(BLUE),
+                brightness: None,
+            })
+            .unwrap();
+        let state = lighting(&mut keyboard);
+        assert_eq!((state.mode, state.color), (Mode::Off, Some(BLUE)));
+    }
+
+    #[test]
+    fn ajuste_invalido_nao_grava_nem_os_validos() {
+        let (mut keyboard, writes) = factory(&[]);
+        let result = keyboard.change(&Change {
+            power: None,
+            color: Some(BLUE),
+            brightness: Some(10),
+        });
+        assert_eq!(result, Err(Error::InvalidBrightness(10)));
         assert!(writes.borrow().is_empty());
     }
 }
