@@ -89,6 +89,11 @@ impl Worker {
         }
     }
 
+    /// Se há uma gravação pedida que ainda não terminou.
+    pub fn is_writing(&self) -> bool {
+        self.writes.load(Ordering::SeqCst) > 0
+    }
+
     /// Espera as gravações pedidas, para o app não encerrar no meio delas.
     ///
     /// Uma leitura em andamento não segura o encerramento: interrompê-la não
@@ -318,7 +323,9 @@ mod tests {
             serve(&received, &mut Fake::default(), &writes, |_| {});
         });
         worker.apply(Change::default());
+        assert!(worker.is_writing());
         worker.finish();
+        assert!(!worker.is_writing());
         assert_eq!(worker.writes.load(Ordering::SeqCst), 0);
         serving.join().unwrap();
     }

@@ -33,7 +33,11 @@ fn main() -> glib::ExitCode {
         None,
     );
     app.add_action_entries([gio::ActionEntry::builder("quit")
-        .activate(|app: &adw::Application, _, _| app.quit())
+        .activate(|app: &adw::Application, _, _| {
+            if !window::refuse_while_writing() {
+                app.quit();
+            }
+        })
         .build()]);
     app.set_accels_for_action("app.quit", &["<Control>q"]);
     app.set_accels_for_action("window.close", &["<Control>w"]);
