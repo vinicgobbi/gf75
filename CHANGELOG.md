@@ -1,0 +1,32 @@
+## v0.1.0 (2026-12-21)
+
+### Novidades
+
+- **gtk**: adiciona a interface em inglês
+- **gtk**: adiciona a janela Sobre e termina a gravação ao encerrar
+- adiciona ícone, atalho, metainfo e instalação
+- **gtk**: permite iniciar com a sessão sem abrir a janela
+- **gtk**: permite continuar em segundo plano com a janela fechada
+- **gtk**: acompanha a troca da cor de destaque do sistema
+- **gtk**: lê a cor de destaque do sistema pelo portal
+- **gtk**: guarda as preferências com GSettings
+- **core**: informa a cor guardada na posição da cor livre
+- **gtk**: adiciona controles de cor, brilho e liga/desliga
+- **core**: aplica vários ajustes de iluminação de uma vez
+- **gtk**: adiciona janela principal e estados de conexão
+- **core**: adiciona cor, brilho e liga/desliga
+- **core**: adiciona regra udev e erro de permissão
+- **core**: detecta o teclado e o modo de conexão
+- **core**: permite desligar as releituras na validação
+- **core**: adiciona gravação restrita e ferramenta de validação
+- **core**: adiciona ferramenta de diagnóstico com backup
+- **core**: adiciona leitura do estado da iluminação
+
+### Correções
+
+- **gtk**: espera a animação terminar antes de capturar as telas
+- **gtk**: mantém os LEDs apagados ao aplicar uma cor com a iluminação desligada
+- **core**: reconhece o F75 no Bluetooth 5.0
+- **core**: espaça as mensagens e relê respostas malformadas
+- **core**: exibe brilho e cor do efeito ativo
+- **core**: exibe a cor fixa do índice ativo
