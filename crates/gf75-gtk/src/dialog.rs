@@ -8,6 +8,7 @@ use std::rc::Rc;
 use adw::prelude::*;
 use gtk::glib;
 
+use crate::i18n::tr;
 use crate::preferences::Preferences;
 use crate::session::{self, Request};
 
@@ -21,10 +22,12 @@ pub fn about_dialog() -> adw::AboutDialog {
         .application_icon(crate::APP_ID)
         .version(env!("CARGO_PKG_VERSION"))
         .developer_name("Vinícius Gobbi")
-        .comments(
+        .comments(tr(
+            "Lighting control for the Epomaker x Aula F75 keyboard.\n\n\
+                 Independent project, not affiliated with Epomaker or Aula.",
             "Controle da iluminação do teclado Epomaker x Aula F75.\n\n\
-             Projeto independente, sem vínculo com Epomaker ou Aula.",
-        )
+                 Projeto independente, sem vínculo com Epomaker ou Aula.",
+        ))
         .website("https://github.com/vinicgobbi/gf75")
         .issue_url("https://github.com/vinicgobbi/gf75/issues")
         .copyright("© 2026 Vinícius Gobbi")
@@ -35,16 +38,24 @@ pub fn about_dialog() -> adw::AboutDialog {
 /// A janela e as chaves de segundo plano e início automático.
 fn build(preferences: &Preferences) -> (adw::PreferencesDialog, [adw::SwitchRow; 2]) {
     let background = adw::SwitchRow::builder()
-        .title("Continuar em Segundo Plano")
-        .subtitle(
+        .title(tr(
+            "Keep Running in Background",
+            "Continuar em Segundo Plano",
+        ))
+        .subtitle(tr(
+            "Closing the window keeps the system color in sync. \
+                 To exit, open the app and choose Quit in the menu.",
             "Fechar a janela mantém a sincronização com a cor do sistema. \
-             Para sair, abra o app e escolha Encerrar no menu.",
-        )
+                 Para sair, abra o app e escolha Encerrar no menu.",
+        ))
         .active(preferences.background())
         .build();
     let autostart = adw::SwitchRow::builder()
-        .title("Iniciar com a Sessão")
-        .subtitle("Aplica a cor do sistema ao entrar, sem abrir a janela.")
+        .title(tr("Start at Login", "Iniciar com a Sessão"))
+        .subtitle(tr(
+            "Applies the system color at login, without opening the window.",
+            "Aplica a cor do sistema ao entrar, sem abrir a janela.",
+        ))
         .active(session::autostart_enabled(preferences))
         .build();
 
@@ -55,7 +66,7 @@ fn build(preferences: &Preferences) -> (adw::PreferencesDialog, [adw::SwitchRow;
     let page = adw::PreferencesPage::new();
     page.add(&group);
     let dialog = adw::PreferencesDialog::builder()
-        .title("Preferências")
+        .title(tr("Preferences", "Preferências"))
         .build();
     dialog.add(&page);
 

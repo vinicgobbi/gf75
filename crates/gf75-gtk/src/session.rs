@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use ashpd::desktop::background::Background;
 use gtk::glib;
 
-use crate::{APP_ID, preferences::Preferences};
+use crate::{APP_ID, i18n::tr, preferences::Preferences};
 
 /// Argumento para abrir o app sem mostrar a janela.
 pub const BACKGROUND_OPTION: &str = "background";
@@ -47,16 +47,28 @@ pub async fn request(request: Request, preferences: &Preferences) -> Result<(), 
         Request::Autostart(true) => std::env::current_exe()
             .map_err(|error| error.to_string())
             .and_then(|program| create_autostart(&autostart_file(), &program))
-            .map_err(|error| format!("Não foi possível ativar: {error}")),
-        Request::Autostart(false) => remove_autostart(&autostart_file())
-            .map_err(|error| format!("Não foi possível desativar: {error}")),
+            .map_err(|error| {
+                format!(
+                    "{}: {error}",
+                    tr("Could not turn on", "Não foi possível ativar")
+                )
+            }),
+        Request::Autostart(false) => remove_autostart(&autostart_file()).map_err(|error| {
+            format!(
+                "{}: {error}",
+                tr("Could not turn off", "Não foi possível desativar")
+            )
+        }),
     }
 }
 
 async fn ask_portal(request: Request, autostart: bool) -> Result<(), String> {
     let reply = async {
         Background::request()
-            .reason("Manter a cor do teclado igual à cor de destaque do sistema")
+            .reason(tr(
+                "Keep the keyboard color in sync with the system accent color",
+                "Manter a cor do teclado igual à cor de destaque do sistema",
+            ))
             .auto_start(autostart)
             .command(["gf75", "--background"])
             .send()
@@ -70,14 +82,26 @@ async fn ask_portal(request: Request, autostart: bool) -> Result<(), String> {
                 Request::Background => reply.run_in_background(),
                 Request::Autostart(on) => reply.auto_start() == on,
             };
-            granted
-                .then_some(())
-                .ok_or_else(|| "O sistema não autorizou a mudança".to_owned())
+            granted.then_some(()).ok_or_else(|| {
+                tr(
+                    "The system did not allow the change",
+                    "O sistema não autorizou a mudança",
+                )
+                .to_owned()
+            })
         }
-        Err(ashpd::Error::Response(_)) => Err("O sistema não autorizou a mudança".to_owned()),
+        Err(ashpd::Error::Response(_)) => Err(tr(
+            "The system did not allow the change",
+            "O sistema não autorizou a mudança",
+        )
+        .to_owned()),
         Err(error) => {
             glib::g_warning!("gf75", "Portal de segundo plano: {error}");
-            Err("O portal do sistema não respondeu".to_owned())
+            Err(tr(
+                "The system portal did not respond",
+                "O portal do sistema não respondeu",
+            )
+            .to_owned())
         }
     }
 }
@@ -89,7 +113,9 @@ fn autostart_file() -> PathBuf {
 }
 
 fn create_autostart(file: &Path, program: &Path) -> Result<(), String> {
-    let program = program.to_str().ok_or("caminho do programa inválido")?;
+    let program = program
+        .to_str()
+        .ok_or(tr("invalid program path", "caminho do programa inválido"))?;
     // O Linux acrescenta isto se o programa foi atualizado enquanto rodava.
     let program = program.strip_suffix(" (deleted)").unwrap_or(program);
 

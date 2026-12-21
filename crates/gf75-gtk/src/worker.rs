@@ -8,6 +8,8 @@ use std::time::Duration;
 
 use gf75_core::{Change, Connection, DeviceNode, Error, Keyboard, Lighting};
 
+use crate::i18n::describe;
+
 /// Ao conectar o cabo, a regra udev pode demorar um pouco para liberar o acesso.
 const OPEN_ATTEMPTS: u32 = 5;
 const OPEN_INTERVAL: Duration = Duration::from_millis(300);
@@ -137,7 +139,7 @@ fn serve(events: &Receiver<Event>, device: &mut impl Device, on_status: impl Fn(
             if let Some(change) = change
                 && let Err(error) = device.apply(&change)
             {
-                on_status(Status::ApplyFailed(error.to_string()));
+                on_status(Status::ApplyFailed(describe(&error)));
             }
         }
 
@@ -165,7 +167,7 @@ fn status(connection: Connection, read: impl FnOnce() -> Result<Lighting, Error>
             Ok(lighting) => Status::Ready(lighting),
             Err(Error::PermissionDenied(_)) => Status::NoPermission,
             Err(Error::NotFound) => Status::Disconnected,
-            Err(error) => Status::Failed(error.to_string()),
+            Err(error) => Status::Failed(describe(&error)),
         },
     }
 }
@@ -336,7 +338,7 @@ mod tests {
             statuses,
             [
                 Status::Reading,
-                Status::ApplyFailed(Error::Hid("falha".into()).to_string()),
+                Status::ApplyFailed(describe(&Error::Hid("falha".into()))),
                 Status::Ready(LIGHTING)
             ]
         );
@@ -365,7 +367,7 @@ mod tests {
             (Error::NotFound, Status::Disconnected),
             (
                 Error::Ambiguous(2),
-                Status::Failed(Error::Ambiguous(2).to_string()),
+                Status::Failed(describe(&Error::Ambiguous(2))),
             ),
         ] {
             assert_eq!(status(Connection::Cable, || Err(error)), expected);

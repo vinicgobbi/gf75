@@ -3,6 +3,7 @@
 mod accent;
 mod controls;
 mod dialog;
+mod i18n;
 mod preferences;
 mod session;
 mod window;
@@ -10,6 +11,8 @@ mod worker;
 
 use adw::prelude::*;
 use gtk::{gio, glib};
+
+use crate::i18n::tr;
 
 const APP_ID: &str = "br.dev.vinicgobbi.gf75";
 
@@ -23,7 +26,10 @@ fn main() -> glib::ExitCode {
         glib::Char::from(0),
         glib::OptionFlags::NONE,
         glib::OptionArg::None,
-        "Inicia sem abrir a janela",
+        tr(
+            "Start without opening the window",
+            "Inicia sem abrir a janela",
+        ),
         None,
     );
     app.add_action_entries([gio::ActionEntry::builder("quit")

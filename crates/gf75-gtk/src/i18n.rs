@@ -1,0 +1,94 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Textos em inglês e português, conforme o idioma do sistema.
+
+use std::sync::OnceLock;
+
+use gf75_core::Error;
+use gtk::glib;
+
+/// Escolhe o texto do idioma em uso: português, ou inglês em todos os outros.
+pub fn tr(english: &'static str, portuguese: &'static str) -> &'static str {
+    if is_portuguese() { portuguese } else { english }
+}
+
+pub fn is_portuguese() -> bool {
+    static PORTUGUESE: OnceLock<bool> = OnceLock::new();
+    *PORTUGUESE.get_or_init(|| prefers_portuguese(&glib::language_names()))
+}
+
+/// `names` vem na ordem de preferência do usuário. Vale o primeiro idioma que o
+/// app oferece.
+fn prefers_portuguese(names: &[impl AsRef<str>]) -> bool {
+    names
+        .iter()
+        .map(|name| name.as_ref().split(['_', '.', '@']).next().unwrap_or(""))
+        .find(|language| ["pt", "en"].contains(language))
+        == Some("pt")
+}
+
+/// Descrição do erro para o usuário. As mensagens do núcleo são em português; em
+/// inglês, as falhas de protocolo trazem o detalhe técnico para o relato.
+pub fn describe(error: &Error) -> String {
+    if is_portuguese() {
+        error.to_string()
+    } else {
+        describe_in_english(error)
+    }
+}
+
+fn describe_in_english(error: &Error) -> String {
+    match error {
+        Error::NotFound => "no F75 found on the USB cable".into(),
+        Error::Ambiguous(count) => {
+            format!("{count} compatible keyboards found; connect only one")
+        }
+        Error::PermissionDenied(node) => {
+            format!("no permission to access {node}; install the gf75 udev rule")
+        }
+        Error::UnexpectedDescriptor => {
+            "the HID descriptor is not the one expected for the F75".into()
+        }
+        Error::UnknownModel(signature) => format!("unknown model signature: {signature}"),
+        Error::ShortReply { .. }
+        | Error::HeaderMismatch { .. }
+        | Error::MissingTrailer { .. }
+        | Error::UnstableRead(_) => format!("unexpected reply from the keyboard: {error:?}"),
+        Error::InvalidBlock(_) | Error::ProtectedByte { .. } => {
+            format!("unsafe change refused, nothing was sent: {error:?}")
+        }
+        Error::VerifyFailed(_) => format!("the keyboard did not keep the change: {error:?}"),
+        Error::InvalidBrightness(level) => format!("brightness {level} is not between 0 and 9"),
+        Error::InvalidColor(text) => format!("invalid color: {text}; use #RRGGBB"),
+        Error::Hid(message) => format!("HID communication failed: {message}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn segue_a_ordem_de_preferencia() {
+        for (names, portuguese) in [
+            (&["pt_BR.UTF-8", "pt_BR", "pt", "C"][..], true),
+            (&["pt_PT", "pt", "C"], true),
+            (&["en_US.UTF-8", "en_US", "en", "C"], false),
+            (&["fr_FR", "fr", "pt_BR", "pt", "C"], true),
+            (&["fr", "en", "pt", "C"], false),
+            (&["de_DE", "de", "C"], false),
+            (&["C"], false),
+            (&[], false),
+        ] {
+            assert_eq!(prefers_portuguese(names), portuguese, "{names:?}");
+        }
+    }
+
+    #[test]
+    fn descreve_erros_em_ingles() {
+        assert_eq!(
+            describe_in_english(&Error::Ambiguous(2)),
+            "2 compatible keyboards found; connect only one"
+        );
+    }
+}

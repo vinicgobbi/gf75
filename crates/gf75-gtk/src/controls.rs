@@ -2,7 +2,7 @@
 
 //! Controles de cor, brilho e liga/desliga.
 //!
-//! Os ajustes ficam só na janela até o usuário clicar em "Aplicar".
+//! Os ajustes ficam só na janela até o usuário clicar em tr("Apply", "Aplicar").
 
 use std::cell::Cell;
 use std::f64::consts::TAU;
@@ -13,20 +13,21 @@ use gf75_core::{Change, Lighting, Mode, Rgb};
 use gtk::{gdk, glib};
 
 use crate::accent::Accent;
+use crate::i18n::tr;
 
 /// Cores puras, que ficam mais fiéis nos LEDs. Com exceção de laranja, roxo e
 /// rosa, todas já existem na paleta de fábrica do teclado.
-const PRESETS: [(&str, Rgb); 10] = [
-    ("Vermelho", Rgb::new(0xff, 0x00, 0x00)),
-    ("Laranja", Rgb::new(0xff, 0x60, 0x00)),
-    ("Amarelo", Rgb::new(0xff, 0xff, 0x00)),
-    ("Verde", Rgb::new(0x00, 0xff, 0x00)),
-    ("Ciano", Rgb::new(0x00, 0xff, 0xff)),
-    ("Azul", Rgb::new(0x00, 0x00, 0xff)),
-    ("Roxo", Rgb::new(0x80, 0x00, 0xff)),
-    ("Magenta", Rgb::new(0xff, 0x00, 0xff)),
-    ("Rosa", Rgb::new(0xff, 0x40, 0x80)),
-    ("Branco", Rgb::new(0xff, 0xff, 0xff)),
+const PRESETS: [((&str, &str), Rgb); 10] = [
+    (("Red", "Vermelho"), Rgb::new(0xff, 0x00, 0x00)),
+    (("Orange", "Laranja"), Rgb::new(0xff, 0x60, 0x00)),
+    (("Yellow", "Amarelo"), Rgb::new(0xff, 0xff, 0x00)),
+    (("Green", "Verde"), Rgb::new(0x00, 0xff, 0x00)),
+    (("Cyan", "Ciano"), Rgb::new(0x00, 0xff, 0xff)),
+    (("Blue", "Azul"), Rgb::new(0x00, 0x00, 0xff)),
+    (("Purple", "Roxo"), Rgb::new(0x80, 0x00, 0xff)),
+    (("Magenta", "Magenta"), Rgb::new(0xff, 0x00, 0xff)),
+    (("Pink", "Rosa"), Rgb::new(0xff, 0x40, 0x80)),
+    (("White", "Branco"), Rgb::new(0xff, 0xff, 0xff)),
 ];
 
 pub struct Controls {
@@ -58,10 +59,12 @@ impl Controls {
         on_sync: impl Fn(bool) + 'static,
         on_apply: impl Fn(Change) + 'static,
     ) -> Rc<Self> {
-        let power = adw::SwitchRow::builder().title("Iluminação").build();
+        let power = adw::SwitchRow::builder()
+            .title(tr("Lighting", "Iluminação"))
+            .build();
 
         let sync = adw::SwitchRow::builder()
-            .title("Usar Cor do Sistema")
+            .title(tr("Use System Color", "Usar Cor do Sistema"))
             .build();
 
         let grid = gtk::FlowBox::builder()
@@ -73,7 +76,8 @@ impl Controls {
             .margin_bottom(6)
             .build();
         let mut presets: Vec<(gtk::ToggleButton, Rgb)> = Vec::new();
-        for (name, color) in PRESETS {
+        for ((english, portuguese), color) in PRESETS {
+            let name = tr(english, portuguese);
             let button = gtk::ToggleButton::builder()
                 .tooltip_text(name)
                 .css_classes(["circular", "flat"])
@@ -95,14 +99,14 @@ impl Controls {
         let custom = gtk::ColorDialogButton::builder()
             .dialog(
                 &gtk::ColorDialog::builder()
-                    .title("Escolher Cor")
+                    .title(tr("Choose Color", "Escolher Cor"))
                     .with_alpha(false)
                     .build(),
             )
             .valign(gtk::Align::Center)
             .build();
         let custom_row = adw::ActionRow::builder()
-            .title("Outra Cor")
+            .title(tr("Other Color", "Outra Cor"))
             .activatable_widget(&custom)
             .build();
         custom_row.add_suffix(&custom);
@@ -112,19 +116,23 @@ impl Controls {
         brightness.set_value_pos(gtk::PositionType::Left);
         brightness.set_width_request(200);
         brightness.set_hexpand(true);
-        brightness.update_property(&[gtk::accessible::Property::Label("Brilho")]);
-        let brightness_row = adw::ActionRow::builder().title("Brilho").build();
+        brightness.update_property(&[gtk::accessible::Property::Label(tr("Brightness", "Brilho"))]);
+        let brightness_row = adw::ActionRow::builder()
+            .title(tr("Brightness", "Brilho"))
+            .build();
         brightness_row.add_suffix(&brightness);
 
         let keyboard = adw::PreferencesGroup::new();
         keyboard.add(
             &adw::ActionRow::builder()
                 .title("Aula F75")
-                .subtitle("Conectado pelo cabo USB")
+                .subtitle(tr("Connected by USB cable", "Conectado pelo cabo USB"))
                 .build(),
         );
         keyboard.add(&power);
-        let colors = adw::PreferencesGroup::builder().title("Cor").build();
+        let colors = adw::PreferencesGroup::builder()
+            .title(tr("Color", "Cor"))
+            .build();
         let grid_row = adw::PreferencesRow::builder()
             .child(&grid)
             .activatable(false)
@@ -142,8 +150,11 @@ impl Controls {
         page.add(&level);
 
         let apply = gtk::Button::builder()
-            .label("Aplicar")
-            .tooltip_text("Gravar os ajustes no teclado")
+            .label(tr("Apply", "Aplicar"))
+            .tooltip_text(tr(
+                "Write the changes to the keyboard",
+                "Gravar os ajustes no teclado",
+            ))
             .css_classes(["suggested-action"])
             .sensitive(false)
             .build();
@@ -284,12 +295,22 @@ impl Controls {
         self.accent.set(accent);
         self.sync.set_sensitive(accent.color().is_some());
         self.sync.set_subtitle(match accent {
-            Accent::Color(_) => "Segue a cor de destaque definida nas Configurações",
-            Accent::Loading => "Consultando a cor de destaque…",
-            Accent::Unset => "O sistema não informa uma cor de destaque",
-            Accent::Unavailable => {
-                "O portal do sistema, que informa a cor de destaque, não está disponível"
-            }
+            Accent::Color(_) => tr(
+                "Follows the accent color chosen in Settings",
+                "Segue a cor de destaque definida nas Configurações",
+            ),
+            Accent::Loading => tr(
+                "Checking the accent color…",
+                "Consultando a cor de destaque…",
+            ),
+            Accent::Unset => tr(
+                "The system does not provide an accent color",
+                "O sistema não informa uma cor de destaque",
+            ),
+            Accent::Unavailable => tr(
+                "The system portal, which provides the accent color, is not available",
+                "O portal do sistema, que informa a cor de destaque, não está disponível",
+            ),
         });
         self.render();
     }
@@ -355,7 +376,10 @@ impl Controls {
         self.updating.set(true);
         self.power.set_active(on);
         self.power.set_subtitle(if on && other_effect {
-            "Um efeito do teclado está em uso. Escolher uma cor o substitui."
+            tr(
+                "A keyboard effect is in use. Choosing a color replaces it.",
+                "Um efeito do teclado está em uso. Escolher uma cor o substitui.",
+            )
         } else {
             ""
         });
