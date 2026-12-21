@@ -6,9 +6,6 @@ do GNOME. Escrito em Rust com GTK4 e libadwaita.
 
 ![Janela principal do gf75, com as opções de cor e brilho](data/screenshots/principal.png)
 
-> **Situação:** em desenvolvimento, a caminho da versão 0.1.0. Por enquanto, é
-> preciso compilar o app.
-
 ## Recursos
 
 - Detecção do teclado e do modo de conexão
