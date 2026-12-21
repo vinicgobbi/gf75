@@ -60,8 +60,9 @@ reduz a dúvida, mas não equivale a confirmações independentes.
 | Modo | VID:PID | Confiança | Suporte no gf75 |
 |---|---|---|---|
 | Cabo USB | `258a:010c` | Observado | Iluminação |
-| Dongle 2.4 GHz | `3554:fa09` | Alto | Apenas detecção |
-| Bluetooth | `3554:fa08` | Médio | Apenas detecção |
+| Dongle 2.4 GHz | `3554:fa09` | Observado | Apenas detecção |
+| Bluetooth, `AULA-F75 5.0 KB` | `3554:fa07` | Observado | Apenas detecção |
+| Bluetooth, `AULA-F75 3.0 KB` | `3554:fa08` | Médio | Apenas detecção |
 
 No teclado de referência, o cabo aparece como `BY Tech Gaming Keyboard`, com
 `bcdDevice` igual a `1100`.
@@ -106,8 +107,9 @@ O descritor do teclado de referência tem duas interfaces. **Confiança: observa
 | 1 | `0x07` | Entrada | Mouse |
 
 A interface 1 mistura iluminação e teclas. Um programa com acesso ao hidraw dela
-pode ler as teclas enviadas pelo report `0x04`. Isso precisa ser considerado na
-regra udev ([#7](https://github.com/vinicgobbi/gf75/issues/7)).
+pode ler as teclas enviadas pelo report `0x04`. A [regra udev](../data/udev/70-gf75.rules)
+libera só essa interface, e só para o usuário com a sessão ativa, mas não tem como
+separar os dois canais.
 
 ## Formato das mensagens
 
@@ -372,6 +374,8 @@ de liga/desliga.
 | Cor `#3584E4` | Azul em todas as teclas |
 | Restaurar a paleta e a configuração | Estado original recuperado |
 | Desligar e ligar | LEDs apagaram e voltaram com a mesma cor e brilho |
+| Trocar uma cor livre por outra, gravando só a paleta | Todas as teclas mudaram na hora |
+| Definir uma cor livre com os LEDs desligados, ligando-os antes da paleta | LEDs voltaram na cor nova |
 | Desconectar o cabo por alguns segundos | O teclado desligou e voltou com a cor gravada |
 
 Depois de adotado o intervalo entre as mensagens, nenhuma resposta veio malformada.

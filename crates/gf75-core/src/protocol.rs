@@ -222,9 +222,18 @@ impl Config {
 
     /// Mesma configuração com a cor fixa ativa, usando a primeira cor da paleta.
     pub fn with_first_fixed_color(&self) -> Self {
+        self.with_palette_color(FixedColor::First)
+    }
+
+    pub(crate) fn with_palette_color(&self, color: FixedColor) -> Self {
         let mut next = self.with_fixed_effect();
-        next.0[59] &= 0xf0;
+        next.0[59] = (next.0[59] & 0xf0) | color.index();
         next
+    }
+
+    /// Cor fixa ativa, e não outro efeito, cores por tecla ou LEDs desligados.
+    pub fn is_fixed(&self) -> bool {
+        !self.is_per_key() && self.effect() == 1
     }
 
     /// Mesma configuração com a cor fixa ativa.
@@ -269,6 +278,24 @@ impl Config {
     }
 }
 
+/// Posição da cor fixa na paleta.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum FixedColor {
+    /// Usada pelo gf75 para a cor livre. É a única que ele altera.
+    First,
+    /// Uma das outras seis, de 1 a 6.
+    Factory(u8),
+}
+
+impl FixedColor {
+    const fn index(self) -> u8 {
+        match self {
+            Self::First => 0,
+            Self::Factory(index) => index,
+        }
+    }
+}
+
 /// Paleta dos efeitos, com a assinatura `5a a5` já validada.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Palette(pub(crate) [u8; 512]);
@@ -280,6 +307,18 @@ impl Palette {
             return Err(Error::InvalidBlock(WriteCommand::Palette));
         }
         Ok(Self(bytes))
+    }
+
+    /// Posição que já tem a cor, sem contar a primeira, que é reservada à cor livre.
+    pub(crate) fn find_factory(&self, color: Rgb) -> Option<FixedColor> {
+        (1..=6)
+            .find(|&index| self.color(1, index) == Some(color))
+            .map(FixedColor::Factory)
+    }
+
+    /// Cor na posição que o gf75 usa para a cor livre. De fábrica, vermelho.
+    pub fn custom_slot(&self) -> Rgb {
+        Rgb::new(self.0[21], self.0[22], self.0[23])
     }
 
     /// Mesma paleta com outra cor na primeira posição da cor fixa.

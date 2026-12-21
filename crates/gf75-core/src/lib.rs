@@ -6,13 +6,15 @@
 //! pública não oferece envio de bytes arbitrários.
 
 mod color;
+mod detect;
 mod error;
 mod keyboard;
 mod protocol;
 mod transport;
 
 pub use color::Rgb;
+pub use detect::{Connection, Watcher};
 pub use error::Error;
-pub use keyboard::{Keyboard, Snapshot};
+pub use keyboard::{Keyboard, Lighting, Mode, Snapshot};
 pub use protocol::{Config, Palette, ReadCommand, Signature, WriteCommand};
 pub use transport::DeviceNode;

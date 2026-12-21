@@ -28,6 +28,8 @@ jobs:
       - name: Instalar Rust
         run: rustup toolchain install stable --profile minimal --component rustfmt && rustup default stable
       - run: cargo fmt --all --check
+      - name: Verificar regra udev
+        run: udevadm verify data/udev/70-gf75.rules
 
   clippy:
     name: Clippy
