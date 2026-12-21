@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 mod controls;
+mod preferences;
 mod window;
 mod worker;
 
