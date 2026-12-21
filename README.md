@@ -28,6 +28,27 @@ O gf75 não altera firmware nem envia comandos de bootloader. Somente comandos d
 iluminação documentados e validados serão usados, sem necessidade de root. Veja o
 [protocolo](docs/protocolo.md).
 
+## Acesso ao teclado
+
+Por padrão, só o root acessa o canal de iluminação. A regra udev libera esse acesso
+para o usuário com a sessão ativa, apenas no cabo USB:
+
+```sh
+sudo install -m 644 data/udev/70-gf75.rules /etc/udev/rules.d/
+sudo udevadm control --reload
+```
+
+Depois, desconecte e reconecte o cabo. Para remover:
+
+```sh
+sudo rm /etc/udev/rules.d/70-gf75.rules
+sudo udevadm control --reload
+```
+
+> **Atenção:** o teclado usa a mesma interface para a iluminação e para parte das
+> teclas. Com a regra instalada, programas executados pelo seu usuário podem ler a
+> digitação enviada por esse canal.
+
 ## Desenvolvimento
 
 O trabalho é organizado em [milestones](https://github.com/vinicgobbi/gf75/milestones)

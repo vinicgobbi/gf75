@@ -1,0 +1,10 @@
+# Acesso sem root à iluminação do Epomaker x Aula F75, só pelo cabo USB.
+#
+# Libera apenas a interface 1, e apenas para quem está com a sessão ativa. Essa
+# interface também transmite teclas: programas do mesmo usuário poderão lê-las.
+#
+# O número do arquivo precisa ser menor que 73, pois é a regra 73-seat-late que
+# aplica a marca "uaccess".
+
+SUBSYSTEM=="hidraw", KERNELS=="0003:258A:010C.*", ENV{.GF75}="1"
+ENV{.GF75}=="1", ATTRS{bInterfaceNumber}=="01", TAG+="uaccess"

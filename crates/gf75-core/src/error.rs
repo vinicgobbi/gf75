@@ -10,6 +10,8 @@ pub enum Error {
     NotFound,
     /// Mais de um teclado compatível; não há como saber qual usar.
     Ambiguous(usize),
+    /// O usuário não tem acesso ao dispositivo; falta a regra udev.
+    PermissionDenied(String),
     /// O descritor HID não tem o canal de iluminação esperado.
     UnexpectedDescriptor,
     /// A assinatura não é a do F75.
@@ -47,6 +49,10 @@ impl fmt::Display for Error {
         match self {
             Self::NotFound => write!(f, "nenhum F75 encontrado no cabo USB"),
             Self::Ambiguous(n) => write!(f, "{n} teclados compatíveis encontrados; conecte só um"),
+            Self::PermissionDenied(node) => write!(
+                f,
+                "sem permissão para acessar {node}; instale a regra udev do gf75"
+            ),
             Self::UnexpectedDescriptor => {
                 write!(f, "o descritor HID não corresponde ao esperado para o F75")
             }
