@@ -2,7 +2,9 @@
 
 mod accent;
 mod controls;
+mod dialog;
 mod preferences;
+mod session;
 mod window;
 mod worker;
 
@@ -12,7 +14,18 @@ use gtk::{gio, glib};
 const APP_ID: &str = "br.dev.vinicgobbi.gf75";
 
 fn main() -> glib::ExitCode {
-    let app = adw::Application::builder().application_id(APP_ID).build();
+    let app = adw::Application::builder()
+        .application_id(APP_ID)
+        .flags(gio::ApplicationFlags::HANDLES_COMMAND_LINE)
+        .build();
+    app.add_main_option(
+        session::BACKGROUND_OPTION,
+        glib::Char::from(0),
+        glib::OptionFlags::NONE,
+        glib::OptionArg::None,
+        "Inicia sem abrir a janela",
+        None,
+    );
     app.add_action_entries([gio::ActionEntry::builder("quit")
         .activate(|app: &adw::Application, _, _| app.quit())
         .build()]);
@@ -22,7 +35,16 @@ fn main() -> glib::ExitCode {
     // Com a janela fechada em segundo plano, abrir o app de novo a mostra.
     app.connect_activate(|app| match app.active_window() {
         Some(window) => window.present(),
-        None => window::show(app),
+        None => window::build(app, false).present(),
+    });
+    app.connect_command_line(|app, command| {
+        let hidden = command.options_dict().contains(session::BACKGROUND_OPTION);
+        if !hidden {
+            app.activate();
+        } else if app.active_window().is_none() {
+            window::build(app, true);
+        }
+        glib::ExitCode::SUCCESS
     });
     app.run()
 }

@@ -1,0 +1,161 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Segundo plano e início automático com a sessão.
+//!
+//! No Flatpak, quem decide é o portal do sistema. Fora dele, o portal não
+//! funciona: o segundo plano é livre e o início automático é um arquivo na
+//! pasta do usuário.
+
+use std::path::{Path, PathBuf};
+
+use ashpd::desktop::background::Background;
+use gtk::glib;
+
+use crate::{APP_ID, preferences::Preferences};
+
+/// Argumento para abrir o app sem mostrar a janela.
+pub const BACKGROUND_OPTION: &str = "background";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Request {
+    Background,
+    Autostart(bool),
+}
+
+/// Se o app inicia com a sessão. Fora do Flatpak vale o arquivo, que também
+/// pode ser removido por outros programas.
+pub fn autostart_enabled(preferences: &Preferences) -> bool {
+    if ashpd::is_sandboxed() {
+        preferences.autostart()
+    } else {
+        autostart_file().exists()
+    }
+}
+
+/// Pede a mudança ao sistema. O erro já vem pronto para mostrar ao usuário.
+pub async fn request(request: Request, preferences: &Preferences) -> Result<(), String> {
+    if ashpd::is_sandboxed() {
+        // O pedido sempre define os dois; o que não mudou é repetido.
+        let autostart = match request {
+            Request::Autostart(on) => on,
+            Request::Background => preferences.autostart(),
+        };
+        return ask_portal(request, autostart).await;
+    }
+    match request {
+        Request::Background => Ok(()),
+        Request::Autostart(true) => std::env::current_exe()
+            .map_err(|error| error.to_string())
+            .and_then(|program| create_autostart(&autostart_file(), &program))
+            .map_err(|error| format!("Não foi possível ativar: {error}")),
+        Request::Autostart(false) => remove_autostart(&autostart_file())
+            .map_err(|error| format!("Não foi possível desativar: {error}")),
+    }
+}
+
+async fn ask_portal(request: Request, autostart: bool) -> Result<(), String> {
+    let reply = async {
+        Background::request()
+            .reason("Manter a cor do teclado igual à cor de destaque do sistema")
+            .auto_start(autostart)
+            .command(["gf75", "--background"])
+            .send()
+            .await?
+            .response()
+    }
+    .await;
+    match reply {
+        Ok(reply) => {
+            let granted = match request {
+                Request::Background => reply.run_in_background(),
+                Request::Autostart(on) => reply.auto_start() == on,
+            };
+            granted
+                .then_some(())
+                .ok_or_else(|| "O sistema não autorizou a mudança".to_owned())
+        }
+        Err(ashpd::Error::Response(_)) => Err("O sistema não autorizou a mudança".to_owned()),
+        Err(error) => {
+            glib::g_warning!("gf75", "Portal de segundo plano: {error}");
+            Err("O portal do sistema não respondeu".to_owned())
+        }
+    }
+}
+
+fn autostart_file() -> PathBuf {
+    glib::user_config_dir()
+        .join("autostart")
+        .join(format!("{APP_ID}.desktop"))
+}
+
+fn create_autostart(file: &Path, program: &Path) -> Result<(), String> {
+    let program = program.to_str().ok_or("caminho do programa inválido")?;
+    // O Linux acrescenta isto se o programa foi atualizado enquanto rodava.
+    let program = program.strip_suffix(" (deleted)").unwrap_or(program);
+
+    let entry = glib::KeyFile::new();
+    let set = |key: &str, value: &str| entry.set_string("Desktop Entry", key, value);
+    set("Type", "Application");
+    set("Name", "gf75");
+    set("Exec", &format!("{} --{BACKGROUND_OPTION}", quote(program)));
+    // Se o app for desinstalado, a sessão ignora o arquivo.
+    set("TryExec", program);
+    set("Icon", APP_ID);
+
+    if let Some(directory) = file.parent() {
+        std::fs::create_dir_all(directory).map_err(|error| error.to_string())?;
+    }
+    entry.save_to_file(file).map_err(|error| error.to_string())
+}
+
+fn remove_autostart(file: &Path) -> Result<(), String> {
+    match std::fs::remove_file(file) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error.to_string()),
+        _ => Ok(()),
+    }
+}
+
+/// Aspas e escapes que a especificação de arquivos `.desktop` pede em `Exec`.
+fn quote(argument: &str) -> String {
+    let mut quoted = String::from('"');
+    for character in argument.chars() {
+        match character {
+            '"' | '`' | '$' | '\\' => quoted.push('\\'),
+            '%' => quoted.push('%'),
+            _ => {}
+        }
+        quoted.push(character);
+    }
+    quoted.push('"');
+    quoted
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cria_e_remove_o_inicio_automatico() {
+        let directory = std::env::temp_dir().join(format!("gf75-teste-{}", std::process::id()));
+        let file = directory.join("autostart/teste.desktop");
+        create_autostart(&file, Path::new("/opt/meu app/gf75 (deleted)")).unwrap();
+
+        let entry = glib::KeyFile::new();
+        entry
+            .load_from_file(&file, glib::KeyFileFlags::NONE)
+            .unwrap();
+        let get = |key| entry.string("Desktop Entry", key).unwrap();
+        assert_eq!(get("Exec"), "\"/opt/meu app/gf75\" --background");
+        assert_eq!(get("TryExec"), "/opt/meu app/gf75");
+
+        remove_autostart(&file).unwrap();
+        assert!(!file.exists());
+        remove_autostart(&file).expect("remover de novo não é erro");
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn protege_caracteres_especiais() {
+        assert_eq!(quote(r#"/a"b$c`d\e%f"#), r#""/a\"b\$c\`d\\e%%f""#);
+    }
+}
