@@ -43,6 +43,19 @@ cargo run -p gf75-gtk
 
 ## Instalar
 
+Os pacotes `.deb` (Ubuntu 24.04 e Debian 13, ou mais recentes) e `.rpm` (Fedora 44 e 45)
+ficam nas [releases](https://github.com/vinicgobbi/gf75/releases), para computadores
+x86_64. Eles já incluem a regra udev:
+
+```sh
+sudo apt install ./gf75_*_amd64.deb     # Ubuntu e Debian
+sudo dnf install ./gf75-*.x86_64.rpm    # Fedora
+```
+
+Depois, desconecte e reconecte o cabo do teclado.
+
+### A partir do código
+
 Para instalar em `/usr/local`, com o atalho no menu e a regra udev:
 
 ```sh
@@ -70,7 +83,7 @@ dconf reset -f /br/dev/vinicgobbi/gf75/
 Por padrão, só o root acessa o canal de iluminação. A regra udev libera esse acesso
 para o usuário com a sessão ativa, apenas no cabo USB.
 
-O `sudo make install` já instala a regra. Para rodar sem instalar, ou no Flatpak, que
+Os pacotes e o `sudo make install` já instalam a regra. Para rodar sem instalar, ou no Flatpak, que
 não pode alterar o sistema, baixe
 [`70-gf75.rules`](https://raw.githubusercontent.com/vinicgobbi/gf75/main/data/udev/70-gf75.rules)
 ou use a cópia deste repositório:
@@ -96,6 +109,20 @@ sudo udevadm control --reload
 O trabalho é organizado em [milestones](https://github.com/vinicgobbi/gf75/milestones)
 e [issues](https://github.com/vinicgobbi/gf75/issues). Cada etapa tem uma branch
 própria, integrada à `development` e depois à `main`.
+
+### Publicar uma versão
+
+O workflow [Release](https://github.com/vinicgobbi/gf75/actions/workflows/release.yml) é
+disparado manualmente, a partir da `main`. Ele roda as verificações, calcula a versão
+pelos commits com o [commitizen](https://commitizen-tools.github.io/commitizen/), gera e
+testa os pacotes e só então envia o commit de versão, a tag e a release.
+
+Por padrão, ele apenas simula: gera os pacotes como artefatos, sem publicar nada. Para
+publicar, desmarque **Simular**. Depois, traga o commit de versão para a `development`:
+
+```sh
+git switch development && git pull && git merge origin/main
+```
 
 ## Licença
 
