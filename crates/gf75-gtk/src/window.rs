@@ -32,7 +32,8 @@ struct Content {
     preferences: Preferences,
     /// A última escolha só é oferecida na primeira leitura após abrir o app.
     offered: Cell<bool>,
-    offer: RefCell<Option<adw::Toast>>,
+    /// Aparece enquanto a última escolha está pronta para aplicar.
+    offer: adw::Banner,
     /// A cor do sistema mudou ou o cabo foi reconectado, e falta acompanhar.
     sync_due: Cell<bool>,
     accent_known: Cell<bool>,
@@ -57,7 +58,13 @@ impl Content {
             ),
             preferences,
             offered: Cell::default(),
-            offer: RefCell::default(),
+            offer: adw::Banner::builder()
+                .title(tr(
+                    "Your last choice is ready to apply",
+                    "Última escolha pronta para aplicar",
+                ))
+                .button_label(tr("Keep Current", "Manter atual"))
+                .build(),
             sync_due: Cell::default(),
             accent_known: Cell::default(),
             sync_timer: RefCell::default(),
@@ -149,23 +156,40 @@ impl Content {
         if !self.controls.has_edits() {
             return;
         }
-        let toast = adw::Toast::builder()
-            .title(tr(
-                "Your last choice is ready to apply",
-                "Última escolha pronta para aplicar",
-            ))
-            .button_label(tr("Keep Current", "Manter Atual"))
-            .timeout(0)
-            .build();
         let weak = Rc::downgrade(self);
-        toast.connect_button_clicked(move |_| {
+        self.offer.connect_button_clicked(move |_| {
             if let Some(content) = weak.upgrade() {
                 content.preferences.forget_choice();
                 content.controls.keep_current();
+                content.dismiss_offer();
             }
         });
-        self.toasts.add_toast(toast.clone());
-        self.offer.replace(Some(toast));
+        self.offer.set_revealed(true);
+    }
+
+    /// Pergunta antes de encerrar com ajustes que ainda não foram aplicados.
+    fn confirm_discard(&self, discard: impl Fn() + 'static) -> adw::AlertDialog {
+        let dialog = adw::AlertDialog::builder()
+            .heading(tr("Discard Changes?", "Descartar ajustes?"))
+            .body(tr(
+                "The changes have not been applied to the keyboard.",
+                "Os ajustes ainda não foram aplicados ao teclado.",
+            ))
+            .default_response("cancel")
+            .close_response("cancel")
+            .build();
+        dialog.add_responses(&[
+            ("cancel", tr("Cancel", "Cancelar")),
+            ("discard", tr("Discard", "Descartar")),
+        ]);
+        dialog.set_response_appearance("discard", adw::ResponseAppearance::Destructive);
+        dialog.connect_response(None, move |_, response| {
+            if response == "discard" {
+                discard();
+            }
+        });
+        dialog.present(Some(&self.toasts));
+        dialog
     }
 
     fn warn_writing(&self) {
@@ -178,9 +202,7 @@ impl Content {
     }
 
     fn dismiss_offer(&self) {
-        if let Some(toast) = self.offer.take() {
-            toast.dismiss();
-        }
+        self.offer.set_revealed(false);
     }
 
     fn view(&self) -> adw::ToolbarView {
@@ -190,12 +212,16 @@ impl Content {
             Some(tr("Preferences", "Preferências")),
             Some("win.preferences"),
         );
+        menu.append(
+            Some(tr("Keyboard Shortcuts", "Atalhos de teclado")),
+            Some("win.shortcuts"),
+        );
         menu.append(Some(tr("About GF75", "Sobre o GF75")), Some("win.about"));
         menu.append(Some(tr("Quit", "Encerrar")), Some("app.quit"));
         header.pack_end(
             &gtk::MenuButton::builder()
                 .icon_name("open-menu-symbolic")
-                .tooltip_text(tr("Main Menu", "Menu Principal"))
+                .tooltip_text(tr("Main Menu", "Menu principal"))
                 .menu_model(&menu)
                 .primary(true)
                 .build(),
@@ -203,6 +229,7 @@ impl Content {
         header.pack_end(&self.controls.apply);
         let view = adw::ToolbarView::builder().content(&self.toasts).build();
         view.add_top_bar(&header);
+        view.add_top_bar(&self.offer);
         view
     }
 
@@ -260,7 +287,14 @@ pub fn build(app: &adw::Application, hidden: bool) -> adw::ApplicationWindow {
         let _ = slot.set(worker.clone());
     });
 
-    keep_in_background(&window, preferences.clone(), refuse_while_writing);
+    keep_in_background(&window, preferences.clone(), |window| {
+        let window = window.downgrade();
+        hold_quit(move || {
+            if let Some(window) = window.upgrade() {
+                window.destroy();
+            }
+        })
+    });
 
     let refresh = worker.clone();
     window.connect_is_active_notify(move |window| {
@@ -275,6 +309,11 @@ pub fn build(app: &adw::Application, hidden: bool) -> adw::ApplicationWindow {
         gio::ActionEntry::builder("preferences")
             .activate(move |window: &adw::ApplicationWindow, _, _| {
                 preferences_dialog(&preferences).present(Some(window));
+            })
+            .build(),
+        gio::ActionEntry::builder("shortcuts")
+            .activate(|window: &adw::ApplicationWindow, _, _| {
+                shortcuts_window(window).present();
             })
             .build(),
         gio::ActionEntry::builder("about")
@@ -299,9 +338,25 @@ pub fn build(app: &adw::Application, hidden: bool) -> adw::ApplicationWindow {
     window
 }
 
+/// Segura o encerramento: recusa durante uma gravação e, com ajustes não
+/// aplicados, pergunta antes. Devolve `true` se o app não deve encerrar agora;
+/// `quit` é chamada se o usuário confirmar o descarte.
+pub fn hold_quit(quit: impl Fn() + 'static) -> bool {
+    if refuse_while_writing() {
+        return true;
+    }
+    CONTENT.with(|content| {
+        content
+            .get()
+            .filter(|content| content.controls.has_edits())
+            .map(|content| content.confirm_discard(quit))
+            .is_some()
+    })
+}
+
 /// Com uma gravação pendente ou em andamento, avisa na janela e devolve `true`:
 /// o app não deve encerrar no meio dela.
-pub fn refuse_while_writing() -> bool {
+fn refuse_while_writing() -> bool {
     let writing = WORKER.with(|worker| worker.get().is_some_and(Worker::is_writing));
     if writing {
         CONTENT.with(|content| {
@@ -323,22 +378,67 @@ pub fn finish() {
 }
 
 /// Com a opção ligada, fechar só esconde a janela, e a sincronização continua.
-/// Desligada, fechar encerra o app, o que `refuse` pode impedir.
+/// Desligada, fechar encerra o app, o que `hold` pode impedir.
 fn keep_in_background(
     window: &adw::ApplicationWindow,
     preferences: Preferences,
-    refuse: impl Fn() -> bool + 'static,
+    hold: impl Fn(&adw::ApplicationWindow) -> bool + 'static,
 ) {
     window.connect_close_request(move |window| {
         if preferences.background() {
             window.set_visible(false);
             glib::Propagation::Stop
-        } else if refuse() {
+        } else if hold(window) {
             glib::Propagation::Stop
         } else {
             glib::Propagation::Proceed
         }
     });
+}
+
+/// Atalhos do app, na janela padrão do GTK.
+fn shortcuts_window(parent: &impl IsA<gtk::Window>) -> gtk::ShortcutsWindow {
+    let shortcuts = [
+        ("<Control>comma", tr("Preferences", "Preferências")),
+        (
+            "<Control>question",
+            tr("Keyboard Shortcuts", "Atalhos de teclado"),
+        ),
+        ("<Control>w", tr("Close Window", "Fechar janela")),
+        ("<Control>q", tr("Quit", "Encerrar")),
+    ];
+    let items: String = shortcuts
+        .iter()
+        .map(|(accelerator, title)| {
+            format!(
+                r#"<child><object class="GtkShortcutsShortcut">
+                     <property name="accelerator">{}</property>
+                     <property name="title">{}</property>
+                   </object></child>"#,
+                glib::markup_escape_text(accelerator),
+                glib::markup_escape_text(title),
+            )
+        })
+        .collect();
+    let ui = format!(
+        r#"<interface>
+             <object class="GtkShortcutsWindow" id="window">
+               <property name="modal">true</property>
+               <child><object class="GtkShortcutsSection">
+                 <child><object class="GtkShortcutsGroup">
+                   <property name="title">{}</property>
+                   {items}
+                 </object></child>
+               </object></child>
+             </object>
+           </interface>"#,
+        glib::markup_escape_text(tr("General", "Geral")),
+    );
+    let window: gtk::ShortcutsWindow = gtk::Builder::from_string(&ui)
+        .object("window")
+        .expect("janela de atalhos");
+    window.set_transient_for(Some(parent));
+    window
 }
 
 /// Telas sem controles, para quando o teclado não está pronto.
@@ -401,11 +501,11 @@ fn message_page(status: &Status) -> adw::StatusPage {
             );
             page.set_child(Some(&buttons(&[
                 (
-                    tr("See Instructions", "Ver Instruções"),
+                    tr("See Instructions", "Ver instruções"),
                     "win.permission-help",
                     true,
                 ),
-                (tr("Try Again", "Tentar Novamente"), "win.retry", false),
+                (tr("Try Again", "Tentar novamente"), "win.retry", false),
             ])));
             page
         }
@@ -419,7 +519,7 @@ fn message_page(status: &Status) -> adw::StatusPage {
                 &glib::markup_escape_text(error),
             );
             page.set_child(Some(&buttons(&[(
-                tr("Try Again", "Tentar Novamente"),
+                tr("Try Again", "Tentar novamente"),
                 "win.retry",
                 true,
             )])));
@@ -495,7 +595,7 @@ mod tests {
         // Teclado igual à última escolha: nada a oferecer, nem depois.
         let (content, _) = open();
         content.show(&ready(blue));
-        assert!(content.offer.borrow().is_none());
+        assert!(!content.offer.is_revealed());
         content.show(&ready(yellow));
         assert!(!content.controls.has_edits());
 
@@ -503,19 +603,29 @@ mod tests {
         let (content, applied) = open();
         content.show(&Status::Reading);
         content.show(&ready(yellow));
-        assert!(content.offer.borrow().is_some());
+        assert!(content.offer.is_revealed());
         assert_eq!(applied.get(), None);
+
+        // Encerrar com ela pendente pergunta antes; só "Descartar" encerra.
+        let quit = Rc::new(Cell::new(0));
+        for (response, expected) in [("cancel", 0), ("discard", 1)] {
+            let count = quit.clone();
+            let dialog = content.confirm_discard(move || count.set(count.get() + 1));
+            dialog.emit_by_name::<()>("response", &[&response]);
+            assert_eq!(quit.get(), expected, "{response}");
+        }
+
         content.controls.apply.emit_clicked();
         assert_eq!(applied.get(), Some(choice));
         content.show(&ready(blue));
-        assert!(content.offer.borrow().is_none());
+        assert!(!content.offer.is_revealed());
 
-        // "Manter Atual" descarta e esquece.
+        // "Manter atual" descarta e esquece.
         let (content, applied) = open();
         content.show(&ready(yellow));
-        let toast = content.offer.borrow().clone().unwrap();
-        toast.emit_by_name::<()>("button-clicked", &[]);
+        content.offer.emit_by_name::<()>("button-clicked", &[]);
         assert!(!content.controls.has_edits());
+        assert!(!content.offer.is_revealed());
         assert_eq!(content.preferences.choice(), Change::default());
         assert_eq!(applied.get(), None);
 
@@ -525,10 +635,10 @@ mod tests {
         preferences.set_sync(true);
         let content = Content::new(preferences, |_| {});
         content.show(&ready(yellow));
-        assert!(content.offer.borrow().is_some());
+        assert!(content.offer.is_revealed());
         content.set_accent(Accent::Color(yellow));
         assert!(!content.controls.has_edits());
-        assert!(content.offer.borrow().is_none());
+        assert!(!content.offer.is_revealed());
         assert!(content.preferences.sync());
     }
 
@@ -647,7 +757,7 @@ mod tests {
         let window = adw::ApplicationWindow::builder().application(&app).build();
         let writing = Rc::new(Cell::new(false));
         let busy = writing.clone();
-        keep_in_background(&window, preferences.clone(), move || busy.get());
+        keep_in_background(&window, preferences.clone(), move |_| busy.get());
         window.present();
         wait(Duration::from_millis(200));
 
@@ -743,6 +853,7 @@ mod tests {
             ("ultima-escolha", Status::Ready(lighting)),
             ("preferencias", Status::Ready(lighting)),
             ("sobre", Status::Ready(lighting)),
+            ("atalhos", Status::Ready(lighting)),
             ("estreita", Status::Ready(lighting)),
             (
                 "predefinida",
@@ -797,6 +908,11 @@ mod tests {
             if name == "sobre" {
                 about_dialog().present(Some(&window));
             }
+            let shortcuts = (name == "atalhos").then(|| shortcuts_window(&window));
+            if let Some(shortcuts) = &shortcuts {
+                shortcuts.present();
+            }
+            let window: gtk::Window = shortcuts.map_or_else(|| window.upcast(), |s| s.upcast());
 
             // Tempo para as animações de abertura terminarem.
             wait(Duration::from_millis(1000));
