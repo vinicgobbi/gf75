@@ -103,7 +103,7 @@ impl fmt::Display for ReadCommand {
     }
 }
 
-/// Comandos de gravação permitidos. Ainda em validação (issue #5).
+/// Comandos de gravação permitidos, validados no teclado de referência.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WriteCommand {
     Config,

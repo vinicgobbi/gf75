@@ -4,10 +4,10 @@ Este documento reúne o que se sabe sobre o protocolo usado para controlar a
 iluminação do Epomaker x Aula F75 pelo cabo USB. Ele define o que o gf75 pode
 enviar ao teclado.
 
-> **Situação:** levantado a partir de fontes públicas. Os comandos de leitura foram
-> testados no teclado de referência em 2026-12-21
-> ([#4](https://github.com/vinicgobbi/gf75/issues/4)). Nenhuma gravação foi feita
-> ainda ([#5](https://github.com/vinicgobbi/gf75/issues/5)).
+> **Situação:** levantado a partir de fontes públicas e validado no teclado de
+> referência em 2026-12-21, pelo cabo USB: leitura
+> ([#4](https://github.com/vinicgobbi/gf75/issues/4)) e gravação
+> ([#5](https://github.com/vinicgobbi/gf75/issues/5)). Só um teclado foi testado.
 
 ## Regras de segurança
 
@@ -35,6 +35,7 @@ descritor HID do teclado de referência, lido do sistema sem abrir o dispositivo
 | [aula-f75-linux (daschinmoy21)][daschinmoy] | Projetos anteriores e testes no teclado | Nenhuma |
 | [aula-f75-linux-control][nithin] | Não detalhado; analisado pelo código | MIT |
 | [f75-macos-app][rrishi] | Projetos anteriores e testes no teclado | MIT |
+| [Aula-Manager][aulamanager] | Testes no teclado | MIT |
 | [sinowealth-kb-tool][skt] | Ferramenta de leitura e gravação de firmware | MIT |
 
 As fontes servem como referência de fatos. Nenhum código foi copiado, inclusive
@@ -167,9 +168,9 @@ Nenhum outro comando pode ser enviado pelo gf75.
 |---|---|---|---|---|
 | Ler assinatura do modelo | `0x82` | `0x01` | 6 | Observado |
 | Ler configuração | `0x84` | `0x00` | 128 | Observado |
-| Gravar configuração | `0x04` | `0x00` | 128 | Alto |
+| Gravar configuração | `0x04` | `0x00` | 128 | Observado |
 | Ler paleta | `0x8a` | `0x00` | 512 | Observado |
-| Gravar paleta | `0x0a` | `0x00` | 512 | Alto |
+| Gravar paleta | `0x0a` | `0x00` | 512 | Observado |
 
 Cabeçalhos completos:
 
@@ -181,8 +182,8 @@ Ler paleta          06 8a 00 00 01 00 00 02
 Gravar paleta       06 0a 00 00 01 00 00 02
 ```
 
-As gravações continuam bloqueadas até a conclusão da issue
-[#5](https://github.com/vinicgobbi/gf75/issues/5).
+As gravações só podem mudar os bytes 9, 10, 58 e 59 da configuração e 21 a 23 da
+paleta. O `gf75-core` recusa qualquer outra diferença antes de enviar.
 
 ## Bloco de configuração (128 bytes)
 
@@ -190,10 +191,10 @@ As posições são relativas ao início dos dados, sem o cabeçalho de 8 bytes.
 
 | Posição | Conteúdo | Confiança |
 |---|---|---|
-| 9 | `0` para efeitos do firmware, `1` para cores por tecla | Alto |
-| 10 | Efeito atual: `0` desligado, `1` cor fixa | Observado, exceto o `0` |
-| 58 | Brilho da cor fixa, de `0` a `9` | Alto |
-| 59 | Cor fixa: velocidade nos 4 bits altos, índice da cor nos 4 baixos | Alto |
+| 9 | `0` para efeitos do firmware, `1` para cores por tecla | Observado, exceto o `1` |
+| 10 | Efeito atual: `0` desligado, `1` cor fixa | Observado |
+| 58 | Brilho da cor fixa, de `0` a `9` | Observado para `3` e `9` |
+| 59 | Cor fixa: velocidade nos 4 bits altos, índice da cor nos 4 baixos | Índice observado; velocidade alto |
 | 126 e 127 | Assinatura `5a a5` | Observado |
 
 Para o efeito de número `n`, de 1 a 18, o brilho fica em `56 + 2n` e a
@@ -216,7 +217,7 @@ Guarda as cores usadas pelos efeitos do firmware, não as cores de cada tecla.
 | Posição | Conteúdo | Confiança |
 |---|---|---|
 | `21n + 3c` | Vermelho, verde e azul da cor `c` do efeito `n` | Médio |
-| 21, 22 e 23 | Primeira cor (`c = 0`) da cor fixa (`n = 1`) | Alto |
+| 21, 22 e 23 | Primeira cor (`c = 0`) da cor fixa (`n = 1`) | Observado |
 | 483 a 488 | Cópia da assinatura do modelo | Observado |
 | 506 e 507 | Assinatura `5a a5` | Observado |
 
@@ -227,9 +228,18 @@ de 3 bytes por cor, mas não qual efeito usa cada grupo.
 **Os bytes fora das cores alteradas devem ser preservados**, principalmente a
 assinatura do modelo.
 
+### Cor livre
+
+Nenhuma fonte descreve um espaço reservado para uma cor livre. O gf75 usa a
+primeira posição da cor fixa, que de fábrica é vermelha. Enquanto a cor livre
+estiver gravada, ela ocupa o lugar do vermelho nesse efeito.
+
+O software oficial também grava cores nessa tabela, segundo a [análise
+estática][oem] do cloudglides. Não se sabe qual posição ele usa.
+
 ## Operações do MVP
 
-Hipóteses a validar na issue [#5](https://github.com/vinicgobbi/gf75/issues/5):
+Todas foram validadas no teclado de referência:
 
 | Operação | Alteração |
 |---|---|
@@ -239,6 +249,10 @@ Hipóteses a validar na issue [#5](https://github.com/vinicgobbi/gf75/issues/5):
 | Ligar | Configuração: byte 9 = `0`, byte 10 = `1` |
 
 Definir uma cor substitui o efeito que estava ativo no teclado.
+
+Com os LEDs desligados, a paleta é lida normalmente. Gravá-la nesse estado não foi
+testado, e o cloudglides relata que o conteúdo é descartado. Por isso, os LEDs devem
+ser ligados antes de gravar uma cor.
 
 ### Frequência de gravação
 
@@ -251,11 +265,11 @@ regravar um estado igual ao atual.
 
 | Assunto | Divergência | Decisão |
 |---|---|---|
-| Posição do brilho | f75-studio, f75-macos-app e aula-f75-linux-control usam o byte 58 para a cor fixa. O cloudglides documenta uma tabela a partir do byte 64 | Usar 58. A leitura mostrou pares de brilho e velocidade a partir desse byte |
-| Conteúdo do comando `0x0a` | O cloudglides descreve uma cor por tecla, com 4 bytes cada. O keylux descreve uma cor única para o teclado. O daschinmoy21 e o aula-f75-linux-control descrevem a paleta dos efeitos, com 3 bytes por cor | Paleta, confirmado em leitura |
-| Alcance da cor | O aula-f75-linux-control altera só a cor do efeito em uso. O daschinmoy21 altera as 98 posições da paleta | Alterar só a cor fixa; se não bastar, parar e reavaliar |
-| Paleta com os LEDs desligados | O cloudglides relata que o conteúdo gravado com o efeito `0` é descartado e lido como zeros | Verificar; se confirmado, ligar antes de gravar a cor |
-| Ligar e desligar | As fontes usam o efeito `0`. Brilho `0` seria uma alternativa, sem teste relatado | Usar o efeito `0`, a confirmar |
+| Posição do brilho | f75-studio, f75-macos-app e aula-f75-linux-control usam o byte 58 para a cor fixa. O cloudglides e o Aula-Manager usam uma tabela a partir do byte 64 | Resolvido: 58. Parte da diferença pode vir de contar os 8 bytes do cabeçalho |
+| Conteúdo do comando `0x0a` | O cloudglides descreve uma cor por tecla, com 4 bytes cada. O keylux descreve uma cor única para o teclado. O daschinmoy21 e o aula-f75-linux-control descrevem a paleta dos efeitos, com 3 bytes por cor | Resolvido: paleta |
+| Alcance da cor | O aula-f75-linux-control altera só a cor do efeito em uso. O daschinmoy21 altera as 98 posições da paleta | Resolvido: alterar os bytes 21 a 23 muda todas as teclas |
+| Paleta com os LEDs desligados | O cloudglides relata que o conteúdo gravado com o efeito `0` é descartado e lido como zeros | A leitura não veio zerada. Gravação não testada: ligar antes de gravar a cor |
+| Ligar e desligar | As fontes usam o efeito `0`. Brilho `0` seria uma alternativa, sem teste relatado | Resolvido: o efeito `0` apaga todos os LEDs |
 
 ## O que é proibido
 
@@ -344,6 +358,31 @@ Cada passo exige que o teclado esteja no estado do backup. O `gf75-core` recusa
 qualquer gravação que mude bytes diferentes de 9, 10, 58 e 59 da configuração ou
 21 a 23 da paleta.
 
+### Resultado
+
+Testes feitos em 2026-12-21, pelo cabo. Toda gravação foi conferida por leitura. O
+mantenedor conferiu a digitação e o resultado visual das mudanças de brilho, de cor e
+de liga/desliga.
+
+| Teste | Resultado |
+|---|---|
+| Regravar a configuração sem alterações | Conteúdo mantido |
+| Brilho de 9 para 3 | Cor mais fraca |
+| Regravar a paleta sem alterações | Conteúdo mantido |
+| Cor `#3584E4` | Azul em todas as teclas |
+| Restaurar a paleta e a configuração | Estado original recuperado |
+| Desligar e ligar | LEDs apagaram e voltaram com a mesma cor e brilho |
+| Desconectar o cabo por alguns segundos | O teclado desligou e voltou com a cor gravada |
+
+Depois de adotado o intervalo entre as mensagens, nenhuma resposta veio malformada.
+
+Não foram testados:
+
+- Restauração de fábrica por `Fn+Esc`
+- Gravação da paleta com os LEDs desligados
+- Persistência após um longo período sem energia
+- Outros teclados F75
+
 ### Quando interromper
 
 - Assinatura do modelo ou assinatura `5a a5` diferente do esperado
@@ -366,4 +405,6 @@ uma máquina virtual, sem aceitar nenhuma atualização de firmware.
 [daschinmoy]: https://github.com/daschinmoy21/aula-f75-linux/blob/45f2b037aa2ac432b1fc0dd2e432112be5d735c6/docs/effect-colours.md
 [nithin]: https://github.com/Nithin1777/aula-f75-linux-control/blob/58215bcebaf82547f145b42c581a3d620234467f/aula_f75/hid_protocol.py
 [rrishi]: https://github.com/rrishi0309/f75-macos-app/blob/c03b8d99a799bee0c55f404d904cb67eec8ac7c1/Sources/F75/LightingHardware.swift
+[oem]: https://github.com/cloudglides/aula-f75-linux/blob/3387dcc7e3bc76c29b75519e728daadc3cd482a3/docs/PERKEY-AND-DONGLE-NOTES.md
+[aulamanager]: https://github.com/free-soldier28/Aula-Manager/blob/b98c0afad7ae57bbd4f073230c1ee1cb87006318/docs/PROTOCOL.md
 [skt]: https://github.com/carlossless/sinowealth-kb-tool/blob/8290646f382900d77cdbecd139e9669f07fd5d96/src/device_spec.rs
