@@ -1,22 +1,84 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use std::f64::consts::TAU;
+use std::cell::OnceCell;
+use std::rc::Rc;
 
 use adw::prelude::*;
-use gf75_core::{Lighting, Mode, Rgb};
 use gtk::{gio, glib};
 
+use crate::controls::Controls;
 use crate::worker::{Status, Worker};
 
 const PERMISSION_HELP: &str = "https://github.com/vinicgobbi/gf75#acesso-ao-teclado";
 const USE_CABLE: &str = "A iluminação só pode ser controlada pelo cabo USB. \
     Conecte o cabo e coloque a chave lateral do teclado no modo com fio.";
 
-pub fn show(app: &adw::Application) {
-    let view = adw::ToolbarView::new();
-    view.add_top_bar(&adw::HeaderBar::new());
-    view.set_content(Some(&page(&Status::Reading)));
+thread_local! {
+    /// Conteúdo da janela, acessado só pela thread da interface.
+    static CONTENT: OnceCell<Rc<Content>> = const { OnceCell::new() };
+}
 
+struct Content {
+    toasts: adw::ToastOverlay,
+    controls: Rc<Controls>,
+}
+
+impl Content {
+    fn show(&self, status: &Status) {
+        match status {
+            Status::Ready(lighting) => {
+                self.controls.update(lighting);
+                self.set_child(self.controls.page.upcast_ref());
+                self.controls.apply.set_visible(true);
+            }
+            Status::ApplyFailed(error) => {
+                let toast = adw::Toast::new(&format!("Não foi possível aplicar: {error}"));
+                toast.set_use_markup(false);
+                self.toasts.add_toast(toast);
+            }
+            other => {
+                self.controls.reset();
+                self.controls.apply.set_visible(false);
+                self.set_child(message_page(other).upcast_ref());
+            }
+        }
+    }
+
+    fn view(&self) -> adw::ToolbarView {
+        let header = adw::HeaderBar::new();
+        header.pack_end(&self.controls.apply);
+        let view = adw::ToolbarView::builder().content(&self.toasts).build();
+        view.add_top_bar(&header);
+        view
+    }
+
+    /// Mantém os controles no lugar, para não perder o foco a cada atualização.
+    fn set_child(&self, child: &gtk::Widget) {
+        if self.toasts.child().as_ref() != Some(child) {
+            self.toasts.set_child(Some(child));
+        }
+    }
+}
+
+pub fn show(app: &adw::Application) {
+    let worker = Worker::start(|status| {
+        glib::idle_add_once(move || {
+            CONTENT.with(|content| {
+                if let Some(content) = content.get() {
+                    content.show(&status);
+                }
+            });
+        });
+    });
+
+    let changes = worker.clone();
+    let content = Rc::new(Content {
+        toasts: adw::ToastOverlay::new(),
+        controls: Controls::new(move |change| changes.apply(change)),
+    });
+    content.show(&Status::Reading);
+
+    let view = content.view();
     let window = adw::ApplicationWindow::builder()
         .application(app)
         .title("gf75")
@@ -26,17 +88,16 @@ pub fn show(app: &adw::Application) {
         .height_request(360)
         .content(&view)
         .build();
-
-    let target = glib::SendWeakRef::from(view.downgrade());
-    let worker = Worker::start(move |status| {
-        let target = target.clone();
-        glib::idle_add_once(move || {
-            if let Some(view) = target.upgrade() {
-                view.set_content(Some(&page(&status)));
-            }
-        });
+    CONTENT.with(|slot| {
+        let _ = slot.set(content);
     });
 
+    let refresh = worker.clone();
+    window.connect_is_active_notify(move |window| {
+        if window.is_active() {
+            refresh.refresh();
+        }
+    });
     window.add_action_entries([
         gio::ActionEntry::builder("retry")
             .activate(move |_, _, _| worker.retry())
@@ -54,30 +115,28 @@ pub fn show(app: &adw::Application) {
     window.present();
 }
 
-fn page(status: &Status) -> gtk::Widget {
+/// Telas sem controles, para quando o teclado não está pronto.
+fn message_page(status: &Status) -> adw::StatusPage {
     match status {
         Status::Disconnected => message(
             "input-keyboard-symbolic",
             "Nenhum teclado encontrado",
             "Conecte o Aula F75 pelo cabo USB, com a chave lateral no modo com fio.",
-        )
-        .upcast(),
+        ),
         Status::Receiver => message(
             "network-wireless-symbolic",
             "Receptor 2.4 GHz conectado",
             USE_CABLE,
-        )
-        .upcast(),
+        ),
         Status::Bluetooth => message(
             "bluetooth-active-symbolic",
             "Conectado por Bluetooth",
             USE_CABLE,
-        )
-        .upcast(),
+        ),
         Status::Reading => {
             let page = message("", "Lendo o teclado…", "");
             page.set_paintable(Some(&adw::SpinnerPaintable::new(Some(&page))));
-            page.upcast()
+            page
         }
         Status::NoPermission => {
             let page = message(
@@ -90,7 +149,7 @@ fn page(status: &Status) -> gtk::Widget {
                 ("Ver Instruções", "win.permission-help", true),
                 ("Tentar Novamente", "win.retry", false),
             ])));
-            page.upcast()
+            page
         }
         Status::Failed(error) => {
             let page = message(
@@ -99,9 +158,9 @@ fn page(status: &Status) -> gtk::Widget {
                 &glib::markup_escape_text(error),
             );
             page.set_child(Some(&buttons(&[("Tentar Novamente", "win.retry", true)])));
-            page.upcast()
+            page
         }
-        Status::Ready(lighting) => ready(lighting).upcast(),
+        Status::Ready(_) | Status::ApplyFailed(_) => unreachable!("mostrados com os controles"),
     }
 }
 
@@ -133,72 +192,11 @@ fn buttons(items: &[(&str, &str, bool)]) -> gtk::Box {
     container
 }
 
-fn ready(lighting: &Lighting) -> adw::PreferencesPage {
-    let keyboard = adw::PreferencesGroup::builder().title("Teclado").build();
-    keyboard.add(&property("Modelo", "Aula F75"));
-    keyboard.add(&property("Conexão", "Cabo USB"));
-
-    let lights = adw::PreferencesGroup::builder().title("Iluminação").build();
-    lights.add(&property(
-        "Estado",
-        match lighting.mode {
-            Mode::Off => "Desligada",
-            Mode::Fixed => "Cor fixa",
-            Mode::Other => "Efeito do teclado",
-        },
-    ));
-    // Nos outros modos, a cor fixa guardada não é a que os LEDs mostram.
-    if lighting.mode == Mode::Fixed {
-        let color = match lighting.color {
-            Some(color) => {
-                let row = property("Cor", &color.to_string());
-                row.add_suffix(&swatch(color));
-                row
-            }
-            None => property("Cor", "Multicolorida"),
-        };
-        lights.add(&color);
-        lights.add(&property(
-            "Brilho",
-            &format!("{} de 9", lighting.brightness),
-        ));
-    }
-
-    let page = adw::PreferencesPage::new();
-    page.add(&keyboard);
-    page.add(&lights);
-    page
-}
-
-fn property(title: &str, value: &str) -> adw::ActionRow {
-    adw::ActionRow::builder()
-        .title(title)
-        .subtitle(value)
-        .css_classes(["property"])
-        .build()
-}
-
-/// Amostra decorativa; o valor já está no texto da linha.
-fn swatch(color: Rgb) -> gtk::DrawingArea {
-    let area = gtk::DrawingArea::builder()
-        .content_width(32)
-        .content_height(32)
-        .valign(gtk::Align::Center)
-        .accessible_role(gtk::AccessibleRole::Presentation)
-        .build();
-    area.set_draw_func(move |_, context, width, height| {
-        let [r, g, b] = [color.r, color.g, color.b].map(|channel| f64::from(channel) / 255.0);
-        let (x, y) = (f64::from(width) / 2.0, f64::from(height) / 2.0);
-        context.arc(x, y, x.min(y), 0.0, TAU);
-        context.set_source_rgb(r, g, b);
-        let _ = context.fill();
-    });
-    area
-}
-
 #[cfg(test)]
 mod tests {
     use std::time::{Duration, Instant};
+
+    use gf75_core::{Lighting, Mode, Rgb};
 
     use super::*;
 
@@ -211,6 +209,8 @@ mod tests {
         let dir = std::env::var("GF75_CAPTURAS").expect("defina GF75_CAPTURAS");
         let dir = std::path::Path::new(&dir);
         adw::init().unwrap();
+        // O GTK só aceita uma thread, então as duas conferências ficam no mesmo teste.
+        crate::controls::tests::check_controls();
 
         let lighting = Lighting {
             mode: Mode::Fixed,
@@ -229,6 +229,13 @@ mod tests {
             ),
             ("cabo", Status::Ready(lighting)),
             (
+                "predefinida",
+                Status::Ready(Lighting {
+                    color: Some(Rgb::new(0xff, 0xff, 0x00)),
+                    ..lighting
+                }),
+            ),
+            (
                 "efeito",
                 Status::Ready(Lighting {
                     mode: Mode::Other,
@@ -238,19 +245,21 @@ mod tests {
         ];
         let theme = gtk::IconTheme::for_display(&gtk::gdk::Display::default().unwrap());
         for (name, status) in screens {
-            let content = page(&status);
-            if let Some(page) = content.downcast_ref::<adw::StatusPage>()
+            let content = Content {
+                toasts: adw::ToastOverlay::new(),
+                controls: Controls::new(|_| {}),
+            };
+            content.show(&status);
+            if let Some(page) = content.toasts.child().and_downcast::<adw::StatusPage>()
                 && let Some(icon) = page.icon_name().filter(|icon| !icon.is_empty())
             {
                 assert!(theme.has_icon(&icon), "ícone ausente: {icon}");
             }
-            let view = adw::ToolbarView::builder().content(&content).build();
-            view.add_top_bar(&adw::HeaderBar::new());
             let window = adw::Window::builder()
                 .title("gf75")
                 .default_width(480)
                 .default_height(560)
-                .content(&view)
+                .content(&content.view())
                 .build();
             window.present();
 
