@@ -60,8 +60,9 @@ reduz a dúvida, mas não equivale a confirmações independentes.
 | Modo | VID:PID | Confiança | Suporte no gf75 |
 |---|---|---|---|
 | Cabo USB | `258a:010c` | Observado | Iluminação |
-| Dongle 2.4 GHz | `3554:fa09` | Alto | Apenas detecção |
-| Bluetooth | `3554:fa08` | Médio | Apenas detecção |
+| Dongle 2.4 GHz | `3554:fa09` | Observado | Apenas detecção |
+| Bluetooth, `AULA-F75 5.0 KB` | `3554:fa07` | Observado | Apenas detecção |
+| Bluetooth, `AULA-F75 3.0 KB` | `3554:fa08` | Médio | Apenas detecção |
 
 No teclado de referência, o cabo aparece como `BY Tech Gaming Keyboard`, com
 `bcdDevice` igual a `1100`.

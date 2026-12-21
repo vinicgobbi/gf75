@@ -1,16 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use std::ffi::{CStr, CString};
+use std::ffi::CString;
 use std::{fmt, thread, time::Duration};
 
-use hidapi::{BusType, HidApi, HidDevice, MAX_REPORT_DESCRIPTOR_SIZE};
+use hidapi::{HidApi, HidDevice, MAX_REPORT_DESCRIPTOR_SIZE};
 
 use crate::Error;
+use crate::detect::lighting_nodes;
 use crate::protocol::Report;
 
-const VENDOR_ID: u16 = 0x258a;
-const PRODUCT_ID: u16 = 0x010c;
-const LIGHTING_INTERFACE: i32 = 1;
 /// Intervalo antes de cada mensagem. Sem ele, o teclado já devolveu resposta inválida.
 const REQUEST_GAP: Duration = Duration::from_millis(100);
 const REPLY_DELAY: Duration = Duration::from_millis(25);
@@ -40,28 +38,16 @@ pub struct DeviceNode(CString);
 impl DeviceNode {
     /// Procura o teclado nos dados do sistema, sem abrir o dispositivo.
     pub fn locate() -> Result<Self, Error> {
-        let api = HidApi::new()?;
-        let paths = api
-            .device_list()
-            .filter(|d| {
-                matches!(d.bus_type(), BusType::Usb)
-                    && d.vendor_id() == VENDOR_ID
-                    && d.product_id() == PRODUCT_ID
-                    && d.interface_number() == LIGHTING_INTERFACE
-            })
-            .map(|d| d.path());
-        Self::single(paths)
+        Self::single(lighting_nodes()?)
     }
 
-    /// O mesmo nó aparece uma vez para cada coleção do descritor.
-    fn single<'a>(paths: impl Iterator<Item = &'a CStr>) -> Result<Self, Error> {
-        let mut unique: Vec<&CStr> = paths.collect();
-        unique.sort_unstable();
-        unique.dedup();
-        match unique[..] {
-            [] => Err(Error::NotFound),
-            [path] => Ok(Self(path.to_owned())),
-            _ => Err(Error::Ambiguous(unique.len())),
+    fn single(mut paths: Vec<String>) -> Result<Self, Error> {
+        match paths.len() {
+            0 => Err(Error::NotFound),
+            1 => CString::new(paths.remove(0))
+                .map(Self)
+                .map_err(|error| Error::Hid(error.to_string())),
+            count => Err(Error::Ambiguous(count)),
         }
     }
 }
@@ -115,16 +101,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn agrupa_colecoes_do_mesmo_no() {
-        let node = DeviceNode::single([c"/dev/hidraw1", c"/dev/hidraw1"].into_iter());
+    fn exige_exatamente_um_teclado() {
+        let node = DeviceNode::single(vec!["/dev/hidraw1".into()]);
         assert_eq!(node.unwrap().to_string(), "/dev/hidraw1");
-    }
-
-    #[test]
-    fn recusa_nenhum_ou_varios_teclados() {
-        assert_eq!(DeviceNode::single([].into_iter()), Err(Error::NotFound));
+        assert_eq!(DeviceNode::single(vec![]), Err(Error::NotFound));
         assert_eq!(
-            DeviceNode::single([c"/dev/hidraw1", c"/dev/hidraw5"].into_iter()),
+            DeviceNode::single(vec!["/dev/hidraw1".into(), "/dev/hidraw5".into()]),
             Err(Error::Ambiguous(2))
         );
     }
