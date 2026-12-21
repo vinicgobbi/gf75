@@ -374,6 +374,8 @@ de liga/desliga.
 | Cor `#3584E4` | Azul em todas as teclas |
 | Restaurar a paleta e a configuração | Estado original recuperado |
 | Desligar e ligar | LEDs apagaram e voltaram com a mesma cor e brilho |
+| Trocar uma cor livre por outra, gravando só a paleta | Todas as teclas mudaram na hora |
+| Definir uma cor livre com os LEDs desligados, ligando-os antes da paleta | LEDs voltaram na cor nova |
 | Desconectar o cabo por alguns segundos | O teclado desligou e voltou com a cor gravada |
 
 Depois de adotado o intervalo entre as mensagens, nenhuma resposta veio malformada.
