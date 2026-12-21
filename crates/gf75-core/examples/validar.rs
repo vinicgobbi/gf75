@@ -61,6 +61,8 @@ fn run(step: &str, backup: &str, execute: bool) -> Result<()> {
     }
     keyboard.disable_read_retries();
     let result = if step == "restaurar" {
+        // Também desfaz um teste de efeito interrompido.
+        keyboard.allow_unvalidated_effects();
         restore(&mut keyboard, &base)
     } else {
         apply(&mut keyboard, &base, &writes)

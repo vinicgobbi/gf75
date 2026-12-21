@@ -30,6 +30,9 @@ const NAMES: [&str; 17] = [
 /// Efeitos testados no teclado de referência. O 9, o 14 e o 18 não acenderam.
 const VALIDATED: &[u8] = &[2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 15, 16, 17];
 
+/// Efeitos em que a cor livre já foi testada no teclado de referência.
+const FREE_COLOR_VALIDATED: &[u8] = &[];
+
 impl Effect {
     pub const MAX_SPEED: u8 = 4;
 
@@ -56,5 +59,10 @@ impl Effect {
 
     pub fn is_validated(self) -> bool {
         VALIDATED.contains(&self.0)
+    }
+
+    /// Se a primeira cor do efeito na paleta pode ser trocada pelo app.
+    pub fn accepts_free_color(self) -> bool {
+        self.accepts_color() && FREE_COLOR_VALIDATED.contains(&self.0)
     }
 }

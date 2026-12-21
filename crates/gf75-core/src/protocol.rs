@@ -138,7 +138,7 @@ impl WriteCommand {
     fn allows(self, current: &[u8], next: &[u8], offset: usize, effects: EffectAccess) -> bool {
         match self {
             Self::Config => allows_config_change(current, next, offset, effects),
-            Self::Palette => matches!(offset, 21..=23),
+            Self::Palette => allows_palette_change(offset, effects),
         }
     }
 
@@ -213,6 +213,26 @@ fn allows_config_change(current: &[u8], next: &[u8], offset: usize, effects: Eff
                 && (same_color || accepts_color && value & 0x0f <= MULTICOLOR)
         }),
     }
+}
+
+/// Só a primeira cor da cor fixa e dos efeitos que aceitam cor.
+fn allows_palette_change(offset: usize, effects: EffectAccess) -> bool {
+    let is_first_color = |number: u8| {
+        let start = first_color_offset(number);
+        (start..start + 3).contains(&offset)
+    };
+    is_first_color(1)
+        || Effect::all()
+            .filter(|effect| match effects {
+                EffectAccess::All => effect.accepts_color() && effect.is_validated(),
+                _ => effect.accepts_free_color(),
+            })
+            .any(|effect| is_first_color(effect.number()))
+}
+
+/// Posição na paleta da primeira das sete cores do efeito.
+fn first_color_offset(effect: u8) -> usize {
+    21 * usize::from(effect)
 }
 
 /// Assinatura de 6 bytes que identifica o modelo.
@@ -408,8 +428,25 @@ impl Palette {
 
     /// Mesma paleta com outra cor na primeira posição da cor fixa.
     pub fn with_first_fixed_color(&self, color: Rgb) -> Self {
+        self.with_first_color(1, color)
+    }
+
+    /// Mesma paleta com outra cor na primeira posição do efeito. Falha se ele
+    /// tiver um padrão de cores próprio.
+    pub fn with_first_effect_color(&self, effect: Effect, color: Rgb) -> Result<Self, Error> {
+        if !effect.accepts_color() {
+            return Err(Error::InvalidEffectColor {
+                effect: effect.number(),
+                index: 0,
+            });
+        }
+        Ok(self.with_first_color(effect.number(), color))
+    }
+
+    fn with_first_color(&self, effect: u8, color: Rgb) -> Self {
+        let start = first_color_offset(effect);
         let mut next = self.clone();
-        next.0[21..24].copy_from_slice(&[color.r, color.g, color.b]);
+        next.0[start..start + 3].copy_from_slice(&[color.r, color.g, color.b]);
         next
     }
 
@@ -419,7 +456,7 @@ impl Palette {
         if index > 6 {
             return None;
         }
-        let start = 21 * usize::from(effect) + 3 * usize::from(index);
+        let start = first_color_offset(effect) + 3 * usize::from(index);
         Some(Rgb::new(
             self.0[start],
             self.0[start + 1],
@@ -524,10 +561,28 @@ mod tests {
             let offsets = writable(WriteCommand::Config, config, EffectAccess::Validated);
             assert_eq!(offsets, expected, "efeito {effect}");
         }
-        for effects in [EffectAccess::Validated, EffectAccess::All] {
-            let offsets = writable(WriteCommand::Palette, [0; 512], effects);
-            assert_eq!(offsets, [21, 22, 23]);
-        }
+        let first_colors = |effects: &[u8]| -> Vec<usize> {
+            effects
+                .iter()
+                .flat_map(|&effect| (0..3).map(move |i| 21 * usize::from(effect) + i))
+                .collect()
+        };
+        let free: Vec<u8> = Effect::all()
+            .filter(|effect| effect.accepts_free_color())
+            .map(Effect::number)
+            .collect();
+        assert_eq!(
+            writable(
+                WriteCommand::Palette,
+                [0; 512],
+                EffectAccess::Returning([0, 6])
+            ),
+            first_colors(&[vec![1], free].concat())
+        );
+        assert_eq!(
+            writable(WriteCommand::Palette, [0; 512], EffectAccess::All),
+            first_colors(&[1, 2, 4, 5, 6, 7, 8, 10, 11, 12, 13])
+        );
     }
 
     #[test]
@@ -589,6 +644,14 @@ mod tests {
         assert!(config.with_effect_color(wheel, 8).is_err());
         let rainbow = Effect::new(3).unwrap();
         assert!(config.with_effect_color(rainbow, 0).is_err());
+
+        let palette = Palette([0; 512]);
+        let color = Rgb::new(1, 2, 3);
+        assert!(palette.with_first_effect_color(rainbow, color).is_err());
+        let next = palette.with_first_effect_color(wheel, color).unwrap();
+        assert_eq!(next.0[126..129], [1, 2, 3]);
+        assert_eq!(next.color(6, 0), Some(color));
+        assert_eq!(next.0.iter().filter(|&&byte| byte != 0).count(), 3);
         for number in [0, 1, 19, 20, 21, 255] {
             assert_eq!(Effect::new(number), None);
         }
