@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use crate::protocol::{Config, Palette, REPORT_LEN, ReadCommand, Signature};
+use crate::protocol::{Config, Palette, REPORT_LEN, ReadCommand, Signature, WriteCommand};
 use crate::transport::{DeviceNode, HidTransport, Transport};
 use crate::{Error, protocol::Report};
 
@@ -34,9 +34,42 @@ impl Keyboard {
     /// Lê configuração e paleta duas vezes e exige resultados iguais.
     pub fn snapshot(&mut self) -> Result<Snapshot, Error> {
         Ok(Snapshot {
-            config: Config(self.read_stable(ReadCommand::Config)?),
-            palette: Palette(self.read_stable(ReadCommand::Palette)?),
+            config: self.config()?,
+            palette: self.palette()?,
         })
+    }
+
+    pub fn config(&mut self) -> Result<Config, Error> {
+        self.read_stable(ReadCommand::Config).map(Config)
+    }
+
+    pub fn palette(&mut self) -> Result<Palette, Error> {
+        self.read_stable(ReadCommand::Palette).map(Palette)
+    }
+
+    /// Grava a configuração e confere o resultado.
+    pub fn write_config(&mut self, next: &Config) -> Result<(), Error> {
+        self.write(WriteCommand::Config, &next.0)
+    }
+
+    /// Grava a paleta e confere o resultado.
+    pub fn write_palette(&mut self, next: &Palette) -> Result<(), Error> {
+        self.write(WriteCommand::Palette, &next.0)
+    }
+
+    /// Lê o estado atual, recusa mudanças não documentadas, grava e relê.
+    fn write<const N: usize>(
+        &mut self,
+        command: WriteCommand,
+        next: &[u8; N],
+    ) -> Result<(), Error> {
+        let current = self.read_stable(command.read_back())?;
+        let request = command.request(&current, next)?;
+        self.transport.write(&request)?;
+        if self.read_stable::<N>(command.read_back())? != *next {
+            return Err(Error::VerifyFailed(command));
+        }
+        Ok(())
     }
 
     fn read_stable<const N: usize>(&mut self, command: ReadCommand) -> Result<[u8; N], Error> {
@@ -76,6 +109,10 @@ mod tests {
                 .ok_or_else(|| Error::Hid("desconectado".into()))?;
             reply[..data.len()].copy_from_slice(&data);
             Ok(data.len())
+        }
+
+        fn write(&mut self, _: &Report) -> Result<(), Error> {
+            panic!("a leitura não pode gravar");
         }
     }
 
@@ -190,5 +227,140 @@ mod tests {
         let (transport, _) = simulate(vec![signature(0xcd)]);
         let result = Keyboard::identify(transport).unwrap().snapshot();
         assert_eq!(result, Err(Error::Hid("desconectado".into())));
+    }
+
+    /// Teclado simulado com memória, para testar gravações.
+    struct Memory {
+        config: Vec<u8>,
+        palette: Vec<u8>,
+        ignore_writes: bool,
+        writes: Rc<RefCell<Vec<Report>>>,
+    }
+
+    impl Transport for Memory {
+        fn exchange(&mut self, request: &Report, reply: &mut Report) -> Result<usize, Error> {
+            let data = match request[1] {
+                0x82 => signature(0xcd),
+                0x84 => self.config.clone(),
+                0x8a => self.palette.clone(),
+                other => panic!("comando não permitido: {other:#04x}"),
+            };
+            reply[..data.len()].copy_from_slice(&data);
+            Ok(data.len())
+        }
+
+        fn write(&mut self, request: &Report) -> Result<(), Error> {
+            self.writes.borrow_mut().push(*request);
+            let (target, len) = match request[1] {
+                0x04 => (&mut self.config, 128),
+                0x0a => (&mut self.palette, 512),
+                other => panic!("comando não permitido: {other:#04x}"),
+            };
+            if !self.ignore_writes {
+                target[8..8 + len].copy_from_slice(&request[8..8 + len]);
+            }
+            Ok(())
+        }
+    }
+
+    fn with_memory(config: Vec<u8>, ignore_writes: bool) -> (Keyboard, Sent) {
+        let writes = Sent::default();
+        let memory = Memory {
+            config,
+            palette: palette(),
+            ignore_writes,
+            writes: writes.clone(),
+        };
+        (Keyboard::identify(Box::new(memory)).unwrap(), writes)
+    }
+
+    #[test]
+    fn regrava_o_mesmo_conteudo() {
+        let (mut keyboard, writes) = with_memory(config(9), false);
+        let before = keyboard.snapshot().unwrap();
+        keyboard.write_config(&before.config).unwrap();
+        keyboard.write_palette(&before.palette).unwrap();
+
+        assert_eq!(keyboard.snapshot().unwrap(), before);
+        assert_eq!(commands(&writes), [0x04, 0x0a]);
+        assert_eq!(writes.borrow()[0][8..136], before.config.as_bytes()[..]);
+        assert!(writes.borrow()[0][136..].iter().all(|&b| b == 0));
+        assert_eq!(writes.borrow()[1][8..], before.palette.as_bytes()[..]);
+    }
+
+    #[test]
+    fn muda_cor_brilho_e_liga_desliga() {
+        let (mut keyboard, _) = with_memory(config(9), false);
+        let before = keyboard.snapshot().unwrap();
+        let color = Rgb::new(1, 2, 3);
+        keyboard
+            .write_palette(&before.palette.with_first_fixed_color(color))
+            .unwrap();
+        let next = before.config.with_first_fixed_color();
+        keyboard
+            .write_config(&next.with_fixed_brightness(4).unwrap())
+            .unwrap();
+
+        let after = keyboard.snapshot().unwrap();
+        assert_eq!(after.palette.color(1, 0), Some(color));
+        assert_eq!(after.config.brightness(1), Some(4));
+        assert_eq!(after.config.as_bytes()[59], 0x40, "velocidade preservada");
+
+        keyboard
+            .write_config(&after.config.with_leds_off())
+            .unwrap();
+        assert_eq!(keyboard.config().unwrap().effect(), 0);
+        keyboard
+            .write_config(&after.config.with_fixed_effect())
+            .unwrap();
+        assert_eq!(keyboard.snapshot().unwrap(), after);
+    }
+
+    #[test]
+    fn nao_envia_mudanca_em_byte_protegido() {
+        let (mut keyboard, writes) = with_memory(config(9), false);
+        let mut next = keyboard.config().unwrap();
+        next.0[24] = 9;
+        assert_eq!(
+            keyboard.write_config(&next),
+            Err(Error::ProtectedByte {
+                command: WriteCommand::Config,
+                offset: 24,
+            })
+        );
+        assert!(writes.borrow().is_empty());
+    }
+
+    #[test]
+    fn nao_grava_sobre_leitura_invalida() {
+        let (mut keyboard, writes) = with_memory(ReadCommand::Config.request().to_vec(), false);
+        let mut bytes = [0; 128];
+        bytes[126..].copy_from_slice(&[0x5a, 0xa5]);
+        let next = Config::from_bytes(bytes).unwrap();
+        assert!(matches!(
+            keyboard.write_config(&next),
+            Err(Error::MissingTrailer { .. })
+        ));
+        assert!(writes.borrow().is_empty());
+    }
+
+    #[test]
+    fn detecta_gravacao_sem_efeito() {
+        let (mut keyboard, _) = with_memory(config(9), true);
+        let next = keyboard.config().unwrap().with_fixed_brightness(1).unwrap();
+        assert_eq!(
+            keyboard.write_config(&next),
+            Err(Error::VerifyFailed(WriteCommand::Config))
+        );
+    }
+
+    #[test]
+    fn recusa_brilho_fora_da_faixa() {
+        let (mut keyboard, _) = with_memory(config(9), false);
+        let config = keyboard.config().unwrap();
+        assert_eq!(
+            config.with_fixed_brightness(10),
+            Err(Error::InvalidBrightness(10))
+        );
     }
 }

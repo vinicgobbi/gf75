@@ -322,6 +322,19 @@ Exige autorização do mantenedor e outro teclado à mão.
 5. Desconectar e reconectar o cabo e conferir o estado.
 6. Restaurar o backup.
 
+A ferramenta `validar` executa um passo por vez. Sem `--executar`, ela só mostra o
+que seria gravado:
+
+```sh
+cargo run -p gf75-core --example validar -- brilho backups/ARQUIVO.txt
+cargo run -p gf75-core --example validar -- brilho backups/ARQUIVO.txt --executar
+cargo run -p gf75-core --example validar -- restaurar backups/ARQUIVO.txt --executar
+```
+
+Cada passo exige que o teclado esteja no estado do backup. O `gf75-core` recusa
+qualquer gravação que mude bytes diferentes de 9, 10, 58 e 59 da configuração ou
+21 a 23 da paleta.
+
 ### Quando interromper
 
 - Assinatura do modelo ou assinatura `5a a5` diferente do esperado
