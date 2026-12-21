@@ -21,6 +21,7 @@ mantê-la igual à cor de destaque do sistema.
 %install
 cp -a %{app_root}/. %{buildroot}/
 install -Dm644 %{app_license} %{buildroot}/usr/share/licenses/gf75/LICENSE
+install -Dm644 %{app_third_party} %{buildroot}/usr/share/licenses/gf75/THIRD-PARTY-LICENSES
 
 %post
 udevadm control --reload >/dev/null 2>&1 || :
@@ -30,6 +31,7 @@ udevadm control --reload >/dev/null 2>&1 || :
 
 %files
 %license /usr/share/licenses/gf75/LICENSE
+%license /usr/share/licenses/gf75/THIRD-PARTY-LICENSES
 /usr/bin/gf75
 /usr/lib/udev/rules.d/70-gf75.rules
 /usr/share/applications/br.dev.vinicgobbi.gf75.desktop

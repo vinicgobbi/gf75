@@ -3,7 +3,8 @@
 #
 # Gera o .deb e o .rpm em target/packages, a partir de target/release/gf75.
 # Os dois usam o mesmo binário, compilado no Ubuntu 24.04 para servir também a
-# distribuições mais novas. Precisa de dpkg-dev, file e rpm.
+# distribuições mais novas. Precisa de dpkg-dev, file, rpm
+# e python3.
 set -eu
 
 cd "$(dirname "$0")/.."
@@ -17,11 +18,13 @@ mkdir -p "$work" "$out"
 root=$work/root
 make install DESTDIR="$root" PREFIX=/usr
 strip "$root/usr/bin/gf75"
+python3 packaging/third_party_licenses.py >"$work/THIRD-PARTY-LICENSES"
 
 # --- .deb
 deb=$work/deb
 cp -r "$root" "$deb"
 install -Dm644 LICENSE "$deb/usr/share/doc/gf75/copyright"
+install -Dm644 "$work/THIRD-PARTY-LICENSES" -t "$deb/usr/share/doc/gf75"
 mkdir "$deb/DEBIAN" "$work/debian"
 # O dpkg-shlibdeps só funciona ao lado de um debian/control.
 printf 'Source: gf75\n\nPackage: gf75\nArchitecture: amd64\n' >"$work/debian/control"
@@ -61,6 +64,7 @@ rpmbuild -bb --target x86_64 \
 	--define "app_version $version" \
 	--define "app_root $root" \
 	--define "app_license $(pwd)/LICENSE" \
+	--define "app_third_party $work/THIRD-PARTY-LICENSES" \
 	packaging/gf75.spec
 
 cd "$out"
