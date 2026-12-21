@@ -25,7 +25,8 @@ do GNOME. Escrito em Rust com GTK4 e libadwaita.
 ## Segurança
 
 O gf75 não altera firmware nem envia comandos de bootloader. Somente comandos de
-iluminação documentados e validados serão usados, sem necessidade de root.
+iluminação documentados e validados serão usados, sem necessidade de root. Veja o
+[protocolo](docs/protocolo.md).
 
 ## Desenvolvimento
 

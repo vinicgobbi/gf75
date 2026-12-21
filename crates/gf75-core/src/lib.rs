@@ -1,7 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Comunicação com o teclado Epomaker x Aula F75, sem dependência de GTK.
+//!
+//! O protocolo e os comandos permitidos estão em `docs/protocolo.md`. A API
+//! pública não oferece envio de bytes arbitrários.
 
 mod color;
+mod error;
+mod keyboard;
+mod protocol;
+mod transport;
 
 pub use color::Rgb;
+pub use error::Error;
+pub use keyboard::{Keyboard, Snapshot};
+pub use protocol::{Config, Palette, ReadCommand, Signature, WriteCommand};
+pub use transport::DeviceNode;
