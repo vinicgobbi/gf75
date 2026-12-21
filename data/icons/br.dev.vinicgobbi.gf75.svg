@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="luz" gradientUnits="userSpaceOnUse" x1="18" y1="0" x2="110" y2="0">
+      <stop offset="0" stop-color="#ed333b"/>
+      <stop offset=".25" stop-color="#ff7800"/>
+      <stop offset=".45" stop-color="#f6d32d"/>
+      <stop offset=".62" stop-color="#33d17a"/>
+      <stop offset=".8" stop-color="#3584e4"/>
+      <stop offset="1" stop-color="#9141ac"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="34" width="112" height="72" rx="12" fill="#241f31"/>
+  <rect x="8" y="30" width="112" height="72" rx="12" fill="#3d3846"/>
+  <g fill="#000" fill-opacity=".35">
+    <rect x="18" y="44" width="8" height="14" rx="3"/>
+    <rect x="30" y="44" width="8" height="14" rx="3"/>
+    <rect x="42" y="44" width="8" height="14" rx="3"/>
+    <rect x="54" y="44" width="8" height="14" rx="3"/>
+    <rect x="66" y="44" width="8" height="14" rx="3"/>
+    <rect x="78" y="44" width="8" height="14" rx="3"/>
+    <rect x="90" y="44" width="8" height="14" rx="3"/>
+    <rect x="102" y="44" width="8" height="14" rx="3"/>
+    <rect x="18" y="62" width="12.75" height="14" rx="3"/>
+    <rect x="34.75" y="62" width="8.5" height="14" rx="3"/>
+    <rect x="47.25" y="62" width="8.5" height="14" rx="3"/>
+    <rect x="59.75" y="62" width="8.5" height="14" rx="3"/>
+    <rect x="72.25" y="62" width="8.5" height="14" rx="3"/>
+    <rect x="84.75" y="62" width="8.5" height="14" rx="3"/>
+    <rect x="97.25" y="62" width="12.75" height="14" rx="3"/>
+    <rect x="18" y="80" width="9.5" height="14" rx="3"/>
+    <rect x="31.5" y="80" width="9.5" height="14" rx="3"/>
+    <rect x="45" y="80" width="38" height="14" rx="3"/>
+    <rect x="87" y="80" width="9.5" height="14" rx="3"/>
+    <rect x="100.5" y="80" width="9.5" height="14" rx="3"/>
+  </g>
+  <g fill="url(#luz)">
+    <rect x="18" y="42" width="8" height="14" rx="3"/>
+    <rect x="30" y="42" width="8" height="14" rx="3"/>
+    <rect x="42" y="42" width="8" height="14" rx="3"/>
+    <rect x="54" y="42" width="8" height="14" rx="3"/>
+    <rect x="66" y="42" width="8" height="14" rx="3"/>
+    <rect x="78" y="42" width="8" height="14" rx="3"/>
+    <rect x="90" y="42" width="8" height="14" rx="3"/>
+    <rect x="102" y="42" width="8" height="14" rx="3"/>
+    <rect x="18" y="60" width="12.75" height="14" rx="3"/>
+    <rect x="34.75" y="60" width="8.5" height="14" rx="3"/>
+    <rect x="47.25" y="60" width="8.5" height="14" rx="3"/>
+    <rect x="59.75" y="60" width="8.5" height="14" rx="3"/>
+    <rect x="72.25" y="60" width="8.5" height="14" rx="3"/>
+    <rect x="84.75" y="60" width="8.5" height="14" rx="3"/>
+    <rect x="97.25" y="60" width="12.75" height="14" rx="3"/>
+    <rect x="18" y="78" width="9.5" height="14" rx="3"/>
+    <rect x="31.5" y="78" width="9.5" height="14" rx="3"/>
+    <rect x="45" y="78" width="38" height="14" rx="3"/>
+    <rect x="87" y="78" width="9.5" height="14" rx="3"/>
+    <rect x="100.5" y="78" width="9.5" height="14" rx="3"/>
+  </g>
+  <g fill="#fff" fill-opacity=".22">
+    <rect x="19.5" y="43" width="5" height="1.5" rx="0.75"/>
+    <rect x="31.5" y="43" width="5" height="1.5" rx="0.75"/>
+    <rect x="43.5" y="43" width="5" height="1.5" rx="0.75"/>
+    <rect x="55.5" y="43" width="5" height="1.5" rx="0.75"/>
+    <rect x="67.5" y="43" width="5" height="1.5" rx="0.75"/>
+    <rect x="79.5" y="43" width="5" height="1.5" rx="0.75"/>
+    <rect x="91.5" y="43" width="5" height="1.5" rx="0.75"/>
+    <rect x="103.5" y="43" width="5" height="1.5" rx="0.75"/>
+    <rect x="19.5" y="61" width="9.75" height="1.5" rx="0.75"/>
+    <rect x="36.25" y="61" width="5.5" height="1.5" rx="0.75"/>
+    <rect x="48.75" y="61" width="5.5" height="1.5" rx="0.75"/>
+    <rect x="61.25" y="61" width="5.5" height="1.5" rx="0.75"/>
+    <rect x="73.75" y="61" width="5.5" height="1.5" rx="0.75"/>
+    <rect x="86.25" y="61" width="5.5" height="1.5" rx="0.75"/>
+    <rect x="98.75" y="61" width="9.75" height="1.5" rx="0.75"/>
+    <rect x="19.5" y="79" width="6.5" height="1.5" rx="0.75"/>
+    <rect x="33" y="79" width="6.5" height="1.5" rx="0.75"/>
+    <rect x="46.5" y="79" width="35" height="1.5" rx="0.75"/>
+    <rect x="88.5" y="79" width="6.5" height="1.5" rx="0.75"/>
+    <rect x="102" y="79" width="6.5" height="1.5" rx="0.75"/>
+  </g>
+</svg>
