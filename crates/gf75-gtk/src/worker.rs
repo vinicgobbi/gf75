@@ -175,6 +175,7 @@ mod tests {
         mode: Mode::Fixed,
         color: Some(BLUE),
         brightness: 9,
+        custom_slot: BLUE,
     };
     const OFF: Change = Change {
         power: Some(false),

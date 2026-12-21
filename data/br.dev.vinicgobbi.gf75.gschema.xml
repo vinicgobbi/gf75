@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<schemalist>
+  <schema id="br.dev.vinicgobbi.gf75" path="/br/dev/vinicgobbi/gf75/">
+    <key name="color" type="s">
+      <default>''</default>
+      <summary>Última cor aplicada</summary>
+      <description>No formato #RRGGBB. Vazio enquanto nenhuma cor for aplicada pelo app.</description>
+    </key>
+    <key name="brightness" type="i">
+      <range min="0" max="9"/>
+      <default>0</default>
+      <summary>Último brilho aplicado</summary>
+      <description>De 1 a 9. Zero enquanto nenhum brilho for aplicado pelo app.</description>
+    </key>
+    <key name="original-slot-color" type="s">
+      <default>''</default>
+      <summary>Cor original da posição usada pelas cores livres</summary>
+      <description>Lida do teclado antes da primeira gravação do app, no formato #RRGGBB.</description>
+    </key>
+    <key name="sync-accent-color" type="b">
+      <default>false</default>
+      <summary>Sincronizar com a cor de destaque do sistema</summary>
+    </key>
+    <key name="run-in-background" type="b">
+      <default>false</default>
+      <summary>Continuar em segundo plano com a janela fechada</summary>
+    </key>
+    <key name="autostart" type="b">
+      <default>false</default>
+      <summary>Iniciar com a sessão</summary>
+    </key>
+  </schema>
+</schemalist>

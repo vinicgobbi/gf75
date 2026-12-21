@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use std::cell::OnceCell;
+use std::cell::{Cell, OnceCell, RefCell};
 use std::rc::Rc;
 
 use adw::prelude::*;
+use gf75_core::Change;
 use gtk::{gio, glib};
 
 use crate::controls::Controls;
+use crate::preferences::Preferences;
 use crate::worker::{Status, Worker};
 
 const PERMISSION_HELP: &str = "https://github.com/vinicgobbi/gf75#acesso-ao-teclado";
@@ -21,26 +23,83 @@ thread_local! {
 struct Content {
     toasts: adw::ToastOverlay,
     controls: Rc<Controls>,
+    preferences: Preferences,
+    /// A última escolha só é oferecida na primeira leitura após abrir o app.
+    offered: Cell<bool>,
+    offer: RefCell<Option<adw::Toast>>,
 }
 
 impl Content {
-    fn show(&self, status: &Status) {
+    fn new(preferences: Preferences, on_apply: impl Fn(Change) + 'static) -> Rc<Self> {
+        let choices = preferences.clone();
+        Rc::new(Self {
+            toasts: adw::ToastOverlay::new(),
+            controls: Controls::new(move |change| {
+                choices.save_choice(&change);
+                on_apply(change);
+            }),
+            preferences,
+            offered: Cell::default(),
+            offer: RefCell::default(),
+        })
+    }
+
+    fn show(self: &Rc<Self>, status: &Status) {
         match status {
             Status::Ready(lighting) => {
                 self.controls.update(lighting);
                 self.set_child(self.controls.page.upcast_ref());
                 self.controls.apply.set_visible(true);
+                self.preferences
+                    .remember_original_slot(lighting.custom_slot);
+                if !self.offered.replace(true) {
+                    self.offer_last_choice();
+                }
+                if !self.controls.has_edits() {
+                    self.dismiss_offer();
+                }
             }
             Status::ApplyFailed(error) => {
                 let toast = adw::Toast::new(&format!("Não foi possível aplicar: {error}"));
                 toast.set_use_markup(false);
+                // Aparece mesmo com o aviso da última escolha ainda aberto.
+                toast.set_priority(adw::ToastPriority::High);
                 self.toasts.add_toast(toast);
             }
             other => {
                 self.controls.reset();
+                self.dismiss_offer();
                 self.controls.apply.set_visible(false);
                 self.set_child(message_page(other).upcast_ref());
             }
+        }
+    }
+
+    /// Se o teclado mudou desde a última escolha, deixa-a pronta para aplicar.
+    fn offer_last_choice(self: &Rc<Self>) {
+        self.controls.offer(self.preferences.choice());
+        if !self.controls.has_edits() {
+            return;
+        }
+        let toast = adw::Toast::builder()
+            .title("Última escolha pronta para aplicar")
+            .button_label("Manter Atual")
+            .timeout(0)
+            .build();
+        let weak = Rc::downgrade(self);
+        toast.connect_button_clicked(move |_| {
+            if let Some(content) = weak.upgrade() {
+                content.preferences.forget_choice();
+                content.controls.offer(Change::default());
+            }
+        });
+        self.toasts.add_toast(toast.clone());
+        self.offer.replace(Some(toast));
+    }
+
+    fn dismiss_offer(&self) {
+        if let Some(toast) = self.offer.take() {
+            toast.dismiss();
         }
     }
 
@@ -72,10 +131,7 @@ pub fn show(app: &adw::Application) {
     });
 
     let changes = worker.clone();
-    let content = Rc::new(Content {
-        toasts: adw::ToastOverlay::new(),
-        controls: Controls::new(move |change| changes.apply(change)),
-    });
+    let content = Content::new(Preferences::load(), move |change| changes.apply(change));
     content.show(&Status::Reading);
 
     let view = content.view();
@@ -200,6 +256,59 @@ mod tests {
 
     use super::*;
 
+    fn check_last_choice() {
+        let blue = Rgb::new(0x35, 0x84, 0xe4);
+        let yellow = Rgb::new(0xff, 0xff, 0);
+        let red = Rgb::new(0xff, 0, 0);
+        let ready = |color| {
+            Status::Ready(Lighting {
+                mode: Mode::Fixed,
+                color: Some(color),
+                brightness: 9,
+                custom_slot: red,
+            })
+        };
+        let choice = Change {
+            color: Some(blue),
+            ..Change::default()
+        };
+        let open = || {
+            let (preferences, _) = crate::preferences::tests::in_memory();
+            preferences.save_choice(&choice);
+            let applied = Rc::new(Cell::new(None));
+            let record = applied.clone();
+            let content = Content::new(preferences, move |change| record.set(Some(change)));
+            (content, applied)
+        };
+
+        // Teclado igual à última escolha: nada a oferecer, nem depois.
+        let (content, _) = open();
+        content.show(&ready(blue));
+        assert!(content.offer.borrow().is_none());
+        content.show(&ready(yellow));
+        assert!(!content.controls.has_edits());
+
+        // Diferente: fica pronta, mas só é enviada pelo clique.
+        let (content, applied) = open();
+        content.show(&Status::Reading);
+        content.show(&ready(yellow));
+        assert!(content.offer.borrow().is_some());
+        assert_eq!(applied.get(), None);
+        content.controls.apply.emit_clicked();
+        assert_eq!(applied.get(), Some(choice));
+        content.show(&ready(blue));
+        assert!(content.offer.borrow().is_none());
+
+        // "Manter Atual" descarta e esquece.
+        let (content, applied) = open();
+        content.show(&ready(yellow));
+        let toast = content.offer.borrow().clone().unwrap();
+        toast.emit_by_name::<()>("button-clicked", &[]);
+        assert!(!content.controls.has_edits());
+        assert_eq!(content.preferences.choice(), Change::default());
+        assert_eq!(applied.get(), None);
+    }
+
     /// Gera uma imagem de cada estado, para conferência visual:
     ///
     /// `GF75_CAPTURAS=/tmp/telas cargo test -p gf75-gtk -- --ignored`
@@ -211,11 +320,13 @@ mod tests {
         adw::init().unwrap();
         // O GTK só aceita uma thread, então as duas conferências ficam no mesmo teste.
         crate::controls::tests::check_controls();
+        check_last_choice();
 
         let lighting = Lighting {
             mode: Mode::Fixed,
             color: Some(Rgb::new(0x35, 0x84, 0xe4)),
             brightness: 9,
+            custom_slot: Rgb::new(0xff, 0, 0),
         };
         let screens = [
             ("sem-teclado", Status::Disconnected),
@@ -228,6 +339,7 @@ mod tests {
                 Status::Failed("resposta <inválida> & curta".into()),
             ),
             ("cabo", Status::Ready(lighting)),
+            ("ultima-escolha", Status::Ready(lighting)),
             (
                 "predefinida",
                 Status::Ready(Lighting {
@@ -245,10 +357,15 @@ mod tests {
         ];
         let theme = gtk::IconTheme::for_display(&gtk::gdk::Display::default().unwrap());
         for (name, status) in screens {
-            let content = Content {
-                toasts: adw::ToastOverlay::new(),
-                controls: Controls::new(|_| {}),
-            };
+            let (preferences, _) = crate::preferences::tests::in_memory();
+            if name == "ultima-escolha" {
+                preferences.save_choice(&Change {
+                    color: Some(Rgb::new(0, 0, 0xff)),
+                    brightness: Some(5),
+                    ..Change::default()
+                });
+            }
+            let content = Content::new(preferences, |_| {});
             content.show(&status);
             if let Some(page) = content.toasts.child().and_downcast::<adw::StatusPage>()
                 && let Some(icon) = page.icon_name().filter(|icon| !icon.is_empty())
