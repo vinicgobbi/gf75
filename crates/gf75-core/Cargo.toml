@@ -1,0 +1,12 @@
+[package]
+name = "gf75-core"
+description = "Comunicação com o teclado Epomaker x Aula F75"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
