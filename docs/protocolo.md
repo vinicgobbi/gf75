@@ -182,7 +182,7 @@ As posições são relativas ao início dos dados, sem o cabeçalho de 8 bytes.
 | Posição | Conteúdo | Confiança |
 |---|---|---|
 | 9 | `0` para efeitos do firmware, `1` para cores por tecla | Alto |
-| 10 | Efeito atual: `0` desligado, `1` cor fixa | Alto |
+| 10 | Efeito atual: `0` desligado, `1` cor fixa | Observado, exceto o `0` |
 | 58 | Brilho da cor fixa, de `0` a `9` | Alto |
 | 59 | Cor fixa: velocidade nos 4 bits altos, índice da cor nos 4 baixos | Alto |
 | 126 e 127 | Assinatura `5a a5` | Observado |
@@ -192,6 +192,10 @@ velocidade e cor, em `57 + 2n`.
 
 O índice de cor vai de `0` a `6` para as entradas da paleta. O valor `7` ativa o
 modo multicolorido.
+
+Teste no teclado de referência: ao trocar pelo próprio teclado do efeito 6
+(animado) para a cor fixa, com outra cor, só os bytes 10 (`06` para `01`) e 59
+(`31` para `33`) mudaram. A paleta permaneceu igual.
 
 O bloco também guarda opções sem relação com o gf75, como suspensão e função do
 botão giratório. **Todos os outros bytes devem ser preservados.**

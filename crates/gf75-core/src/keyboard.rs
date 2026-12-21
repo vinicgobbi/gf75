@@ -147,15 +147,16 @@ mod tests {
         let state = Keyboard::identify(transport).unwrap().snapshot().unwrap();
 
         assert_eq!(state.config.effect(), 1);
-        assert_eq!(state.config.fixed_brightness(), 7);
-        assert_eq!(state.config.fixed_color_index(), 0);
+        assert_eq!(state.config.brightness(1), Some(7));
+        assert_eq!(state.config.color_index(1), Some(0));
         assert!(!state.config.is_per_key());
-        assert_eq!(
-            state.palette.fixed_color(0),
-            Some(Rgb::new(0x35, 0x84, 0xe4))
-        );
-        assert_eq!(state.palette.fixed_color(6), Some(Rgb::new(1, 2, 3)));
-        assert_eq!(state.palette.fixed_color(7), None);
+        assert_eq!(state.palette.color(1, 0), Some(Rgb::new(0x35, 0x84, 0xe4)));
+        assert_eq!(state.palette.color(1, 6), Some(Rgb::new(1, 2, 3)));
+        assert_eq!(state.palette.color(1, 7), None);
+        for effect in [0, 19, 21, 255] {
+            assert_eq!(state.config.brightness(effect), None);
+            assert_eq!(state.palette.color(effect, 0), None);
+        }
         assert_eq!(commands(&sent), [0x82, 0x84, 0x84, 0x8a, 0x8a]);
     }
 

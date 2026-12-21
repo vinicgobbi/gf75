@@ -61,13 +61,16 @@ fn run() -> Result<(), Box<dyn Error>> {
     let seconds = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
     let path = save(Path::new(BACKUP_DIR), seconds, &state)?;
 
-    println!("Efeito: {}", state.config.effect());
-    println!("Cores por tecla: {}", state.config.is_per_key());
-    println!("Brilho da cor fixa: {}", state.config.fixed_brightness());
-    let index = state.config.fixed_color_index();
-    match state.palette.fixed_color(index) {
-        Some(color) => println!("Cor fixa: {color} (índice {index})"),
-        None => println!("Cor fixa: multicolorida (índice {index})"),
+    let (config, effect) = (&state.config, state.config.effect());
+    println!("Efeito ativo: {effect}");
+    println!("Cores por tecla: {}", config.is_per_key());
+    if let (Some(brightness), Some(index)) = (config.brightness(effect), config.color_index(effect))
+    {
+        println!("Brilho: {brightness}");
+        match state.palette.color(effect, index) {
+            Some(color) => println!("Cor: {color} (índice {index})"),
+            None => println!("Cor: multicolorida (índice {index})"),
+        }
     }
     println!("\nConfiguração:");
     for (row, bytes) in state.config.as_bytes().chunks(16).enumerate() {

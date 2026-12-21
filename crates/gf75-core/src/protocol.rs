@@ -122,6 +122,13 @@ impl fmt::Display for Signature {
     }
 }
 
+/// Posição do brilho do efeito; a velocidade e a cor ficam no byte seguinte.
+fn effect_offset(effect: u8) -> Option<usize> {
+    (1..=18)
+        .contains(&effect)
+        .then(|| 56 + 2 * usize::from(effect))
+}
+
 /// Bloco de configuração, com a assinatura `5a a5` já validada.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Config(pub(crate) [u8; 128]);
@@ -137,14 +144,14 @@ impl Config {
         self.0[10]
     }
 
-    /// Brilho da cor fixa, de 0 a 9.
-    pub const fn fixed_brightness(&self) -> u8 {
-        self.0[58]
+    /// Brilho do efeito, de 0 a 9. `None` se o efeito não tiver ajustes.
+    pub fn brightness(&self, effect: u8) -> Option<u8> {
+        Some(self.0[effect_offset(effect)?])
     }
 
-    /// Índice da cor fixa na paleta. O valor 7 é o modo multicolorido.
-    pub const fn fixed_color_index(&self) -> u8 {
-        self.0[59] & 0x0f
+    /// Índice da cor do efeito na paleta. O valor 7 é o modo multicolorido.
+    pub fn color_index(&self, effect: u8) -> Option<u8> {
+        Some(self.0[effect_offset(effect)? + 1] & 0x0f)
     }
 
     pub const fn as_bytes(&self) -> &[u8; 128] {
@@ -157,12 +164,13 @@ impl Config {
 pub struct Palette(pub(crate) [u8; 512]);
 
 impl Palette {
-    /// Cor da cor fixa no índice dado, ou `None` fora da paleta (modo multicolorido).
-    pub fn fixed_color(&self, index: u8) -> Option<Rgb> {
+    /// Cor do efeito no índice dado. `None` fora da paleta (modo multicolorido).
+    pub fn color(&self, effect: u8, index: u8) -> Option<Rgb> {
+        effect_offset(effect)?;
         if index > 6 {
             return None;
         }
-        let start = 21 + 3 * usize::from(index);
+        let start = 21 * usize::from(effect) + 3 * usize::from(index);
         Some(Rgb::new(
             self.0[start],
             self.0[start + 1],
