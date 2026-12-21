@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=gf75
+GenericName=Keyboard Lighting
+GenericName[pt_BR]=Iluminação do Teclado
+Comment=Control the RGB lighting of the Aula F75 keyboard
+Comment[pt_BR]=Controle a iluminação RGB do teclado Aula F75
+Exec=gf75
+Icon=br.dev.vinicgobbi.gf75
+Terminal=false
+StartupNotify=true
+Categories=GTK;GNOME;Settings;HardwareSettings;
+Keywords=keyboard;RGB;LED;light;accent;Epomaker;Aula;F75;
+Keywords[pt_BR]=teclado;RGB;LED;luz;iluminação;cor;destaque;Epomaker;Aula;F75;

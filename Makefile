@@ -1,0 +1,61 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# make                         compila
+# sudo make install            instala em /usr/local
+# sudo make uninstall          remove
+#
+# Empacotadores usam PREFIX=/usr e DESTDIR. No Flatpak, UDEVDIR= (vazio) deixa
+# a regra udev de fora, porque ela só funciona no sistema.
+
+PREFIX ?= /usr/local
+UDEVDIR ?= /usr/lib/udev/rules.d
+DESTDIR ?=
+
+ID := br.dev.vinicgobbi.gf75
+BIN := $(DESTDIR)$(PREFIX)/bin/gf75
+SHARE := $(DESTDIR)$(PREFIX)/share
+ICONS := $(SHARE)/icons/hicolor
+FILES := \
+	$(SHARE)/applications/$(ID).desktop \
+	$(SHARE)/metainfo/$(ID).metainfo.xml \
+	$(SHARE)/glib-2.0/schemas/$(ID).gschema.xml \
+	$(ICONS)/scalable/apps/$(ID).svg \
+	$(ICONS)/symbolic/apps/$(ID)-symbolic.svg
+RULE := $(if $(UDEVDIR),$(DESTDIR)$(UDEVDIR)/70-gf75.rules)
+
+.PHONY: build install uninstall check-data refresh
+
+build:
+	cargo build --release --locked -p gf75-gtk
+
+install:
+	install -Dm755 target/release/gf75 $(BIN)
+	install -Dm644 data/$(ID).desktop -t $(SHARE)/applications
+	install -Dm644 data/$(ID).metainfo.xml -t $(SHARE)/metainfo
+	install -Dm644 data/$(ID).gschema.xml -t $(SHARE)/glib-2.0/schemas
+	install -Dm644 data/icons/$(ID).svg -t $(ICONS)/scalable/apps
+	install -Dm644 data/icons/$(ID)-symbolic.svg -t $(ICONS)/symbolic/apps
+ifneq ($(UDEVDIR),)
+	install -Dm644 data/udev/70-gf75.rules -t $(DESTDIR)$(UDEVDIR)
+endif
+	@$(MAKE) --no-print-directory refresh
+
+uninstall:
+	rm -f $(BIN) $(FILES) $(RULE)
+	@$(MAKE) --no-print-directory refresh
+
+# Com DESTDIR, quem atualiza os índices é o gerenciador de pacotes.
+refresh:
+ifeq ($(DESTDIR),)
+	glib-compile-schemas $(SHARE)/glib-2.0/schemas
+	-gtk4-update-icon-cache -qtf $(ICONS)
+	-update-desktop-database -q $(SHARE)/applications
+ifneq ($(UDEVDIR),)
+	-udevadm control --reload
+endif
+endif
+
+check-data:
+	desktop-file-validate data/$(ID).desktop
+	appstreamcli validate --no-net data/$(ID).metainfo.xml
+	glib-compile-schemas --strict --dry-run data
