@@ -31,7 +31,7 @@ const NAMES: [&str; 17] = [
 const VALIDATED: &[u8] = &[2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 15, 16, 17];
 
 /// Efeitos em que a cor livre já foi testada no teclado de referência.
-const FREE_COLOR_VALIDATED: &[u8] = &[];
+const FREE_COLOR_VALIDATED: &[u8] = &[2, 4, 5, 6, 7, 8, 10, 11, 12, 13];
 
 impl Effect {
     pub const MAX_SPEED: u8 = 4;
