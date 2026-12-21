@@ -28,6 +28,16 @@ O gf75 não altera firmware nem envia comandos de bootloader. Somente comandos d
 iluminação documentados e validados serão usados, sem necessidade de root. Veja o
 [protocolo](docs/protocolo.md).
 
+## Compilar e executar
+
+É preciso ter o Rust 1.92 ou mais recente e os pacotes de desenvolvimento do GTK4 e
+da libadwaita. No Ubuntu:
+
+```sh
+sudo apt install libgtk-4-dev libadwaita-1-dev
+cargo run -p gf75-gtk
+```
+
 ## Acesso ao teclado
 
 Por padrão, só o root acessa o canal de iluminação. A regra udev libera esse acesso
