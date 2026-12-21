@@ -2,8 +2,12 @@
 
 //! Cor de destaque do sistema, lida só pelo XDG Desktop Portal.
 
+use std::future::poll_fn;
+use std::pin::pin;
+
 use ashpd::desktop::Color;
 use ashpd::desktop::settings::Settings;
+use ashpd::zbus::export::futures_core::Stream;
 use ashpd::{Error, PortalError};
 use gf75_core::Rgb;
 use gtk::glib;
@@ -21,12 +25,23 @@ pub enum Accent {
 }
 
 impl Accent {
-    pub async fn read() -> Self {
-        let color = async { Settings::new().await?.accent_color().await }.await;
-        if let Err(error) = &color {
-            glib::g_info!("gf75", "Cor de destaque indisponível: {error}");
+    /// Informa a cor atual e, depois, cada troca. Termina se o portal faltar.
+    pub async fn watch(mut on_change: impl FnMut(Self)) {
+        let result = async {
+            let settings = Settings::new().await?;
+            // Escuta antes de ler, para não perder uma troca entre os dois.
+            let mut changes = pin!(settings.receive_accent_color_changed().await?);
+            on_change(settings.accent_color().await.into());
+            while let Some(color) = poll_fn(|context| changes.as_mut().poll_next(context)).await {
+                on_change(Ok(color).into());
+            }
+            Ok(())
         }
-        color.into()
+        .await;
+        if let Err(error) = result {
+            glib::g_info!("gf75", "Cor de destaque indisponível: {error}");
+            on_change(Err(error).into());
+        }
     }
 
     pub fn color(self) -> Option<Rgb> {
