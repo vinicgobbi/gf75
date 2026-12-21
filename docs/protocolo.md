@@ -185,8 +185,10 @@ Ler paleta          06 8a 00 00 01 00 00 02
 Gravar paleta       06 0a 00 00 01 00 00 02
 ```
 
-As gravações só podem mudar os bytes 9, 10, 58 e 59 da configuração e 21 a 23 da
-paleta. O `gf75-core` recusa qualquer outra diferença antes de enviar.
+As gravações do app só podem mudar os bytes 9, 10, 58 e 59 da configuração e 21 a
+23 da paleta. O `gf75-core` recusa qualquer outra diferença antes de enviar. A
+exceção é o par de ajustes do [efeito nativo](#efeitos-nativos) em uso, que só a
+ferramenta de validação altera por enquanto.
 
 ## Bloco de configuração (128 bytes)
 
@@ -267,7 +269,7 @@ regravar um estado igual ao atual.
 ## Efeitos nativos
 
 > **Situação:** levantamento para a issue
-> [#20](https://github.com/vinicgobbi/gf75/issues/20). O gf75 ainda não envia nada
+> [#20](https://github.com/vinicgobbi/gf75/issues/20). O app ainda não oferece nada
 > desta seção. Cada efeito precisa ser validado no teclado de referência antes de
 > ser oferecido.
 
@@ -367,13 +369,15 @@ f75-studio. Nenhuma fonte indica onde ela é gravada, portanto não será oferec
 | Velocidade | 4 bits altos do byte `57 + 2n` | Todos os validados |
 | Cor da paleta | 4 bits baixos do byte `57 + 2n` | Só os que aceitam cor |
 
-A trava do `gf75-core` precisa mudar para permitir isso:
+A trava do `gf75-core` segue estas regras:
 
-- Aceitar só o par de bytes do efeito que está sendo selecionado, e não a tabela
-  inteira.
-- Recusar qualquer mudança nos 4 bits baixos dos efeitos 3, 15, 16 e 17.
-- Recusar efeitos ainda não validados.
-- Manter a paleta limitada aos bytes 21 a 23. Uma cor livre nos efeitos exigiria
+- Além dos ajustes da cor fixa, só pode mudar o par de bytes do efeito que está
+  saindo ou entrando, e não a tabela inteira.
+- Os 4 bits baixos dos efeitos 3, 15, 16 e 17 nunca mudam.
+- O byte 10 só aceita `0`, `1` e efeitos validados. Voltar ao modo que já estava
+  ativo no teclado também é permitido.
+- Só a ferramenta de validação pode selecionar efeitos ainda não validados.
+- A paleta continua limitada aos bytes 21 a 23. Uma cor livre nos efeitos exigiria
   gravar os bytes `21n` a `21n + 2`, o que fica fora desta etapa.
 
 ### Validação dos efeitos
@@ -388,6 +392,19 @@ por vez, com leitura de conferência após cada gravação:
 3. Mudar o brilho e a velocidade.
 4. Só nos efeitos que aceitam cor, trocar o índice de cor.
 5. Restaurar o backup.
+
+A ferramenta `efeitos` executa esses passos, faz as perguntas e salva as respostas
+em `backups/`. O teclado precisa estar com a cor fixa e no estado do backup. Sem
+`--executar`, ela só mostra o que seria gravado:
+
+```sh
+cargo run -p gf75-core --example efeitos -- backups/ARQUIVO.txt todos
+cargo run -p gf75-core --example efeitos -- backups/ARQUIVO.txt 6 --executar
+```
+
+Ao fim de cada efeito, ou ao responder `q`, ela restaura e confere o estado
+original. Se houver falha de comunicação, ela para sem gravar mais nada, e a
+restauração é feita com a ferramenta `validar`.
 
 Um efeito que não acender é registrado como não suportado, sem tentar outros
 valores nele. Os critérios de [quando interromper](#quando-interromper) também
@@ -486,9 +503,7 @@ cargo run -p gf75-core --example validar -- brilho backups/ARQUIVO.txt --executa
 cargo run -p gf75-core --example validar -- restaurar backups/ARQUIVO.txt --executar
 ```
 
-Cada passo exige que o teclado esteja no estado do backup. O `gf75-core` recusa
-qualquer gravação que mude bytes diferentes de 9, 10, 58 e 59 da configuração ou
-21 a 23 da paleta.
+Cada passo exige que o teclado esteja no estado do backup.
 
 ### Resultado
 
