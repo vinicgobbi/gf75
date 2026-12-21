@@ -47,5 +47,11 @@ fn main() -> glib::ExitCode {
         }
         glib::ExitCode::SUCCESS
     });
+    app.connect_shutdown(|app| {
+        for window in app.windows() {
+            window.set_visible(false);
+        }
+        window::finish();
+    });
     app.run()
 }

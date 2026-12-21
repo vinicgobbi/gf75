@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Janela de preferências do app.
+//! Janelas de preferências e de informações do app.
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -13,6 +13,23 @@ use crate::session::{self, Request};
 
 pub fn preferences_dialog(preferences: &Preferences) -> adw::PreferencesDialog {
     build(preferences).0
+}
+
+pub fn about_dialog() -> adw::AboutDialog {
+    adw::AboutDialog::builder()
+        .application_name("gf75")
+        .application_icon(crate::APP_ID)
+        .version(env!("CARGO_PKG_VERSION"))
+        .developer_name("Vinícius Gobbi")
+        .comments(
+            "Controle da iluminação do teclado Epomaker x Aula F75.\n\n\
+             Projeto independente, sem vínculo com Epomaker ou Aula.",
+        )
+        .website("https://github.com/vinicgobbi/gf75")
+        .issue_url("https://github.com/vinicgobbi/gf75/issues")
+        .copyright("© 2026 Vinícius Gobbi")
+        .license_type(gtk::License::Gpl30)
+        .build()
 }
 
 /// A janela e as chaves de segundo plano e início automático.

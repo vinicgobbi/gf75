@@ -11,6 +11,8 @@ use gf75_core::{Change, Connection, DeviceNode, Error, Keyboard, Lighting};
 /// Ao conectar o cabo, a regra udev pode demorar um pouco para liberar o acesso.
 const OPEN_ATTEMPTS: u32 = 5;
 const OPEN_INTERVAL: Duration = Duration::from_millis(300);
+/// Limite para terminar uma gravação ao encerrar o app.
+const FINISH_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Situação do teclado, como mostrada na janela.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -34,6 +36,8 @@ enum Event {
     /// Lê de novo sem trocar a tela.
     Refresh,
     Apply(Change),
+    /// Termina o que já foi pedido, avisa e para.
+    Finish(Sender<()>),
 }
 
 /// Envia pedidos à thread do teclado.
@@ -67,6 +71,14 @@ impl Worker {
     /// Grava os ajustes no teclado.
     pub fn apply(&self, change: Change) {
         let _ = self.0.send(Event::Apply(change));
+    }
+
+    /// Espera a gravação em andamento, para o app não encerrar no meio dela.
+    pub fn finish(&self) {
+        let (sender, done) = mpsc::channel();
+        if self.0.send(Event::Finish(sender)).is_ok() {
+            let _ = done.recv_timeout(FINISH_TIMEOUT);
+        }
     }
 }
 
@@ -103,6 +115,7 @@ fn serve(events: &Receiver<Event>, device: &mut impl Device, on_status: impl Fn(
         // Junta o que se acumulou enquanto o teclado estava ocupado.
         let mut announce = false;
         let mut change: Option<Change> = None;
+        let mut finished = None;
         for event in std::iter::once(first).chain(events.try_iter()) {
             match event {
                 Event::Connection(new) => {
@@ -113,6 +126,7 @@ fn serve(events: &Receiver<Event>, device: &mut impl Device, on_status: impl Fn(
                 Event::Retry => announce = true,
                 Event::Refresh => {}
                 Event::Apply(new) => change = Some(change.unwrap_or_default().then(new)),
+                Event::Finish(done) => finished = Some(done),
             }
         }
 
@@ -125,6 +139,11 @@ fn serve(events: &Receiver<Event>, device: &mut impl Device, on_status: impl Fn(
             {
                 on_status(Status::ApplyFailed(error.to_string()));
             }
+        }
+
+        if let Some(done) = finished {
+            let _ = done.send(());
+            return;
         }
 
         // Com mais pedidos na fila, o estado de agora já estaria desatualizado.
@@ -246,6 +265,22 @@ mod tests {
         assert_eq!(device.applied, [expected]);
         assert_eq!(statuses, [Status::Reading, Status::Ready(LIGHTING)]);
         assert_eq!(device.reads, 1);
+    }
+
+    #[test]
+    fn encerrar_termina_a_gravacao_sem_reler() {
+        let (done, finished) = mpsc::channel();
+        let mut device = Fake::default();
+        run(
+            &mut device,
+            vec![
+                Event::Connection(Connection::Cable),
+                Event::Apply(COLOR),
+                Event::Finish(done),
+            ],
+        );
+        assert_eq!((device.applied, device.reads), (vec![COLOR], 0));
+        assert_eq!(finished.try_recv(), Ok(()));
     }
 
     #[test]

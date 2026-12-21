@@ -10,7 +10,7 @@ use gtk::{gio, glib};
 
 use crate::accent::Accent;
 use crate::controls::Controls;
-use crate::dialog::preferences_dialog;
+use crate::dialog::{about_dialog, preferences_dialog};
 use crate::preferences::Preferences;
 use crate::worker::{Status, Worker};
 
@@ -24,6 +24,7 @@ const SYNC_DELAY: Duration = Duration::from_millis(500);
 thread_local! {
     /// Conteúdo da janela, acessado só pela thread da interface.
     static CONTENT: OnceCell<Rc<Content>> = const { OnceCell::new() };
+    static WORKER: OnceCell<Worker> = const { OnceCell::new() };
 }
 
 struct Content {
@@ -172,6 +173,7 @@ impl Content {
         let header = adw::HeaderBar::new();
         let menu = gio::Menu::new();
         menu.append(Some("Preferências"), Some("win.preferences"));
+        menu.append(Some("Sobre o gf75"), Some("win.about"));
         menu.append(Some("Encerrar"), Some("app.quit"));
         header.pack_end(
             &gtk::MenuButton::builder()
@@ -237,6 +239,9 @@ pub fn build(app: &adw::Application, hidden: bool) -> adw::ApplicationWindow {
     CONTENT.with(|slot| {
         let _ = slot.set(content);
     });
+    WORKER.with(|slot| {
+        let _ = slot.set(worker.clone());
+    });
 
     keep_in_background(&window, preferences.clone());
 
@@ -255,6 +260,11 @@ pub fn build(app: &adw::Application, hidden: bool) -> adw::ApplicationWindow {
                 preferences_dialog(&preferences).present(Some(window));
             })
             .build(),
+        gio::ActionEntry::builder("about")
+            .activate(|window: &adw::ApplicationWindow, _, _| {
+                about_dialog().present(Some(window));
+            })
+            .build(),
         gio::ActionEntry::builder("permission-help")
             .activate(|window: &adw::ApplicationWindow, _, _| {
                 gtk::UriLauncher::new(PERMISSION_HELP).launch(
@@ -266,6 +276,15 @@ pub fn build(app: &adw::Application, hidden: bool) -> adw::ApplicationWindow {
             .build(),
     ]);
     window
+}
+
+/// Ao encerrar o app, espera uma gravação que ainda esteja em andamento.
+pub fn finish() {
+    WORKER.with(|worker| {
+        if let Some(worker) = worker.get() {
+            worker.finish();
+        }
+    });
 }
 
 /// Com a opção ligada, fechar só esconde a janela, e a sincronização continua.
@@ -618,6 +637,8 @@ mod tests {
             ("cabo", Status::Ready(lighting)),
             ("ultima-escolha", Status::Ready(lighting)),
             ("preferencias", Status::Ready(lighting)),
+            ("sobre", Status::Ready(lighting)),
+            ("estreita", Status::Ready(lighting)),
             (
                 "predefinida",
                 Status::Ready(Lighting {
@@ -656,14 +677,17 @@ mod tests {
             }
             let window = adw::Window::builder()
                 .title("gf75")
-                .default_width(480)
-                .default_height(560)
+                .default_width(if name == "estreita" { 360 } else { 480 })
+                .default_height(if name == "estreita" { 360 } else { 560 })
                 .content(&content.view())
                 .build();
             window.present();
             if name == "preferencias" {
                 let (preferences, _) = crate::preferences::tests::in_memory();
                 preferences_dialog(&preferences).present(Some(&window));
+            }
+            if name == "sobre" {
+                about_dialog().present(Some(&window));
             }
 
             // Tempo para as animações de abertura terminarem.
