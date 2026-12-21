@@ -107,8 +107,9 @@ O descritor do teclado de referência tem duas interfaces. **Confiança: observa
 | 1 | `0x07` | Entrada | Mouse |
 
 A interface 1 mistura iluminação e teclas. Um programa com acesso ao hidraw dela
-pode ler as teclas enviadas pelo report `0x04`. Isso precisa ser considerado na
-regra udev ([#7](https://github.com/vinicgobbi/gf75/issues/7)).
+pode ler as teclas enviadas pelo report `0x04`. A [regra udev](../data/udev/70-gf75.rules)
+libera só essa interface, e só para o usuário com a sessão ativa, mas não tem como
+separar os dois canais.
 
 ## Formato das mensagens
 

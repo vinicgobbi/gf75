@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use std::ffi::CString;
-use std::{fmt, thread, time::Duration};
+use std::ffi::{CString, OsStr};
+use std::fs::OpenOptions;
+use std::os::unix::ffi::OsStrExt;
+use std::path::Path;
+use std::{fmt, io, thread, time::Duration};
 
 use hidapi::{HidApi, HidDevice, MAX_REPORT_DESCRIPTOR_SIZE};
 
@@ -62,7 +65,9 @@ pub(crate) struct HidTransport(HidDevice);
 
 impl HidTransport {
     pub(crate) fn open(node: &DeviceNode) -> Result<Self, Error> {
-        let device = HidApi::new()?.open_path(&node.0)?;
+        let device = HidApi::new()?
+            .open_path(&node.0)
+            .map_err(|error| open_error(node, error.into()))?;
         let mut descriptor = [0; MAX_REPORT_DESCRIPTOR_SIZE];
         let len = device.get_report_descriptor(&mut descriptor)?;
         if !has_lighting_collection(&descriptor[..len]) {
@@ -90,6 +95,18 @@ impl Transport for HidTransport {
     }
 }
 
+/// A hidapi só informa a causa em texto; aqui ela é identificada pelo sistema.
+fn open_error(node: &DeviceNode, original: Error) -> Error {
+    let path = Path::new(OsStr::from_bytes(node.0.as_bytes()));
+    match OpenOptions::new().read(true).write(true).open(path) {
+        Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
+            Error::PermissionDenied(node.to_string())
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Error::NotFound,
+        _ => original,
+    }
+}
+
 fn has_lighting_collection(descriptor: &[u8]) -> bool {
     descriptor
         .windows(LIGHTING_COLLECTION.len())
@@ -109,6 +126,27 @@ mod tests {
             DeviceNode::single(vec!["/dev/hidraw1".into(), "/dev/hidraw5".into()]),
             Err(Error::Ambiguous(2))
         );
+    }
+
+    #[test]
+    fn identifica_a_causa_da_falha_ao_abrir() {
+        let original = || Error::Hid("falha".into());
+        let node = |path: &str| DeviceNode(CString::new(path).unwrap());
+
+        assert_eq!(
+            open_error(&node("/nao/existe"), original()),
+            Error::NotFound
+        );
+        assert_eq!(open_error(&node("/dev/null"), original()), original());
+
+        // Só o root pode abrir este arquivo para escrita.
+        let protected = "/etc/passwd";
+        if OpenOptions::new().write(true).open(protected).is_err() {
+            assert_eq!(
+                open_error(&node(protected), original()),
+                Error::PermissionDenied(protected.into())
+            );
+        }
     }
 
     #[test]
