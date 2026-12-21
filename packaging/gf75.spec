@@ -9,12 +9,17 @@
 Name:           gf75
 Version:        %{app_version}
 Release:        1
-Summary:        Controle da iluminação do teclado Aula F75
+Summary:        Lighting control for the Aula F75 keyboard
+Summary(pt_BR): Controle da iluminação do teclado Aula F75
 License:        GPL-3.0-or-later
 URL:            https://github.com/vinicgobbi/gf75
 Recommends:     xdg-desktop-portal
 
 %description
+Controls the RGB lighting of the Epomaker x Aula F75 keyboard over the USB cable
+and can keep it in sync with the accent color of the desktop.
+
+%description -l pt_BR
 Controla a iluminação RGB do teclado Epomaker x Aula F75 pelo cabo USB e pode
 mantê-la igual à cor de destaque do sistema.
 

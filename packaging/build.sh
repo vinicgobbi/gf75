@@ -41,9 +41,9 @@ Recommends: xdg-desktop-portal
 Section: utils
 Priority: optional
 Homepage: https://github.com/vinicgobbi/gf75
-Description: Controle da iluminação do teclado Aula F75
- Controla a iluminação RGB do teclado Epomaker x Aula F75 pelo cabo USB e pode
- mantê-la igual à cor de destaque do sistema.
+Description: Lighting control for the Aula F75 keyboard
+ Controls the RGB lighting of the Epomaker x Aula F75 keyboard over the USB cable
+ and can keep it in sync with the accent color of the desktop.
 EOF
 for script in postinst postrm; do
 	cat >"$deb/DEBIAN/$script" <<'EOF'
