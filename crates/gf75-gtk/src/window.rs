@@ -10,13 +10,12 @@ use gtk::{gio, glib};
 
 use crate::accent::Accent;
 use crate::controls::Controls;
-use crate::dialog::preferences_dialog;
+use crate::dialog::{about_dialog, preferences_dialog};
+use crate::i18n::{is_portuguese, tr};
 use crate::preferences::Preferences;
 use crate::worker::{Status, Worker};
 
-const PERMISSION_HELP: &str = "https://github.com/vinicgobbi/gf75#acesso-ao-teclado";
-const USE_CABLE: &str = "A iluminação só pode ser controlada pelo cabo USB. \
-    Conecte o cabo e coloque a chave lateral do teclado no modo com fio.";
+const HELP: &str = "https://github.com/vinicgobbi/gf75";
 
 /// Trocas seguidas da cor do sistema viram uma gravação só.
 const SYNC_DELAY: Duration = Duration::from_millis(500);
@@ -24,6 +23,7 @@ const SYNC_DELAY: Duration = Duration::from_millis(500);
 thread_local! {
     /// Conteúdo da janela, acessado só pela thread da interface.
     static CONTENT: OnceCell<Rc<Content>> = const { OnceCell::new() };
+    static WORKER: OnceCell<Worker> = const { OnceCell::new() };
 }
 
 struct Content {
@@ -84,7 +84,10 @@ impl Content {
                 }
             }
             Status::ApplyFailed(error) => {
-                let toast = adw::Toast::new(&format!("Não foi possível aplicar: {error}"));
+                let toast = adw::Toast::new(&format!(
+                    "{}: {error}",
+                    tr("Could not apply", "Não foi possível aplicar")
+                ));
                 toast.set_use_markup(false);
                 // Aparece mesmo com o aviso da última escolha ainda aberto.
                 toast.set_priority(adw::ToastPriority::High);
@@ -147,8 +150,11 @@ impl Content {
             return;
         }
         let toast = adw::Toast::builder()
-            .title("Última escolha pronta para aplicar")
-            .button_label("Manter Atual")
+            .title(tr(
+                "Your last choice is ready to apply",
+                "Última escolha pronta para aplicar",
+            ))
+            .button_label(tr("Keep Current", "Manter Atual"))
             .timeout(0)
             .build();
         let weak = Rc::downgrade(self);
@@ -171,12 +177,16 @@ impl Content {
     fn view(&self) -> adw::ToolbarView {
         let header = adw::HeaderBar::new();
         let menu = gio::Menu::new();
-        menu.append(Some("Preferências"), Some("win.preferences"));
-        menu.append(Some("Encerrar"), Some("app.quit"));
+        menu.append(
+            Some(tr("Preferences", "Preferências")),
+            Some("win.preferences"),
+        );
+        menu.append(Some(tr("About gf75", "Sobre o gf75")), Some("win.about"));
+        menu.append(Some(tr("Quit", "Encerrar")), Some("app.quit"));
         header.pack_end(
             &gtk::MenuButton::builder()
                 .icon_name("open-menu-symbolic")
-                .tooltip_text("Menu Principal")
+                .tooltip_text(tr("Main Menu", "Menu Principal"))
                 .menu_model(&menu)
                 .primary(true)
                 .build(),
@@ -237,6 +247,9 @@ pub fn build(app: &adw::Application, hidden: bool) -> adw::ApplicationWindow {
     CONTENT.with(|slot| {
         let _ = slot.set(content);
     });
+    WORKER.with(|slot| {
+        let _ = slot.set(worker.clone());
+    });
 
     keep_in_background(&window, preferences.clone());
 
@@ -255,17 +268,35 @@ pub fn build(app: &adw::Application, hidden: bool) -> adw::ApplicationWindow {
                 preferences_dialog(&preferences).present(Some(window));
             })
             .build(),
+        gio::ActionEntry::builder("about")
+            .activate(|window: &adw::ApplicationWindow, _, _| {
+                about_dialog().present(Some(window));
+            })
+            .build(),
         gio::ActionEntry::builder("permission-help")
             .activate(|window: &adw::ApplicationWindow, _, _| {
-                gtk::UriLauncher::new(PERMISSION_HELP).launch(
-                    Some(window),
-                    gio::Cancellable::NONE,
-                    |_| {},
-                );
+                gtk::UriLauncher::new(&format!(
+                    "{HELP}{}",
+                    if is_portuguese() {
+                        "#acesso-ao-teclado"
+                    } else {
+                        "#keyboard-access"
+                    }
+                ))
+                .launch(Some(window), gio::Cancellable::NONE, |_| {});
             })
             .build(),
     ]);
     window
+}
+
+/// Ao encerrar o app, espera uma gravação que ainda esteja em andamento.
+pub fn finish() {
+    WORKER.with(|worker| {
+        if let Some(worker) = worker.get() {
+            worker.finish();
+        }
+    });
 }
 
 /// Com a opção ligada, fechar só esconde a janela, e a sincronização continua.
@@ -282,24 +313,33 @@ fn keep_in_background(window: &adw::ApplicationWindow, preferences: Preferences)
 
 /// Telas sem controles, para quando o teclado não está pronto.
 fn message_page(status: &Status) -> adw::StatusPage {
+    let use_cable = tr(
+        "Lighting can only be controlled over the USB cable. \
+         Connect the cable and set the switch on the side of the keyboard to wired mode.",
+        "A iluminação só pode ser controlada pelo cabo USB. \
+         Conecte o cabo e coloque a chave lateral do teclado no modo com fio.",
+    );
     match status {
         Status::Disconnected => message(
             "input-keyboard-symbolic",
-            "Nenhum teclado encontrado",
-            "Conecte o Aula F75 pelo cabo USB, com a chave lateral no modo com fio.",
+            tr("No Keyboard Found", "Nenhum teclado encontrado"),
+            tr(
+                "Connect the Aula F75 with the USB cable and set the switch on its side to wired mode.",
+                "Conecte o Aula F75 pelo cabo USB, com a chave lateral no modo com fio.",
+            ),
         ),
         Status::Receiver => message(
             "network-wireless-symbolic",
-            "Receptor 2.4 GHz conectado",
-            USE_CABLE,
+            tr("2.4 GHz Receiver Connected", "Receptor 2.4 GHz conectado"),
+            use_cable,
         ),
         Status::Bluetooth => message(
             "bluetooth-active-symbolic",
-            "Conectado por Bluetooth",
-            USE_CABLE,
+            tr("Connected by Bluetooth", "Conectado por Bluetooth"),
+            use_cable,
         ),
         Status::Reading => {
-            let page = message("", "Lendo o teclado…", "");
+            let page = message("", tr("Reading the Keyboard…", "Lendo o teclado…"), "");
             let spinner = gtk::Spinner::builder()
                 .spinning(true)
                 .width_request(32)
@@ -312,28 +352,47 @@ fn message_page(status: &Status) -> adw::StatusPage {
         Status::NoPermission => {
             let page = message(
                 "dialog-password-symbolic",
-                "Sem acesso ao teclado",
+                tr("No Access to the Keyboard", "Sem acesso ao teclado"),
                 if ashpd::is_sandboxed() {
-                    "O teclado está conectado, mas falta a regra do sistema que libera o acesso. \
-                     O Flatpak não pode instalá-la: siga as instruções e depois reconecte o cabo."
+                    tr(
+                        "The keyboard is connected, but the system rule that grants access is missing. \
+                         Flatpak cannot install it: follow the instructions, then reconnect the cable.",
+                        "O teclado está conectado, mas falta a regra do sistema que libera o acesso. \
+                         O Flatpak não pode instalá-la: siga as instruções e depois reconecte o cabo.",
+                    )
                 } else {
-                    "O teclado está conectado, mas falta a regra do sistema que libera o acesso. \
-                     Depois de instalá-la, desconecte e reconecte o cabo."
+                    tr(
+                        "The keyboard is connected, but the system rule that grants access is missing. \
+                         After installing it, disconnect and reconnect the cable.",
+                        "O teclado está conectado, mas falta a regra do sistema que libera o acesso. \
+                         Depois de instalá-la, desconecte e reconecte o cabo.",
+                    )
                 },
             );
             page.set_child(Some(&buttons(&[
-                ("Ver Instruções", "win.permission-help", true),
-                ("Tentar Novamente", "win.retry", false),
+                (
+                    tr("See Instructions", "Ver Instruções"),
+                    "win.permission-help",
+                    true,
+                ),
+                (tr("Try Again", "Tentar Novamente"), "win.retry", false),
             ])));
             page
         }
         Status::Failed(error) => {
             let page = message(
                 "dialog-warning-symbolic",
-                "Não foi possível ler o teclado",
+                tr(
+                    "Could Not Read the Keyboard",
+                    "Não foi possível ler o teclado",
+                ),
                 &glib::markup_escape_text(error),
             );
-            page.set_child(Some(&buttons(&[("Tentar Novamente", "win.retry", true)])));
+            page.set_child(Some(&buttons(&[(
+                tr("Try Again", "Tentar Novamente"),
+                "win.retry",
+                true,
+            )])));
             page
         }
         Status::Ready(_) | Status::ApplyFailed(_) => unreachable!("mostrados com os controles"),
@@ -618,6 +677,8 @@ mod tests {
             ("cabo", Status::Ready(lighting)),
             ("ultima-escolha", Status::Ready(lighting)),
             ("preferencias", Status::Ready(lighting)),
+            ("sobre", Status::Ready(lighting)),
+            ("estreita", Status::Ready(lighting)),
             (
                 "predefinida",
                 Status::Ready(Lighting {
@@ -656,14 +717,17 @@ mod tests {
             }
             let window = adw::Window::builder()
                 .title("gf75")
-                .default_width(480)
-                .default_height(560)
+                .default_width(if name == "estreita" { 360 } else { 480 })
+                .default_height(if name == "estreita" { 360 } else { 560 })
                 .content(&content.view())
                 .build();
             window.present();
             if name == "preferencias" {
                 let (preferences, _) = crate::preferences::tests::in_memory();
                 preferences_dialog(&preferences).present(Some(&window));
+            }
+            if name == "sobre" {
+                about_dialog().present(Some(&window));
             }
 
             // Tempo para as animações de abertura terminarem.

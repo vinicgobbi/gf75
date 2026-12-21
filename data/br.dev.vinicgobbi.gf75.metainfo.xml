@@ -24,7 +24,7 @@
     <p xml:lang="pt_BR">A iluminação só pode ser alterada pelo cabo USB. O receptor 2.4 GHz e o Bluetooth são detectados, mas não controlados.</p>
     <p>Access to the keyboard requires a udev rule, which the Flatpak version cannot install. See the project page for instructions.</p>
     <p xml:lang="pt_BR">O acesso ao teclado exige uma regra udev, que a versão Flatpak não consegue instalar. Veja as instruções na página do projeto.</p>
-    <p>This is an independent project, not affiliated with Epomaker or Aula. The interface is available in Brazilian Portuguese only.</p>
+    <p>This is an independent project, not affiliated with Epomaker or Aula.</p>
     <p xml:lang="pt_BR">Projeto independente, sem vínculo com Epomaker ou Aula.</p>
   </description>
 
@@ -45,12 +45,14 @@
 
   <screenshots>
     <screenshot type="default">
-      <image>https://raw.githubusercontent.com/vinicgobbi/gf75/main/data/screenshots/principal.png</image>
+      <image>https://raw.githubusercontent.com/vinicgobbi/gf75/main/data/screenshots/main.png</image>
+      <image xml:lang="pt_BR">https://raw.githubusercontent.com/vinicgobbi/gf75/main/data/screenshots/principal.png</image>
       <caption>Color and brightness</caption>
       <caption xml:lang="pt_BR">Cor e brilho</caption>
     </screenshot>
     <screenshot>
-      <image>https://raw.githubusercontent.com/vinicgobbi/gf75/main/data/screenshots/preferencias.png</image>
+      <image>https://raw.githubusercontent.com/vinicgobbi/gf75/main/data/screenshots/preferences.png</image>
+      <image xml:lang="pt_BR">https://raw.githubusercontent.com/vinicgobbi/gf75/main/data/screenshots/preferencias.png</image>
       <caption>Background and startup options</caption>
       <caption xml:lang="pt_BR">Opções de segundo plano e início automático</caption>
     </screenshot>
@@ -59,6 +61,11 @@
   <!-- Preenchido pelo workflow de release. -->
   <releases>
   </releases>
+
+  <languages>
+    <lang>en</lang>
+    <lang>pt_BR</lang>
+  </languages>
 
   <provides>
     <binary>gf75</binary>
