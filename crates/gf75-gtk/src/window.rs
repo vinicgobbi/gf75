@@ -666,7 +666,8 @@ mod tests {
                 preferences_dialog(&preferences).present(Some(&window));
             }
 
-            wait(Duration::from_millis(400));
+            // Tempo para as animações de abertura terminarem.
+            wait(Duration::from_millis(1000));
             let (width, height) = (window.width(), window.height());
             let snapshot = gtk::Snapshot::new();
             gtk::WidgetPaintable::new(Some(&window)).snapshot(
