@@ -168,6 +168,15 @@ impl Content {
         self.offer.replace(Some(toast));
     }
 
+    fn warn_writing(&self) {
+        let toast = adw::Toast::new(tr(
+            "Writing to the keyboard. Wait for it to finish before quitting.",
+            "Gravando no teclado. Aguarde terminar para encerrar.",
+        ));
+        toast.set_priority(adw::ToastPriority::High);
+        self.toasts.add_toast(toast);
+    }
+
     fn dismiss_offer(&self) {
         if let Some(toast) = self.offer.take() {
             toast.dismiss();
@@ -251,7 +260,7 @@ pub fn build(app: &adw::Application, hidden: bool) -> adw::ApplicationWindow {
         let _ = slot.set(worker.clone());
     });
 
-    keep_in_background(&window, preferences.clone());
+    keep_in_background(&window, preferences.clone(), refuse_while_writing);
 
     let refresh = worker.clone();
     window.connect_is_active_notify(move |window| {
@@ -290,7 +299,21 @@ pub fn build(app: &adw::Application, hidden: bool) -> adw::ApplicationWindow {
     window
 }
 
-/// Ao encerrar o app, espera uma gravação que ainda esteja em andamento.
+/// Com uma gravação pendente ou em andamento, avisa na janela e devolve `true`:
+/// o app não deve encerrar no meio dela.
+pub fn refuse_while_writing() -> bool {
+    let writing = WORKER.with(|worker| worker.get().is_some_and(Worker::is_writing));
+    if writing {
+        CONTENT.with(|content| {
+            if let Some(content) = content.get() {
+                content.warn_writing();
+            }
+        });
+    }
+    writing
+}
+
+/// Se o sistema encerrar o app mesmo assim, espera a gravação por alguns segundos.
 pub fn finish() {
     WORKER.with(|worker| {
         if let Some(worker) = worker.get() {
@@ -300,10 +323,17 @@ pub fn finish() {
 }
 
 /// Com a opção ligada, fechar só esconde a janela, e a sincronização continua.
-fn keep_in_background(window: &adw::ApplicationWindow, preferences: Preferences) {
+/// Desligada, fechar encerra o app, o que `refuse` pode impedir.
+fn keep_in_background(
+    window: &adw::ApplicationWindow,
+    preferences: Preferences,
+    refuse: impl Fn() -> bool + 'static,
+) {
     window.connect_close_request(move |window| {
         if preferences.background() {
             window.set_visible(false);
+            glib::Propagation::Stop
+        } else if refuse() {
             glib::Propagation::Stop
         } else {
             glib::Propagation::Proceed
@@ -615,7 +645,9 @@ mod tests {
             .build();
         app.register(gio::Cancellable::NONE).unwrap();
         let window = adw::ApplicationWindow::builder().application(&app).build();
-        keep_in_background(&window, preferences.clone());
+        let writing = Rc::new(Cell::new(false));
+        let busy = writing.clone();
+        keep_in_background(&window, preferences.clone(), move || busy.get());
         window.present();
         wait(Duration::from_millis(200));
 
@@ -628,8 +660,15 @@ mod tests {
         window.present();
         assert!(window.is_visible());
 
-        // Desligada: fechar remove a única janela, o que encerra o app.
+        // Desligada, mas gravando: a janela continua aberta.
         preferences.set_background(false);
+        writing.set(true);
+        window.close();
+        wait(Duration::from_millis(200));
+        assert!(window.is_visible());
+        writing.set(false);
+
+        // Desligada: fechar remove a única janela, o que encerra o app.
         window.close();
         wait(Duration::from_millis(200));
         assert!(app.windows().is_empty());
