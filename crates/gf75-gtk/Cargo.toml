@@ -13,8 +13,9 @@ name = "gf75"
 path = "src/main.rs"
 
 [dependencies]
-adw = { package = "libadwaita", version = "0.9", features = ["v1_4"] }
-gtk = { package = "gtk4", version = "0.11" }
+adw = { package = "libadwaita", version = "0.9", features = ["v1_6"] }
+gf75-core = { path = "../gf75-core" }
+gtk = { package = "gtk4", version = "0.11", features = ["v4_10"] }
 
 [lints]
 workspace = true
