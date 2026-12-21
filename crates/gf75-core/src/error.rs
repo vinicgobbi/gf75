@@ -86,6 +86,16 @@ impl fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
+impl Error {
+    /// Resposta malformada, que pode ser passageira quando o teclado está ocupado.
+    pub(crate) const fn is_malformed_reply(&self) -> bool {
+        matches!(
+            self,
+            Self::ShortReply { .. } | Self::HeaderMismatch { .. } | Self::MissingTrailer { .. }
+        )
+    }
+}
+
 impl From<hidapi::HidError> for Error {
     fn from(error: hidapi::HidError) -> Self {
         Self::Hid(error.to_string())

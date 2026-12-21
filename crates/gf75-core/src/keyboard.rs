@@ -4,9 +4,13 @@ use crate::protocol::{Config, Palette, REPORT_LEN, ReadCommand, Signature, Write
 use crate::transport::{DeviceNode, HidTransport, Transport};
 use crate::{Error, protocol::Report};
 
+/// Tentativas de uma mesma leitura. Gravações nunca são repetidas.
+const READ_ATTEMPTS: usize = 3;
+
 /// F75 conectado pelo cabo, com o modelo já confirmado.
 pub struct Keyboard {
     transport: Box<dyn Transport>,
+    rejected_replies: Vec<Error>,
 }
 
 /// Estado da iluminação em um dado momento.
@@ -23,7 +27,10 @@ impl Keyboard {
     }
 
     fn identify(transport: Box<dyn Transport>) -> Result<Self, Error> {
-        let mut keyboard = Self { transport };
+        let mut keyboard = Self {
+            transport,
+            rejected_replies: Vec::new(),
+        };
         let signature = Signature(keyboard.read(ReadCommand::Signature)?);
         if signature != Signature::F75 {
             return Err(Error::UnknownModel(signature));
@@ -37,6 +44,11 @@ impl Keyboard {
             config: self.config()?,
             palette: self.palette()?,
         })
+    }
+
+    /// Respostas malformadas descartadas até agora, para diagnóstico.
+    pub fn rejected_replies(&self) -> &[Error] {
+        &self.rejected_replies
     }
 
     pub fn config(&mut self) -> Result<Config, Error> {
@@ -81,6 +93,22 @@ impl Keyboard {
     }
 
     fn read<const N: usize>(&mut self, command: ReadCommand) -> Result<[u8; N], Error> {
+        let mut attempt = 1;
+        loop {
+            match self.read_once(command) {
+                Err(error) if error.is_malformed_reply() => {
+                    self.rejected_replies.push(error.clone());
+                    if attempt == READ_ATTEMPTS {
+                        return Err(error);
+                    }
+                    attempt += 1;
+                }
+                result => return result,
+            }
+        }
+    }
+
+    fn read_once<const N: usize>(&mut self, command: ReadCommand) -> Result<[u8; N], Error> {
         let mut reply: Report = [0; REPORT_LEN];
         let received = self.transport.exchange(&command.request(), &mut reply)?;
         command.parse(&reply[..received.min(REPORT_LEN)])
@@ -219,14 +247,39 @@ mod tests {
     fn para_diante_de_resposta_truncada_ou_desconexao() {
         let mut truncated = config(7);
         truncated.truncate(9);
-        let (transport, sent) = simulate(vec![signature(0xcd), truncated]);
+        let (transport, sent) = simulate(vec![
+            signature(0xcd),
+            truncated.clone(),
+            truncated.clone(),
+            truncated,
+        ]);
         let result = Keyboard::identify(transport).unwrap().snapshot();
         assert!(matches!(result, Err(Error::ShortReply { .. })));
-        assert_eq!(commands(&sent), [0x82, 0x84]);
+        assert_eq!(commands(&sent), [0x82, 0x84, 0x84, 0x84]);
 
         let (transport, _) = simulate(vec![signature(0xcd)]);
         let result = Keyboard::identify(transport).unwrap().snapshot();
         assert_eq!(result, Err(Error::Hid("desconectado".into())));
+    }
+
+    #[test]
+    fn rele_apos_cabecalho_invalido() {
+        // Cabeçalho recebido do teclado de referência em 2026-12-21.
+        let mut invalid = palette();
+        invalid[..8].copy_from_slice(&[0x21, 0, 0, 0, 1, 0, 0, 2]);
+        let (transport, sent) = simulate(vec![
+            signature(0xcd),
+            config(7),
+            config(7),
+            invalid,
+            palette(),
+            palette(),
+        ]);
+        let mut keyboard = Keyboard::identify(transport).unwrap();
+        keyboard.snapshot().unwrap();
+
+        assert_eq!(keyboard.rejected_replies().len(), 1);
+        assert_eq!(commands(&sent), [0x82, 0x84, 0x84, 0x8a, 0x8a, 0x8a]);
     }
 
     /// Teclado simulado com memória, para testar gravações.

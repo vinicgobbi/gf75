@@ -18,7 +18,8 @@ enviar ao teclado.
 5. Confirmar o modelo antes de qualquer gravação.
 6. Nunca gravar um bloco montado do zero: ler, validar, alterar só os campos
    necessários, gravar e reler.
-7. Diante de uma resposta inesperada, parar sem gravar.
+7. Diante de uma resposta inesperada, não gravar. Uma leitura malformada pode ser
+   repetida até duas vezes; uma gravação, nunca.
 
 ## Como o protocolo foi levantado
 
@@ -131,17 +132,25 @@ cores por tecla e não faz parte do MVP.
 
 ### Leitura
 
-1. Enviar (`SET_FEATURE`) o cabeçalho com o comando de leitura.
-2. Aguardar cerca de 20 a 25 ms.
-3. Receber (`GET_FEATURE`) 520 bytes.
-4. Conferir se os 8 primeiros bytes repetem o pedido.
-5. Conferir o tamanho e a assinatura `5a a5` do bloco, quando houver.
+1. Aguardar 100 ms desde a mensagem anterior.
+2. Enviar (`SET_FEATURE`) o cabeçalho com o comando de leitura.
+3. Aguardar cerca de 20 a 25 ms.
+4. Receber (`GET_FEATURE`) 520 bytes.
+5. Conferir se os 8 primeiros bytes repetem o pedido.
+6. Conferir o tamanho e a assinatura `5a a5` do bloco, quando houver.
 
 A leitura, portanto, também envia dados ao teclado, embora não altere a
 configuração. Receber sem ter enviado o pedido retorna dados sem utilidade.
 
 O keylux relata respostas truncadas, quase só com zeros, quando o teclado está
 ocupado. Gravar um bloco assim apagaria a configuração.
+
+No teclado de referência, uma leitura da paleta veio com o cabeçalho
+`21 00 00 00 01 00 00 02`, em vez de `06 8a 00 00 01 00 00 02`. Os pedidos eram
+enviados sem intervalo entre si. A causa não foi comprovada, mas o f75-studio
+relata que o software oficial espera 20 ms antes de cada pedido, e o cloudglides,
+que ele repete a leitura até 5 vezes. Por isso o gf75 usa um intervalo maior e
+aceita até duas releituras.
 
 ### Gravação
 
@@ -338,7 +347,7 @@ qualquer gravação que mude bytes diferentes de 9, 10, 58 e 59 da configuraçã
 ### Quando interromper
 
 - Assinatura do modelo ou assinatura `5a a5` diferente do esperado
-- Resposta truncada ou com cabeçalho diferente do pedido
+- Resposta truncada ou com cabeçalho diferente do pedido, após as releituras
 - Leitura posterior diferente do que foi gravado
 - Qualquer alteração na digitação
 

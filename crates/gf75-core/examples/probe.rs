@@ -57,7 +57,11 @@ fn run() -> Result<(), Box<dyn Error>> {
     let mut keyboard = Keyboard::open(&node)?;
     println!("Modelo: F75 ({})", Signature::F75);
 
-    let state = keyboard.snapshot()?;
+    let result = keyboard.snapshot();
+    for rejected in keyboard.rejected_replies() {
+        println!("Resposta descartada: {rejected}");
+    }
+    let state = result?;
     let seconds = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
     let path = save(Path::new(BACKUP_DIR), seconds, &state)?;
 

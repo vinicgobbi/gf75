@@ -11,6 +11,8 @@ use crate::protocol::Report;
 const VENDOR_ID: u16 = 0x258a;
 const PRODUCT_ID: u16 = 0x010c;
 const LIGHTING_INTERFACE: i32 = 1;
+/// Intervalo antes de cada mensagem. Sem ele, o teclado já devolveu resposta inválida.
+const REQUEST_GAP: Duration = Duration::from_millis(100);
 const REPLY_DELAY: Duration = Duration::from_millis(25);
 /// O firmware reaplica a iluminação algum tempo depois da gravação.
 const WRITE_DELAY: Duration = Duration::from_millis(400);
@@ -86,6 +88,7 @@ impl HidTransport {
 
 impl Transport for HidTransport {
     fn exchange(&mut self, request: &Report, reply: &mut Report) -> Result<usize, Error> {
+        thread::sleep(REQUEST_GAP);
         self.0.send_feature_report(request)?;
         thread::sleep(REPLY_DELAY);
         reply.fill(0);
@@ -94,6 +97,7 @@ impl Transport for HidTransport {
     }
 
     fn write(&mut self, request: &Report) -> Result<(), Error> {
+        thread::sleep(REQUEST_GAP);
         self.0.send_feature_report(request)?;
         thread::sleep(WRITE_DELAY);
         Ok(())

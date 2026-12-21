@@ -54,20 +54,30 @@ fn run(step: &str, backup: &str, execute: bool) -> Result<()> {
     }
 
     let mut keyboard = Keyboard::open(&DeviceNode::locate()?)?;
-    if step == "restaurar" {
-        restore(&mut keyboard, &base)?;
+    let result = if step == "restaurar" {
+        restore(&mut keyboard, &base)
     } else {
-        if keyboard.snapshot()? != base {
-            return Err("o teclado não está no estado do backup; use restaurar antes".into());
-        }
-        for write in &writes {
-            match write {
-                Write::Config(config) => keyboard.write_config(config)?,
-                Write::Palette(palette) => keyboard.write_palette(palette)?,
-            }
+        apply(&mut keyboard, &base, &writes)
+    };
+    for rejected in keyboard.rejected_replies() {
+        println!("Resposta descartada: {rejected}");
+    }
+    result?;
+    println!("\nGravado e conferido por leitura.");
+    Ok(())
+}
+
+fn apply(keyboard: &mut Keyboard, base: &Snapshot, writes: &[Write]) -> Result<()> {
+    if keyboard.snapshot()? != *base {
+        return Err("o teclado não está no estado do backup; nada foi gravado".into());
+    }
+    println!("Estado inicial igual ao backup. Gravando.");
+    for write in writes {
+        match write {
+            Write::Config(config) => keyboard.write_config(config)?,
+            Write::Palette(palette) => keyboard.write_palette(palette)?,
         }
     }
-    println!("\nGravado e conferido por leitura.");
     Ok(())
 }
 
