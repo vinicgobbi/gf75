@@ -7,6 +7,7 @@ use adw::prelude::*;
 use gf75_core::Change;
 use gtk::{gio, glib};
 
+use crate::accent::Accent;
 use crate::controls::Controls;
 use crate::preferences::Preferences;
 use crate::worker::{Status, Worker};
@@ -31,13 +32,17 @@ struct Content {
 
 impl Content {
     fn new(preferences: Preferences, on_apply: impl Fn(Change) + 'static) -> Rc<Self> {
-        let choices = preferences.clone();
+        let (choices, sync) = (preferences.clone(), preferences.clone());
         Rc::new(Self {
             toasts: adw::ToastOverlay::new(),
-            controls: Controls::new(move |change| {
-                choices.save_choice(&change);
-                on_apply(change);
-            }),
+            controls: Controls::new(
+                preferences.sync(),
+                move |on| sync.set_sync(on),
+                move |change| {
+                    choices.save_choice(&change);
+                    on_apply(change);
+                },
+            ),
             preferences,
             offered: Cell::default(),
             offer: RefCell::default(),
@@ -75,6 +80,13 @@ impl Content {
         }
     }
 
+    fn set_accent(&self, accent: Accent) {
+        self.controls.set_accent(accent);
+        if !self.controls.has_edits() {
+            self.dismiss_offer();
+        }
+    }
+
     /// Se o teclado mudou desde a última escolha, deixa-a pronta para aplicar.
     fn offer_last_choice(self: &Rc<Self>) {
         self.controls.offer(self.preferences.choice());
@@ -90,7 +102,7 @@ impl Content {
         toast.connect_button_clicked(move |_| {
             if let Some(content) = weak.upgrade() {
                 content.preferences.forget_choice();
-                content.controls.offer(Change::default());
+                content.controls.keep_current();
             }
         });
         self.toasts.add_toast(toast.clone());
@@ -133,6 +145,14 @@ pub fn show(app: &adw::Application) {
     let changes = worker.clone();
     let content = Content::new(Preferences::load(), move |change| changes.apply(change));
     content.show(&Status::Reading);
+
+    let accent = Rc::downgrade(&content);
+    glib::spawn_future_local(async move {
+        let color = Accent::read().await;
+        if let Some(content) = accent.upgrade() {
+            content.set_accent(color);
+        }
+    });
 
     let view = content.view();
     let window = adw::ApplicationWindow::builder()
@@ -307,6 +327,25 @@ mod tests {
         assert!(!content.controls.has_edits());
         assert_eq!(content.preferences.choice(), Change::default());
         assert_eq!(applied.get(), None);
+
+        // Com a cor do sistema ligada, ela vale no lugar da última cor.
+        let (preferences, _) = crate::preferences::tests::in_memory();
+        preferences.save_choice(&choice);
+        preferences.set_sync(true);
+        let content = Content::new(preferences, |_| {});
+        content.show(&ready(yellow));
+        assert!(content.offer.borrow().is_some());
+        content.set_accent(Accent::Color(yellow));
+        assert!(!content.controls.has_edits());
+        assert!(content.offer.borrow().is_none());
+        assert!(content.preferences.sync());
+    }
+
+    /// O portal desta sessão precisa responder pelo laço principal do GTK.
+    fn check_portal() {
+        let accent = glib::MainContext::default().block_on(Accent::read());
+        eprintln!("cor de destaque: {accent:?}");
+        assert_ne!(accent, Accent::Loading);
     }
 
     /// Gera uma imagem de cada estado, para conferência visual:
@@ -321,6 +360,7 @@ mod tests {
         // O GTK só aceita uma thread, então as duas conferências ficam no mesmo teste.
         crate::controls::tests::check_controls();
         check_last_choice();
+        check_portal();
 
         let lighting = Lighting {
             mode: Mode::Fixed,
@@ -366,6 +406,10 @@ mod tests {
                 });
             }
             let content = Content::new(preferences, |_| {});
+            content.set_accent(match name {
+                "efeito" => Accent::Unavailable,
+                _ => Accent::Color(Rgb::new(0x35, 0x84, 0xe4)),
+            });
             content.show(&status);
             if let Some(page) = content.toasts.child().and_downcast::<adw::StatusPage>()
                 && let Some(icon) = page.icon_name().filter(|icon| !icon.is_empty())

@@ -12,6 +12,8 @@ use adw::prelude::*;
 use gf75_core::{Change, Lighting, Mode, Rgb};
 use gtk::{gdk, glib};
 
+use crate::accent::Accent;
+
 /// Cores puras, que ficam mais fiéis nos LEDs. Com exceção de laranja, roxo e
 /// rosa, todas já existem na paleta de fábrica do teclado.
 const PRESETS: [(&str, Rgb); 10] = [
@@ -32,6 +34,7 @@ pub struct Controls {
     /// Fica na barra de título.
     pub apply: gtk::Button,
     power: adw::SwitchRow,
+    sync: adw::SwitchRow,
     presets: Vec<(gtk::ToggleButton, Rgb)>,
     custom: gtk::ColorDialogButton,
     brightness_row: adw::ActionRow,
@@ -40,13 +43,26 @@ pub struct Controls {
     saved: Cell<Option<Lighting>>,
     /// Ajustes ainda não gravados.
     edits: Cell<Change>,
+    /// Se a cor deve seguir a do sistema. Vale só quando há uma cor em `accent`.
+    synced: Cell<bool>,
+    accent: Cell<Accent>,
     /// Ignora os avisos dos controles enquanto o estado é mostrado neles.
     updating: Cell<bool>,
+    on_sync: Box<dyn Fn(bool)>,
 }
 
 impl Controls {
-    pub fn new(on_apply: impl Fn(Change) + 'static) -> Rc<Self> {
+    /// `on_sync` avisa quando o usuário liga ou desliga a cor do sistema.
+    pub fn new(
+        synced: bool,
+        on_sync: impl Fn(bool) + 'static,
+        on_apply: impl Fn(Change) + 'static,
+    ) -> Rc<Self> {
         let power = adw::SwitchRow::builder().title("Iluminação").build();
+
+        let sync = adw::SwitchRow::builder()
+            .title("Usar Cor do Sistema")
+            .build();
 
         let grid = gtk::FlowBox::builder()
             .selection_mode(gtk::SelectionMode::None)
@@ -114,6 +130,7 @@ impl Controls {
             .activatable(false)
             .focusable(false)
             .build();
+        colors.add(&sync);
         colors.add(&grid_row);
         colors.add(&custom_row);
         let level = adw::PreferencesGroup::new();
@@ -135,15 +152,20 @@ impl Controls {
             page,
             apply,
             power,
+            sync,
             presets,
             custom,
             brightness_row,
             brightness,
             saved: Cell::default(),
             edits: Cell::default(),
+            synced: Cell::new(synced),
+            accent: Cell::default(),
             updating: Cell::default(),
+            on_sync: Box::new(on_sync),
         });
         controls.connect(on_apply);
+        controls.set_accent(Accent::Loading);
         controls
     }
 
@@ -153,6 +175,21 @@ impl Controls {
             if let Some(controls) = weak.upgrade() {
                 let on = row.is_active();
                 controls.edit(|edits| edits.power = Some(on));
+            }
+        });
+
+        let weak = Rc::downgrade(self);
+        self.sync.connect_active_notify(move |row| {
+            if let Some(controls) = weak.upgrade()
+                && !controls.updating.get()
+            {
+                let on = row.is_active();
+                controls.set_synced(on);
+                match controls.accent.get().color().filter(|_| on) {
+                    Some(color) => controls.show_color(color),
+                    // Sem a cor do sistema, volta a valer a do teclado.
+                    None => controls.edit(|edits| edits.color = None),
+                }
             }
         });
 
@@ -202,12 +239,47 @@ impl Controls {
         }
     }
 
-    /// Quem escolhe uma cor quer vê-la: liga os LEDs junto.
+    /// Uma cor escolhida à mão deixa de seguir a do sistema.
     fn edit_color(&self, color: Rgb) {
+        if !self.updating.get() {
+            self.set_synced(false);
+            self.show_color(color);
+        }
+    }
+
+    /// Quem escolhe uma cor quer vê-la: liga os LEDs junto.
+    fn show_color(&self, color: Rgb) {
         self.edit(|edits| {
             edits.color = Some(color);
             edits.power = Some(true);
         });
+    }
+
+    fn set_synced(&self, on: bool) {
+        if self.synced.replace(on) != on {
+            (self.on_sync)(on);
+        }
+    }
+
+    /// Sem uma cor do sistema, a opção fica desativada e explica o motivo.
+    pub fn set_accent(&self, accent: Accent) {
+        self.accent.set(accent);
+        self.sync.set_sensitive(accent.color().is_some());
+        self.sync.set_subtitle(match accent {
+            Accent::Color(_) => "Segue a cor de destaque definida nas Configurações",
+            Accent::Loading => "Consultando a cor de destaque…",
+            Accent::Unset => "O sistema não informa uma cor de destaque",
+            Accent::Unavailable => {
+                "O portal do sistema, que informa a cor de destaque, não está disponível"
+            }
+        });
+        self.render();
+    }
+
+    /// Fica com o que está no teclado, sem os ajustes nem a cor do sistema.
+    pub fn keep_current(&self) {
+        self.set_synced(false);
+        self.offer(Change::default());
     }
 
     /// Recebe o estado lido do teclado, mantendo os ajustes ainda não gravados.
@@ -236,6 +308,10 @@ impl Controls {
 
     /// Mostra nos controles o estado lido com os ajustes por cima.
     fn render(&self) {
+        let accent = self.accent.get().color().filter(|_| self.synced.get());
+        self.updating.set(true);
+        self.sync.set_active(accent.is_some());
+        self.updating.set(false);
         let Some(saved) = self.saved.get() else {
             return;
         };
@@ -245,7 +321,9 @@ impl Controls {
 
         // Um ajuste igual ao que já está no teclado deixa de ser ajuste.
         let mut edits = self.edits.get();
-        edits.color = edits.color.filter(|color| Some(*color) != saved_color);
+        edits.color = accent
+            .or(edits.color)
+            .filter(|color| Some(*color) != saved_color);
         let on = edits.power.unwrap_or(saved_on);
         // Uma cor sozinha ligaria os LEDs, então "desligado" precisa ir junto.
         let keep_off = !on && edits.color.is_some();
@@ -344,7 +422,10 @@ pub mod tests {
     pub fn check_controls() {
         let sent = Rc::new(Cell::new(Vec::new()));
         let record = sent.clone();
-        let controls = Controls::new(move |change| {
+        let synced = Rc::new(Cell::new(None));
+        let record_sync = synced.clone();
+        let on_sync = move |on| record_sync.set(Some(on));
+        let controls = Controls::new(false, on_sync, move |change| {
             let mut changes: Vec<Change> = record.take();
             changes.push(change);
             record.set(changes);
@@ -446,6 +527,46 @@ pub mod tests {
         controls.offer(choice);
         assert_eq!(controls.edits.get().power, Some(false), "não liga os LEDs");
         controls.reset();
+
+        // Sem cor do sistema, a opção não pode ser usada e o resto funciona.
+        controls.update(&lighting(Mode::Fixed, Some(PRESETS[2].1), 9));
+        for accent in [Accent::Loading, Accent::Unset, Accent::Unavailable] {
+            controls.set_accent(accent);
+            assert!(!controls.sync.is_sensitive() && !controls.sync.is_active());
+            assert!(!controls.sync.subtitle().unwrap().is_empty());
+            assert!(!controls.has_edits() && controls.page.is_sensitive());
+        }
+
+        // Ligar a opção oferece a cor do sistema; escolher outra a desliga.
+        controls.set_accent(Accent::Color(blue));
+        assert!(controls.sync.is_sensitive() && !controls.has_edits());
+        controls.sync.set_active(true);
+        assert_eq!(synced.take(), Some(true));
+        assert_eq!(controls.edits.get().color, Some(blue));
+        controls.presets[5].0.emit_clicked();
+        assert_eq!(synced.take(), Some(false));
+        assert!(!controls.sync.is_active());
+        assert_eq!(controls.edits.get().color, Some(PRESETS[5].1));
+
+        // Desligar a opção volta à cor do teclado.
+        controls.sync.set_active(true);
+        controls.sync.set_active(false);
+        assert_eq!(synced.take(), Some(false));
+        assert!(!controls.has_edits());
+
+        // Perder o portal não apaga a preferência.
+        controls.sync.set_active(true);
+        synced.take();
+        controls.reset();
+        controls.update(&lighting(Mode::Fixed, Some(PRESETS[2].1), 9));
+        controls.set_accent(Accent::Unavailable);
+        assert!(!controls.sync.is_active());
+        controls.set_accent(Accent::Color(blue));
+        assert!(controls.sync.is_active());
+        assert_eq!(synced.take(), None);
+        controls.keep_current();
+        assert_eq!(synced.take(), Some(false));
+        assert!(!controls.has_edits());
         assert_eq!(sent.take(), []);
     }
 }
