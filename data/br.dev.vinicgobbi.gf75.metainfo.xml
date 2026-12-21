@@ -56,6 +56,10 @@
     </screenshot>
   </screenshots>
 
+  <!-- Preenchido pelo workflow de release. -->
+  <releases>
+  </releases>
+
   <provides>
     <binary>gf75</binary>
   </provides>
