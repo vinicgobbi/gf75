@@ -235,12 +235,14 @@ impl Controls {
 
         // Um ajuste igual ao que já está no teclado deixa de ser ajuste.
         let mut edits = self.edits.get();
-        edits.power = edits.power.filter(|on| *on != saved_on);
         edits.color = edits.color.filter(|color| Some(*color) != saved_color);
+        let on = edits.power.unwrap_or(saved_on);
+        // Uma cor sozinha ligaria os LEDs, então "desligado" precisa ir junto.
+        let keep_off = !on && edits.color.is_some();
+        edits.power = (on != saved_on || keep_off).then_some(on);
         edits.brightness = edits.brightness.filter(|level| *level != saved.brightness);
         self.edits.set(edits);
 
-        let on = edits.power.unwrap_or(saved_on);
         let color = edits.color.or(saved_color);
         let other_effect = saved.mode == Mode::Other && edits.color.is_none();
 
@@ -401,6 +403,10 @@ pub mod tests {
         controls.presets[0].0.emit_clicked();
         assert!(controls.power.is_active());
         assert_eq!(controls.edits.get().power, Some(true));
+        // Desligar de novo mantém a cor escolhida, mas não liga os LEDs.
+        controls.power.set_active(false);
+        assert_eq!(controls.edits.get().power, Some(false));
+        assert_eq!(controls.edits.get().color, Some(PRESETS[0].1));
         controls.reset();
         controls.update(&lighting(Mode::Other, Some(PRESETS[0].1), 4));
         assert!(!controls.presets[0].0.is_active());
