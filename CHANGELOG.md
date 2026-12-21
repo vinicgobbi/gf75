@@ -1,3 +1,16 @@
+## v0.2.0 (2026-12-21)
+
+### Novidades
+
+- permite escolher os efeitos nativos do teclado
+- **core**: libera a cor livre nos efeitos validados
+- **core**: libera os 14 efeitos validados no teclado
+- **core**: prepara a seleção dos efeitos nativos
+
+### Correções
+
+- mostra o nome do app como GF75
+
 ## v0.1.0 (2026-12-21)
 
 ### Novidades
