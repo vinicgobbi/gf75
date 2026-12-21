@@ -1,0 +1,175 @@
+name: Release
+
+run-name: Release (${{ inputs.simular && 'simulação' || 'publicação' }})
+
+on:
+  workflow_dispatch:
+    inputs:
+      simular:
+        description: Simular (gera e testa os pacotes, sem publicar nada)
+        type: boolean
+        default: true
+      incremento:
+        description: Incremento da versão
+        type: choice
+        options: [automático, patch, minor, major]
+        default: automático
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    name: Verificações
+    if: inputs.simular || github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/ci.yml
+
+  bump:
+    name: Versão
+    needs: check
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.bump.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Instalar commitizen
+        run: |
+          python3 -m venv "$RUNNER_TEMP/cz"
+          "$RUNNER_TEMP/cz/bin/pip" install --require-hashes --only-binary :all: -r packaging/requirements-release.txt
+      - name: Criar o commit e a tag, sem enviar
+        id: bump
+        env:
+          INCREMENTO: ${{ inputs.incremento }}
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          cz="$RUNNER_TEMP/cz/bin/cz"
+          case "$INCREMENTO" in
+            automático) "$cz" bump --yes ;;
+            *) "$cz" bump --yes --increment "${INCREMENTO^^}" ;;
+          esac
+          version=$("$cz" version --project)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          mkdir bump
+          "$cz" changelog "$version" --dry-run > bump/notas.md
+          git bundle create bump/bump.bundle "$GITHUB_SHA..HEAD" "refs/tags/v$version"
+          cat bump/notas.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bump
+          path: bump/
+          retention-days: 7
+
+  build:
+    name: Pacotes
+    needs: bump
+    # O 24.04 tem as bibliotecas mais antigas com suporte.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      VERSION: ${{ needs.bump.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: bump
+          path: ${{ runner.temp }}/bump
+      - name: Usar o commit da versão nova
+        run: |
+          git fetch "$RUNNER_TEMP/bump/bump.bundle" "refs/tags/v$VERSION:refs/tags/v$VERSION"
+          git checkout --detach "v$VERSION"
+      - name: Instalar dependências
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libgtk-4-dev libadwaita-1-dev dpkg-dev file rpm
+          rustup toolchain install stable --profile minimal && rustup default stable
+      - run: make build
+      - run: packaging/build.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pacotes
+          path: target/packages/
+          if-no-files-found: error
+
+  install:
+    name: Instalação (${{ matrix.name }})
+    needs: build
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Ubuntu 24.04
+            image: ubuntu@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09
+          - name: Ubuntu 26.04
+            image: ubuntu@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
+          - name: Debian 13
+            image: debian@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c
+          - name: Fedora 44
+            image: fedora@sha256:15da97ed9aa94dd3d92c3925eb89520f6c80e07ea7ee24cba848d1f8b6912b3e
+          - name: Fedora 45
+            image: fedora@sha256:a7d72ba2745b100a3351087472e5ee7b2450af7cf331e7673007e3817612839c
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: pacotes
+          path: pacotes
+      - name: Instalar, conferir e remover
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: >
+          docker run --rm
+          -v "$PWD/pacotes:/packages:ro"
+          -v "$PWD/packaging/test-install.sh:/test-install.sh:ro"
+          "$IMAGE" /test-install.sh
+
+  publish:
+    name: Publicação
+    needs: [bump, install]
+    if: ${{ !inputs.simular && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.bump.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: ${{ runner.temp }}/release
+      - name: Conferir os pacotes
+        run: cd "$RUNNER_TEMP/release/pacotes" && sha256sum --check SHA256SUMS
+      - name: Enviar o commit e a tag
+        run: |
+          git fetch "$RUNNER_TEMP/release/bump/bump.bundle" "refs/tags/v$VERSION:refs/tags/v$VERSION"
+          # Os dois juntos, ou nenhum: falha se a main mudou durante o workflow.
+          git push --atomic origin "v$VERSION^{commit}:refs/heads/main" "refs/tags/v$VERSION"
+      - name: Criar a release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          gh release create "v$VERSION"
+          --verify-tag
+          --title "gf75 $VERSION"
+          --notes-file "$RUNNER_TEMP/release/bump/notas.md"
+          "$RUNNER_TEMP"/release/pacotes/*
