@@ -382,6 +382,8 @@ Não foram testados:
 
 - Restauração de fábrica por `Fn+Esc`
 - Gravação da paleta com os LEDs desligados
+- Troca de uma cor livre por outra, que grava só a paleta: falta ver se os LEDs se
+  atualizam sem uma nova gravação da configuração
 - Persistência após um longo período sem energia
 - Outros teclados F75
 

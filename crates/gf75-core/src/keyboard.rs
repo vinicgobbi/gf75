@@ -2,7 +2,7 @@
 
 use crate::protocol::{Config, Palette, REPORT_LEN, ReadCommand, Signature, WriteCommand};
 use crate::transport::{DeviceNode, HidTransport, Transport};
-use crate::{Error, protocol::Report};
+use crate::{Error, Rgb, protocol::FixedColor, protocol::Report};
 
 /// Tentativas de uma mesma leitura. Gravações nunca são repetidas.
 const READ_ATTEMPTS: usize = 3;
@@ -21,7 +21,126 @@ pub struct Snapshot {
     pub palette: Palette,
 }
 
+/// O que os LEDs estão mostrando.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mode {
+    Off,
+    Fixed,
+    /// Outro efeito do firmware ou cores por tecla, fora do controle do gf75.
+    Other,
+}
+
+/// Resumo da iluminação. Cor e brilho são sempre os da cor fixa.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Lighting {
+    pub mode: Mode,
+    /// `None` no modo multicolorido.
+    pub color: Option<Rgb>,
+    /// De 0 a 9.
+    pub brightness: u8,
+}
+
+impl Snapshot {
+    pub fn lighting(&self) -> Lighting {
+        let Self { config, palette } = self;
+        Lighting {
+            mode: if config.is_fixed() {
+                Mode::Fixed
+            } else if !config.is_per_key() && config.effect() == 0 {
+                Mode::Off
+            } else {
+                Mode::Other
+            },
+            color: config
+                .color_index(1)
+                .and_then(|index| palette.color(1, index)),
+            brightness: config.brightness(1).unwrap_or_default(),
+        }
+    }
+}
+
 impl Keyboard {
+    /// Mostra a cor em todas as teclas, ligando os LEDs se preciso.
+    ///
+    /// Se a cor já existir na paleta, só a seleciona. Senão, ela ocupa a posição
+    /// de [`Palette::custom_slot`]; guarde o valor anterior para poder devolvê-lo
+    /// com [`Self::restore_custom_slot`].
+    pub fn set_color(&mut self, color: Rgb) -> Result<(), Error> {
+        let current = self.snapshot()?;
+        let next = match current.palette.find_factory(color) {
+            Some(factory) => Snapshot {
+                config: current.config.with_palette_color(factory),
+                palette: current.palette.clone(),
+            },
+            None => Snapshot {
+                config: current.config.with_palette_color(FixedColor::First),
+                palette: current.palette.with_first_fixed_color(color),
+            },
+        };
+        self.apply(&current, &next)
+    }
+
+    /// Muda o brilho da cor fixa, de 0 a 9, sem ligar os LEDs nem trocar o efeito.
+    pub fn set_brightness(&mut self, level: u8) -> Result<(), Error> {
+        self.change_config(|config| config.with_fixed_brightness(level))
+    }
+
+    /// Liga os LEDs com a última cor fixa.
+    pub fn turn_on(&mut self) -> Result<(), Error> {
+        self.change_config(|config| Ok(config.with_fixed_effect()))
+    }
+
+    pub fn turn_off(&mut self) -> Result<(), Error> {
+        self.change_config(|config| Ok(config.with_leds_off()))
+    }
+
+    /// Devolve uma cor à posição usada pela cor livre, mantendo o modo atual.
+    pub fn restore_custom_slot(&mut self, color: Rgb) -> Result<(), Error> {
+        let current = self.snapshot()?;
+        let next = Snapshot {
+            config: current.config.clone(),
+            palette: current.palette.with_first_fixed_color(color),
+        };
+        self.apply(&current, &next)
+    }
+
+    fn change_config(
+        &mut self,
+        change: impl FnOnce(&Config) -> Result<Config, Error>,
+    ) -> Result<(), Error> {
+        let current = self.config()?;
+        let next = change(&current)?;
+        self.replace(WriteCommand::Config, &current.0, &next.0)
+    }
+
+    /// Leva o teclado de um estado a outro, gravando só o que mudou.
+    ///
+    /// A paleta só é gravada com a cor fixa ativa: há relato de que o teclado a
+    /// descarta com os LEDs desligados.
+    fn apply(&mut self, current: &Snapshot, next: &Snapshot) -> Result<(), Error> {
+        let mut config = current.config.clone();
+        if current.palette != next.palette {
+            let fixed = config.with_fixed_effect();
+            self.replace(WriteCommand::Config, &config.0, &fixed.0)?;
+            config = fixed;
+            self.replace(WriteCommand::Palette, &current.palette.0, &next.palette.0)?;
+        }
+        self.replace(WriteCommand::Config, &config.0, &next.config.0)
+    }
+
+    /// Grava e confere, se houver diferença.
+    fn replace<const N: usize>(
+        &mut self,
+        command: WriteCommand,
+        current: &[u8; N],
+        next: &[u8; N],
+    ) -> Result<(), Error> {
+        if current == next {
+            return Ok(());
+        }
+        self.write_over(command, current, next)
+    }
+
     /// Abre o teclado e lê a assinatura. Falha se não for a do F75.
     pub fn open(node: &DeviceNode) -> Result<Self, Error> {
         Self::identify(Box::new(HidTransport::open(node)?))
@@ -66,12 +185,12 @@ impl Keyboard {
         self.read_stable(ReadCommand::Palette).map(Palette)
     }
 
-    /// Grava a configuração e confere o resultado.
+    /// Grava a configuração, mesmo que igual à atual, e confere o resultado.
     pub fn write_config(&mut self, next: &Config) -> Result<(), Error> {
         self.write(WriteCommand::Config, &next.0)
     }
 
-    /// Grava a paleta e confere o resultado.
+    /// Grava a paleta, mesmo que igual à atual, e confere o resultado.
     pub fn write_palette(&mut self, next: &Palette) -> Result<(), Error> {
         self.write(WriteCommand::Palette, &next.0)
     }
@@ -83,9 +202,19 @@ impl Keyboard {
         next: &[u8; N],
     ) -> Result<(), Error> {
         let current = self.read_stable(command.read_back())?;
-        let request = command.request(&current, next)?;
+        self.write_over(command, &current, next)
+    }
+
+    /// `current` deve ter acabado de ser lido.
+    fn write_over<const N: usize>(
+        &mut self,
+        command: WriteCommand,
+        current: &[u8; N],
+        next: &[u8; N],
+    ) -> Result<(), Error> {
+        let request = command.request(current, next)?;
         self.transport.write(&request)?;
-        if self.read_stable::<N>(command.read_back())? != *next {
+        if self.read::<N>(command.read_back())? != *next {
             return Err(Error::VerifyFailed(command));
         }
         Ok(())
@@ -127,7 +256,6 @@ mod tests {
     use std::{cell::RefCell, collections::VecDeque, rc::Rc};
 
     use super::*;
-    use crate::Rgb;
 
     /// Teclado simulado: entrega as respostas na ordem e registra os pedidos.
     struct Simulated {
@@ -304,6 +432,7 @@ mod tests {
     struct Memory {
         config: Vec<u8>,
         palette: Vec<u8>,
+        effect: u8,
         ignore_writes: bool,
         writes: Rc<RefCell<Vec<Report>>>,
     }
@@ -327,7 +456,12 @@ mod tests {
                 0x0a => (&mut self.palette, 512),
                 other => panic!("comando não permitido: {other:#04x}"),
             };
-            if !self.ignore_writes {
+            // Relato do cloudglides: com os LEDs desligados, a paleta é descartada.
+            let discarded = request[1] == 0x0a && self.effect == 0;
+            if request[1] == 0x04 {
+                self.effect = request[8 + 10];
+            }
+            if !self.ignore_writes && !discarded {
                 target[8..8 + len].copy_from_slice(&request[8..8 + len]);
             }
             Ok(())
@@ -337,6 +471,7 @@ mod tests {
     fn with_memory(config: Vec<u8>, ignore_writes: bool) -> (Keyboard, Sent) {
         let writes = Sent::default();
         let memory = Memory {
+            effect: config[8 + 10],
             config,
             palette: palette(),
             ignore_writes,
@@ -433,5 +568,161 @@ mod tests {
             config.with_fixed_brightness(10),
             Err(Error::InvalidBrightness(10))
         );
+    }
+
+    const BLUE: Rgb = Rgb::new(0x35, 0x84, 0xe4);
+    const ORANGE: Rgb = Rgb::new(0xed, 0x5b, 0x00);
+    const GREEN: Rgb = Rgb::new(0, 0xff, 0);
+    const RED: Rgb = Rgb::new(0xff, 0, 0);
+
+    /// Teclado com a paleta de fábrica, amarelo no brilho máximo.
+    fn factory(fields: &[(usize, u8)]) -> (Keyboard, Sent) {
+        let mut config = config(9);
+        config[8 + 59] = 0x33;
+        for &(offset, value) in fields {
+            config[8 + offset] = value;
+        }
+        let mut palette = palette();
+        let colors = [
+            0xff0000u32,
+            0x00ff00,
+            0x0000ff,
+            0xffff00,
+            0xff00ff,
+            0x00ffff,
+            0xffffff,
+        ];
+        for (index, color) in colors.iter().enumerate() {
+            let start = 8 + 21 + 3 * index;
+            palette[start..start + 3].copy_from_slice(&color.to_be_bytes()[1..]);
+        }
+        let writes = Sent::default();
+        let memory = Memory {
+            effect: config[8 + 10],
+            config,
+            palette,
+            ignore_writes: false,
+            writes: writes.clone(),
+        };
+        (Keyboard::identify(Box::new(memory)).unwrap(), writes)
+    }
+
+    fn lighting(keyboard: &mut Keyboard) -> Lighting {
+        keyboard.snapshot().unwrap().lighting()
+    }
+
+    #[test]
+    fn resume_a_iluminacao() {
+        let yellow = Some(Rgb::new(0xff, 0xff, 0));
+        for (fields, mode, color) in [
+            (&[][..], Mode::Fixed, yellow),
+            (&[(10, 0)], Mode::Off, yellow),
+            (&[(10, 6)], Mode::Other, yellow),
+            (&[(9, 1), (10, 21)], Mode::Other, yellow),
+            (&[(59, 0x37)], Mode::Fixed, None),
+        ] {
+            let (mut keyboard, _) = factory(fields);
+            let expected = Lighting {
+                mode,
+                color,
+                brightness: 9,
+            };
+            assert_eq!(lighting(&mut keyboard), expected, "{fields:?}");
+        }
+    }
+
+    #[test]
+    fn cor_livre_usa_a_primeira_posicao() {
+        let (mut keyboard, writes) = factory(&[]);
+        let before = keyboard.snapshot().unwrap();
+        keyboard.set_color(BLUE).unwrap();
+        assert_eq!(lighting(&mut keyboard).color, Some(BLUE));
+        assert_eq!(commands(&writes), [0x0a, 0x04]);
+
+        // Com a posição já selecionada, basta trocar a paleta.
+        keyboard.set_color(ORANGE).unwrap();
+        assert_eq!(lighting(&mut keyboard).color, Some(ORANGE));
+        assert_eq!(commands(&writes), [0x0a, 0x04, 0x0a]);
+
+        let after = keyboard.snapshot().unwrap();
+        let changed =
+            |a: &[u8], b: &[u8]| -> Vec<usize> { (0..a.len()).filter(|&i| a[i] != b[i]).collect() };
+        assert_eq!(changed(&before.config.0, &after.config.0), [59]);
+        assert_eq!(after.config.0[59], 0x30, "velocidade preservada");
+        assert!(
+            changed(&before.palette.0, &after.palette.0)
+                .iter()
+                .all(|i| (21..24).contains(i))
+        );
+    }
+
+    #[test]
+    fn cor_existente_nao_altera_a_paleta() {
+        let (mut keyboard, writes) = factory(&[]);
+        keyboard.set_color(GREEN).unwrap();
+        assert_eq!(lighting(&mut keyboard).color, Some(GREEN));
+        assert_eq!(commands(&writes), [0x04]);
+    }
+
+    #[test]
+    fn estado_igual_nao_grava() {
+        let (mut keyboard, writes) = factory(&[]);
+        keyboard.set_color(Rgb::new(0xff, 0xff, 0)).unwrap();
+        keyboard.set_brightness(9).unwrap();
+        keyboard.turn_on().unwrap();
+        keyboard.restore_custom_slot(RED).unwrap();
+        assert!(writes.borrow().is_empty());
+    }
+
+    #[test]
+    fn cor_livre_liga_os_leds_antes_da_paleta() {
+        for fields in [&[(10, 0)][..], &[(10, 6)], &[(9, 1), (10, 21)]] {
+            let (mut keyboard, writes) = factory(fields);
+            keyboard.set_color(BLUE).unwrap();
+            let state = lighting(&mut keyboard);
+            assert_eq!((state.mode, state.color), (Mode::Fixed, Some(BLUE)));
+            assert_eq!(commands(&writes), [0x04, 0x0a, 0x04]);
+        }
+    }
+
+    #[test]
+    fn desligar_e_ligar_mantem_cor_e_brilho() {
+        let (mut keyboard, _) = factory(&[]);
+        keyboard.set_color(BLUE).unwrap();
+        keyboard.set_brightness(4).unwrap();
+        let before = lighting(&mut keyboard);
+
+        keyboard.turn_off().unwrap();
+        assert_eq!(lighting(&mut keyboard).mode, Mode::Off);
+        keyboard.set_brightness(5).unwrap();
+        assert_eq!(lighting(&mut keyboard).mode, Mode::Off, "brilho não liga");
+        keyboard.set_brightness(4).unwrap();
+        keyboard.turn_on().unwrap();
+        assert_eq!(lighting(&mut keyboard), before);
+    }
+
+    #[test]
+    fn devolve_a_cor_original_mantendo_o_modo() {
+        for fields in [&[][..], &[(10, 0)], &[(10, 6)]] {
+            let (mut keyboard, _) = factory(fields);
+            let before = keyboard.snapshot().unwrap();
+            let original = before.palette.custom_slot();
+            assert_eq!(original, RED);
+
+            keyboard.restore_custom_slot(BLUE).unwrap();
+            assert_eq!(keyboard.palette().unwrap().custom_slot(), BLUE);
+            keyboard.restore_custom_slot(original).unwrap();
+            assert_eq!(keyboard.snapshot().unwrap(), before, "{fields:?}");
+        }
+    }
+
+    #[test]
+    fn brilho_invalido_nao_grava() {
+        let (mut keyboard, writes) = factory(&[]);
+        assert_eq!(
+            keyboard.set_brightness(10),
+            Err(Error::InvalidBrightness(10))
+        );
+        assert!(writes.borrow().is_empty());
     }
 }

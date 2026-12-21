@@ -41,6 +41,7 @@ pub enum Error {
     /// O teclado não ficou com o conteúdo gravado.
     VerifyFailed(WriteCommand),
     InvalidBrightness(u8),
+    InvalidColor(String),
     Hid(String),
 }
 
@@ -85,6 +86,7 @@ impl fmt::Display for Error {
                 write!(f, "o conteúdo lido após {command} difere do enviado")
             }
             Self::InvalidBrightness(level) => write!(f, "brilho {level} fora de 0 a 9"),
+            Self::InvalidColor(text) => write!(f, "cor inválida: {text}; use #RRGGBB"),
             Self::Hid(message) => write!(f, "falha de comunicação HID: {message}"),
         }
     }
