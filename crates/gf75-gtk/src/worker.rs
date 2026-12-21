@@ -187,7 +187,7 @@ fn retry<T>(interval: Duration, mut action: impl FnMut() -> Result<T, Error>) ->
 mod tests {
     use std::cell::RefCell;
 
-    use gf75_core::{Mode, Rgb};
+    use gf75_core::{Mode, Rgb, Settings};
 
     use super::*;
 
@@ -197,16 +197,25 @@ mod tests {
         color: Some(BLUE),
         brightness: 9,
         custom_slot: BLUE,
+        effects: [Settings {
+            color: None,
+            brightness: 9,
+            speed: 3,
+        }; 17],
     };
     const OFF: Change = Change {
         power: Some(false),
+        style: None,
         color: None,
+        multicolor: false,
         brightness: None,
+        speed: None,
     };
     const COLOR: Change = Change {
         power: Some(true),
         color: Some(BLUE),
         brightness: Some(5),
+        ..OFF
     };
 
     fn denied() -> Error {

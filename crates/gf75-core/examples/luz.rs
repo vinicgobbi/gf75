@@ -6,10 +6,9 @@
 
 use std::process::ExitCode;
 
-use gf75_core::{DeviceNode, Error, Keyboard};
+use gf75_core::{Change, DeviceNode, Effect, Error, Keyboard, Style};
 
-const USAGE: &str =
-    "uso: luz estado | cor #RRGGBB | devolver #RRGGBB | brilho 0-9 | ligar | desligar";
+const USAGE: &str = "uso: luz estado | cor #RRGGBB | devolver #RRGGBB | brilho 0-9 | efeito 2-18 | ligar | desligar";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -40,6 +39,14 @@ fn run(args: &[&str]) -> Result<(), Box<dyn std::error::Error>> {
             let level = level.parse()?;
             Box::new(move |keyboard| keyboard.set_brightness(level))
         }
+        ["efeito", number] => {
+            let effect = Effect::new(number.parse()?).ok_or(USAGE)?;
+            let change = Change {
+                style: Some(Style::Effect(effect)),
+                ..Change::default()
+            };
+            Box::new(move |keyboard| keyboard.change(&change))
+        }
         ["ligar"] => Box::new(Keyboard::turn_on),
         ["desligar"] => Box::new(Keyboard::turn_off),
         _ => return Err(USAGE.into()),
@@ -48,7 +55,11 @@ fn run(args: &[&str]) -> Result<(), Box<dyn std::error::Error>> {
     let mut keyboard = Keyboard::open(&DeviceNode::locate()?)?;
     action(&mut keyboard)?;
     let snapshot = keyboard.snapshot()?;
-    println!("{:?}", snapshot.lighting());
+    let lighting = snapshot.lighting();
+    println!("Modo: {:?}", lighting.mode);
+    if let Some(style) = lighting.style() {
+        println!("{:?}", lighting.settings(style));
+    }
     println!("Posição da cor livre: {}", snapshot.palette.custom_slot());
     for rejected in keyboard.rejected_replies() {
         println!("Resposta descartada: {rejected}");

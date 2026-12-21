@@ -8,7 +8,7 @@ enviar ao teclado.
 > referência em 2026-12-21, pelo cabo USB: leitura
 > ([#4](https://github.com/vinicgobbi/gf75/issues/4)) e gravação
 > ([#5](https://github.com/vinicgobbi/gf75/issues/5)). Só um teclado foi testado.
-> Os [efeitos nativos](#efeitos-nativos) estão documentados, mas ainda não validados.
+> Dos 17 [efeitos nativos](#efeitos-nativos), 14 foram validados.
 
 ## Regras de segurança
 
@@ -185,8 +185,9 @@ Ler paleta          06 8a 00 00 01 00 00 02
 Gravar paleta       06 0a 00 00 01 00 00 02
 ```
 
-As gravações só podem mudar os bytes 9, 10, 58 e 59 da configuração e 21 a 23 da
-paleta. O `gf75-core` recusa qualquer outra diferença antes de enviar.
+As gravações só podem mudar os bytes 9, 10, 58 e 59 da configuração, 21 a 23 da
+paleta, e os ajustes e a primeira cor dos [efeitos nativos](#efeitos-nativos)
+validados. O `gf75-core` recusa qualquer outra diferença antes de enviar.
 
 ## Bloco de configuração (128 bytes)
 
@@ -219,7 +220,7 @@ Guarda as cores usadas pelos efeitos do firmware, não as cores de cada tecla.
 
 | Posição | Conteúdo | Confiança |
 |---|---|---|
-| `21n + 3c` | Vermelho, verde e azul da cor `c` do efeito `n` | Médio |
+| `21n + 3c` | Vermelho, verde e azul da cor `c` do efeito `n` | Observado para `c = 0` nos efeitos validados que aceitam cor |
 | 21, 22 e 23 | Primeira cor (`c = 0`) da cor fixa (`n = 1`) | Observado |
 | 483 a 488 | Cópia da assinatura do modelo | Observado |
 | 506 e 507 | Assinatura `5a a5` | Observado |
@@ -266,10 +267,9 @@ regravar um estado igual ao atual.
 
 ## Efeitos nativos
 
-> **Situação:** levantamento para a issue
-> [#20](https://github.com/vinicgobbi/gf75/issues/20). O gf75 ainda não envia nada
-> desta seção. Cada efeito precisa ser validado no teclado de referência antes de
-> ser oferecido.
+> **Situação:** 14 efeitos validados no teclado de referência em 2026-12-21, para a
+> issue [#20](https://github.com/vinicgobbi/gf75/issues/20). São os únicos que o app
+> oferece.
 
 São animações executadas pelo próprio firmware. Escolher uma não exige nenhum
 comando novo: basta mudar o byte 10 da configuração.
@@ -315,7 +315,8 @@ Os nomes são os do software oficial, segundo o [f75-studio][studio]. As duas
 
 O brilho era `9` em todos, exceto no 15, em que era `7`.
 
-A coluna "Cor" tem confiança **média**: as tabelas do [f75-studio][studio-efeitos],
+A coluna "Cor" foi observada nos dez efeitos validados que aceitam cor. Nos demais,
+tem confiança **média**: as tabelas do [f75-studio][studio-efeitos],
 do [cloudglides][cloudglides-efeitos], do [Aula-Manager][aulamanager-efeitos] e do
 [daschinmoy21][daschinmoy-efeitos] coincidem, mas o daschinmoy21 cita o
 Aula-Manager como referência, e nenhuma relata ter testado a cor em todos os
@@ -338,12 +339,9 @@ Cada efeito guarda os próprios ajustes, em um par de bytes da configuração:
 
 | Posição | Conteúdo | Confiança |
 |---|---|---|
-| `56 + 2n` | Brilho, de `0` a `9` | Alto |
-| `57 + 2n`, 4 bits altos | Velocidade, de `0` a `4` | Alto |
-| `57 + 2n`, 4 bits baixos | Índice de cor: `0` a `6` da paleta, `7` multicolorido | Alto; observado no efeito 6 |
-
-Na interface do aula-f75-linux-control, `0` é a velocidade mais lenta. Nenhuma outra
-fonte consultada confirma a direção, então a validação deve conferir.
+| `56 + 2n` | Brilho, de `0` a `9` | Observado para `3` e o valor original |
+| `57 + 2n`, 4 bits altos | Velocidade, de `0` (mais lenta) a `4` (mais rápida) | Observado para `0` e `4` |
+| `57 + 2n`, 4 bits baixos | Índice de cor: `0` a `6` da paleta, `7` multicolorido | Observado para `1` e `7` |
 
 O software oficial também tem uma opção de direção para alguns efeitos, segundo o
 f75-studio. Nenhuma fonte indica onde ela é gravada, portanto não será oferecida.
@@ -353,10 +351,10 @@ f75-studio. Nenhuma fonte indica onde ela é gravada, portanto não será oferec
 | Assunto | Divergência | Decisão |
 |---|---|---|
 | Cor nos efeitos 16 e 17 | O [aula-f75-linux-control][nithin-efeitos] diz que aceitam cor. As outras quatro tabelas dizem que não | Padrão próprio |
-| Nomes | O daschinmoy21, que nomeou os efeitos pelo que viu no teclado, chama o 11 de "Sine Wave", o 13 de "Blossoming" e o 15 de "Colorful Waterfall". No software oficial, esses nomes são do 13, do 17 e do 16 | Definir os nomes do app pelo que aparecer no teclado de referência |
-| Efeitos que não acendem | O Aula-Manager relata que o 9 fica apagado, o 18 quase não acende e o 14 só acende com cor única. O daschinmoy21 também não viu luz nesses três, nem no 16 | Só oferecer se acender no teclado de referência |
-| Efeitos que reagem às teclas | O Aula-Manager relata que o 4, o 7 e o 12 só acendem ao pressionar uma tecla | Testar digitando e avisar na interface |
-| Numeração | O cloudglides suspeita que o número real esteja uma posição à frente do nome | O efeito 1 é a cor fixa no teclado de referência. Conferir os demais |
+| Nomes | O daschinmoy21, que nomeou os efeitos pelo que viu no teclado, chama o 11 de "Sine Wave", o 13 de "Blossoming" e o 15 de "Colorful Waterfall". No software oficial, esses nomes são do 13, do 17 e do 16 | Resolvido: as animações vistas combinam com os nomes do software oficial |
+| Efeitos que não acendem | O Aula-Manager relata que o 9 fica apagado, o 18 quase não acende e o 14 só acende com cor única. O daschinmoy21 também não viu luz nesses três, nem no 16 | Resolvido: o 9, o 14 e o 18 não acenderam e não serão oferecidos. O 16 acende |
+| Efeitos que reagem às teclas | O Aula-Manager relata que o 4, o 7 e o 12 só acendem ao pressionar uma tecla | Resolvido: confirmado para os três. Avisar na interface |
+| Numeração | O cloudglides suspeita que o número real esteja uma posição à frente do nome | Resolvido: os números correspondem aos nomes |
 
 ### Alterações previstas
 
@@ -367,16 +365,70 @@ f75-studio. Nenhuma fonte indica onde ela é gravada, portanto não será oferec
 | Velocidade | 4 bits altos do byte `57 + 2n` | Todos os validados |
 | Cor da paleta | 4 bits baixos do byte `57 + 2n` | Só os que aceitam cor |
 
-A trava do `gf75-core` precisa mudar para permitir isso:
+A trava do `gf75-core` segue estas regras:
 
-- Aceitar só o par de bytes do efeito que está sendo selecionado, e não a tabela
-  inteira.
-- Recusar qualquer mudança nos 4 bits baixos dos efeitos 3, 15, 16 e 17.
-- Recusar efeitos ainda não validados.
-- Manter a paleta limitada aos bytes 21 a 23. Uma cor livre nos efeitos exigiria
-  gravar os bytes `21n` a `21n + 2`, o que fica fora desta etapa.
+- Além dos ajustes da cor fixa, só pode mudar o par de bytes do efeito que está
+  saindo ou entrando, e não a tabela inteira.
+- Os 4 bits baixos dos efeitos 3, 15, 16 e 17 nunca mudam.
+- O byte 10 só aceita `0`, `1` e efeitos validados. Voltar ao modo que já estava
+  ativo no teclado também é permitido.
+- Só a ferramenta de validação pode selecionar efeitos ainda não validados.
+- Na paleta, só podem mudar os bytes 21 a 23, da cor fixa, e `21n` a `21n + 2` dos
+  efeitos validados que aceitam cor.
 
-### Validação dos efeitos
+### Cor livre nos efeitos
+
+Para um efeito seguir a cor do sistema ou usar uma cor fora da paleta, vale o mesmo
+que na cor fixa: gravar a cor na primeira posição dele (bytes `21n` a `21n + 2`) e
+selecionar o índice `0`. De fábrica, essa posição é vermelha. Os efeitos 3, 15, 16 e
+17 ficam fora: neles, nem a paleta muda.
+
+Validado em 2026-12-21 nos dez efeitos que aceitam cor. Com o efeito ativo, a primeira
+cor mostrou vermelho e, depois de trocada na paleta, azul e laranja. A digitação
+continuou normal.
+
+Para repetir o teste, um efeito por vez:
+
+```sh
+cargo run -p gf75-core --example efeitos -- backups/ARQUIVO.txt 6 --cor-livre --executar
+```
+
+A ferramenta seleciona a primeira cor, troca-a por azul e depois por laranja, com o
+efeito ativo, e restaura a paleta e a configuração.
+
+### Resultado da validação
+
+Testes feitos em 2026-12-21, pelo cabo. O mantenedor observou os LEDs e a digitação,
+que continuou normal em todos.
+
+| Nº | O que apareceu | Só ao digitar | Cor |
+|---|---|---|---|
+| 2 | Todas as teclas pulsando | Não | Aceita |
+| 3 | Todas as teclas mudando de cor de maneira uniforme | Não | Padrão próprio |
+| 4 | Rastro em linha reta, na linha da tecla pressionada | Sim | Aceita |
+| 5 | Chuva caindo | Não | Aceita |
+| 6 | Dois pontos apagados girando em círculo, com o restante aceso | Não | Aceita |
+| 7 | Onda a partir da tecla pressionada | Sim | Aceita |
+| 8 | Teclas acendendo e apagando, como um pisca-pisca | Não | Aceita |
+| 9 | **Não acendeu**, nem ao digitar | | Não testada |
+| 10 | Faixa de luz passando linha a linha, subindo e descendo | Não | Aceita |
+| 11 | Faixa apagada atravessando da esquerda para a direita | Não | Aceita |
+| 12 | Cada tecla pressionada fica acesa por um tempo | Sim | Aceita |
+| 13 | Onda a partir do centro | Não | Aceita |
+| 14 | **Não acendeu**, nem ao digitar | | Não testada |
+| 15 | Cores girando como uma roda | Não | Padrão próprio |
+| 16 | Cores mudando gradualmente, de cima para baixo | Não | Padrão próprio |
+| 17 | Cores mudando em círculo, a partir do meio do teclado | Não | Padrão próprio |
+| 18 | **Não acendeu**, nem ao digitar | | Não testada |
+
+Nos 14 que acenderam, o brilho `3` ficou mais fraco, a velocidade `0` ficou mais lenta
+e a `4`, mais rápida. Nos dez que aceitam cor, o índice `1` mostrou só verde e o `7`,
+várias cores.
+
+O 9, o 14 e o 18 foram testados só com os ajustes já gravados, em modo multicolorido.
+O Aula-Manager relata que o 14 acende com cor única, o que não foi testado.
+
+### Como validar um efeito
 
 Exige autorização do mantenedor, backup recente e outro teclado à mão. Um efeito
 por vez, com leitura de conferência após cada gravação:
@@ -388,6 +440,19 @@ por vez, com leitura de conferência após cada gravação:
 3. Mudar o brilho e a velocidade.
 4. Só nos efeitos que aceitam cor, trocar o índice de cor.
 5. Restaurar o backup.
+
+A ferramenta `efeitos` executa esses passos, faz as perguntas e salva as respostas
+em `backups/`. O teclado precisa estar com a cor fixa e no estado do backup. Sem
+`--executar`, ela só mostra o que seria gravado:
+
+```sh
+cargo run -p gf75-core --example efeitos -- backups/ARQUIVO.txt todos
+cargo run -p gf75-core --example efeitos -- backups/ARQUIVO.txt 6 --executar
+```
+
+Ao fim de cada efeito, ou ao responder `q`, ela restaura e confere o estado
+original. Se houver falha de comunicação, ela para sem gravar mais nada, e a
+restauração é feita com a ferramenta `validar`.
 
 Um efeito que não acender é registrado como não suportado, sem tentar outros
 valores nele. Os critérios de [quando interromper](#quando-interromper) também
@@ -486,9 +551,7 @@ cargo run -p gf75-core --example validar -- brilho backups/ARQUIVO.txt --executa
 cargo run -p gf75-core --example validar -- restaurar backups/ARQUIVO.txt --executar
 ```
 
-Cada passo exige que o teclado esteja no estado do backup. O `gf75-core` recusa
-qualquer gravação que mude bytes diferentes de 9, 10, 58 e 59 da configuração ou
-21 a 23 da paleta.
+Cada passo exige que o teclado esteja no estado do backup.
 
 ### Resultado
 

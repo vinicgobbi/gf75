@@ -33,7 +33,8 @@ pub enum Error {
     UnstableRead(ReadCommand),
     /// Bloco sem a assinatura esperada; não pode ser usado em gravações.
     InvalidBlock(WriteCommand),
-    /// A gravação mudaria um byte fora dos documentados. Nada foi enviado.
+    /// A gravação mudaria um byte fora dos documentados ou usaria um valor não
+    /// permitido. Nada foi enviado.
     ProtectedByte {
         command: WriteCommand,
         offset: usize,
@@ -41,6 +42,12 @@ pub enum Error {
     /// O teclado não ficou com o conteúdo gravado.
     VerifyFailed(WriteCommand),
     InvalidBrightness(u8),
+    InvalidSpeed(u8),
+    /// Índice de cor inexistente ou efeito com padrão de cores próprio.
+    InvalidEffectColor {
+        effect: u8,
+        index: u8,
+    },
     InvalidColor(String),
     Hid(String),
 }
@@ -80,12 +87,16 @@ impl fmt::Display for Error {
             Self::InvalidBlock(command) => write!(f, "bloco inválido para {command}"),
             Self::ProtectedByte { command, offset } => write!(
                 f,
-                "{command} mudaria o byte protegido {offset}; nada foi enviado"
+                "{command} faria uma mudança não permitida no byte {offset}; nada foi enviado"
             ),
             Self::VerifyFailed(command) => {
                 write!(f, "o conteúdo lido após {command} difere do enviado")
             }
             Self::InvalidBrightness(level) => write!(f, "brilho {level} fora de 0 a 9"),
+            Self::InvalidSpeed(speed) => write!(f, "velocidade {speed} fora de 0 a 4"),
+            Self::InvalidEffectColor { effect, index } => {
+                write!(f, "o efeito {effect} não aceita a cor de índice {index}")
+            }
             Self::InvalidColor(text) => write!(f, "cor inválida: {text}; use #RRGGBB"),
             Self::Hid(message) => write!(f, "falha de comunicação HID: {message}"),
         }

@@ -239,7 +239,7 @@ pub fn build(app: &adw::Application, hidden: bool) -> adw::ApplicationWindow {
         .application(app)
         .title("gf75")
         .default_width(480)
-        .default_height(560)
+        .default_height(700)
         .width_request(360)
         .height_request(360)
         .content(&view)
@@ -431,7 +431,7 @@ fn buttons(items: &[(&str, &str, bool)]) -> gtk::Box {
 mod tests {
     use std::time::Instant;
 
-    use gf75_core::{Lighting, Mode, Rgb};
+    use gf75_core::{Effect, Lighting, Mode, Rgb, Settings, Style};
 
     use super::*;
 
@@ -445,9 +445,11 @@ mod tests {
                 color: Some(color),
                 brightness: 9,
                 custom_slot: red,
+                effects: Default::default(),
             })
         };
         let choice = Change {
+            style: Some(Style::Fixed),
             color: Some(blue),
             ..Change::default()
         };
@@ -521,6 +523,7 @@ mod tests {
                 color: Some(color),
                 brightness: 9,
                 custom_slot: color,
+                effects: Default::default(),
             })
         };
         let open = |synced| {
@@ -663,6 +666,17 @@ mod tests {
             color: Some(Rgb::new(0x35, 0x84, 0xe4)),
             brightness: 9,
             custom_slot: Rgb::new(0xff, 0, 0),
+            effects: [Settings {
+                color: None,
+                brightness: 9,
+                speed: 3,
+            }; 17],
+        };
+        let effect = |number| {
+            Status::Ready(Lighting {
+                mode: Mode::Effect(Effect::new(number).unwrap()),
+                ..lighting
+            })
         };
         let screens = [
             ("sem-teclado", Status::Disconnected),
@@ -675,6 +689,18 @@ mod tests {
                 Status::Failed("resposta <inválida> & curta".into()),
             ),
             ("cabo", Status::Ready(lighting)),
+            (
+                "principal",
+                Status::Ready(Lighting {
+                    mode: Mode::Effect(Effect::new(6).unwrap()),
+                    effects: [Settings {
+                        color: Some(Rgb::new(0, 0xff, 0xff)),
+                        brightness: 9,
+                        speed: 2,
+                    }; 17],
+                    ..lighting
+                }),
+            ),
             ("ultima-escolha", Status::Ready(lighting)),
             ("preferencias", Status::Ready(lighting)),
             ("sobre", Status::Ready(lighting)),
@@ -687,12 +713,15 @@ mod tests {
                 }),
             ),
             (
-                "efeito",
+                "modo-desconhecido",
                 Status::Ready(Lighting {
                     mode: Mode::Other,
                     ..lighting
                 }),
             ),
+            ("efeito", effect(6)),
+            ("efeito-reativo", effect(4)),
+            ("efeito-cores-proprias", effect(15)),
         ];
         let theme = gtk::IconTheme::for_display(&gtk::gdk::Display::default().unwrap());
         for (name, status) in screens {
@@ -706,7 +735,7 @@ mod tests {
             }
             let content = Content::new(preferences, |_| {});
             content.set_accent(match name {
-                "efeito" => Accent::Unavailable,
+                "modo-desconhecido" => Accent::Unavailable,
                 _ => Accent::Color(Rgb::new(0x35, 0x84, 0xe4)),
             });
             content.show(&status);
@@ -718,7 +747,7 @@ mod tests {
             let window = adw::Window::builder()
                 .title("gf75")
                 .default_width(if name == "estreita" { 360 } else { 480 })
-                .default_height(if name == "estreita" { 360 } else { 560 })
+                .default_height(if name == "estreita" { 360 } else { 700 })
                 .content(&content.view())
                 .build();
             window.present();

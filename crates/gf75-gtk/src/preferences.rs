@@ -2,7 +2,7 @@
 
 //! Escolhas do usuário, guardadas com GSettings.
 
-use gf75_core::{Change, Rgb};
+use gf75_core::{Change, Effect, Rgb, Style};
 use gtk::prelude::*;
 use gtk::{gio, glib};
 
@@ -10,6 +10,9 @@ use crate::APP_ID;
 
 const COLOR: &str = "color";
 const BRIGHTNESS: &str = "brightness";
+const EFFECT: &str = "effect";
+const SPEED: &str = "speed";
+const MULTICOLOR: &str = "multicolor";
 const ORIGINAL_SLOT: &str = "original-slot-color";
 const SYNC: &str = "sync-accent-color";
 const BACKGROUND: &str = "run-in-background";
@@ -35,20 +38,59 @@ impl Preferences {
         self.0.is_some()
     }
 
-    /// Última cor e último brilho aplicados pelo app.
+    /// Último efeito aplicado pelo app, com os ajustes dele.
     pub fn choice(&self) -> Change {
-        let brightness = self.0.as_ref().map(|settings| settings.int(BRIGHTNESS));
-        Change {
+        let choice = Change {
             power: None,
+            style: self
+                .number(EFFECT)
+                .and_then(Effect::new)
+                .filter(|effect| effect.is_validated())
+                .map(Style::Effect),
             color: self.color(COLOR),
-            brightness: brightness
-                .and_then(|level| u8::try_from(level).ok())
+            multicolor: self
+                .0
+                .as_ref()
+                .is_some_and(|settings| settings.boolean(MULTICOLOR)),
+            brightness: self
+                .number(BRIGHTNESS)
                 .filter(|level| (1..=9).contains(level)),
+            speed: self
+                .number(SPEED)
+                .filter(|speed| (1..=5).contains(speed))
+                .map(|speed| speed - 1),
+        };
+        // Versões anteriores só guardavam os ajustes da cor fixa.
+        let fixed = self.number(EFFECT) == Some(1) || !choice.is_empty();
+        Change {
+            style: choice.style.or(fixed.then_some(Style::Fixed)),
+            ..choice
         }
     }
 
-    /// Guarda só o que foi ajustado.
+    /// Guarda só o que foi ajustado. Trocar de efeito esquece os ajustes do anterior.
     pub fn save_choice(&self, change: &Change) {
+        if let Some(style) = change.style {
+            if self.choice().style != Some(style) {
+                self.forget_choice();
+            }
+            let number = match style {
+                Style::Fixed => 1,
+                Style::Effect(effect) => effect.number(),
+            };
+            self.set(EFFECT, i32::from(number));
+        }
+        if change.color.is_some() || change.multicolor {
+            self.set(MULTICOLOR, change.multicolor);
+        }
+        if change.multicolor
+            && let Some(settings) = &self.0
+        {
+            settings.reset(COLOR);
+        }
+        if let Some(speed) = change.speed {
+            self.set(SPEED, i32::from(speed) + 1);
+        }
         if let Some(color) = change.color {
             self.set(COLOR, color.to_string());
         }
@@ -59,8 +101,9 @@ impl Preferences {
 
     pub fn forget_choice(&self) {
         if let Some(settings) = &self.0 {
-            settings.reset(COLOR);
-            settings.reset(BRIGHTNESS);
+            for key in [EFFECT, COLOR, MULTICOLOR, BRIGHTNESS, SPEED] {
+                settings.reset(key);
+            }
         }
     }
 
@@ -109,6 +152,10 @@ impl Preferences {
         self.0.as_ref()?.string(key).parse().ok()
     }
 
+    fn number(&self, key: &str) -> Option<u8> {
+        u8::try_from(self.0.as_ref()?.int(key)).ok()
+    }
+
     fn set(&self, key: &str, value: impl Into<glib::Variant>) {
         if let Some(settings) = &self.0
             && let Err(error) = settings.set_value(key, &value.into())
@@ -152,8 +199,9 @@ pub mod tests {
 
         let mut change = Change {
             power: Some(true),
+            style: Some(Style::Fixed),
             color: Some(BLUE),
-            brightness: None,
+            ..Change::default()
         };
         preferences.save_choice(&change);
         change.power = None;
@@ -168,6 +216,55 @@ pub mod tests {
 
         preferences.forget_choice();
         assert_eq!(preferences.choice(), Change::default());
+    }
+
+    #[test]
+    fn guarda_o_efeito_com_os_ajustes_dele() {
+        let (preferences, settings) = in_memory();
+        let swirl = Change {
+            style: Effect::new(6).map(Style::Effect),
+            color: Some(BLUE),
+            brightness: Some(3),
+            speed: Some(0),
+            ..Change::default()
+        };
+        preferences.save_choice(&swirl);
+        assert_eq!(preferences.choice(), swirl);
+
+        preferences.save_choice(&Change {
+            multicolor: true,
+            style: swirl.style,
+            ..Change::default()
+        });
+        let expected = Change {
+            color: None,
+            multicolor: true,
+            ..swirl
+        };
+        assert_eq!(preferences.choice(), expected);
+
+        let rainbow = Change {
+            style: Effect::new(3).map(Style::Effect),
+            ..Change::default()
+        };
+        preferences.save_choice(&rainbow);
+        assert_eq!(preferences.choice(), rainbow);
+
+        // Desligar não muda a escolha, e um efeito não validado é ignorado.
+        preferences.save_choice(&Change {
+            power: Some(false),
+            ..Change::default()
+        });
+        assert_eq!(preferences.choice(), rainbow);
+        settings.set_int(EFFECT, 9).unwrap();
+        assert_eq!(preferences.choice(), Change::default());
+    }
+
+    #[test]
+    fn escolha_da_versao_anterior_vale_para_a_cor_fixa() {
+        let (preferences, settings) = in_memory();
+        settings.set_string(COLOR, "#3584e4").unwrap();
+        assert_eq!(preferences.choice().style, Some(Style::Fixed));
     }
 
     #[test]
