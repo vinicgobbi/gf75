@@ -186,9 +186,9 @@ Gravar paleta       06 0a 00 00 01 00 00 02
 ```
 
 As gravações do app só podem mudar os bytes 9, 10, 58 e 59 da configuração e 21 a
-23 da paleta. O `gf75-core` recusa qualquer outra diferença antes de enviar. A
-exceção é o par de ajustes do [efeito nativo](#efeitos-nativos) em uso, que só a
-ferramenta de validação altera por enquanto.
+23 da paleta. O `gf75-core` recusa qualquer outra diferença antes de enviar. As
+exceções são os ajustes e a primeira cor dos [efeitos nativos](#efeitos-nativos), que
+só a ferramenta de validação altera por enquanto.
 
 ## Bloco de configuração (128 bytes)
 
@@ -374,8 +374,29 @@ A trava do `gf75-core` segue estas regras:
 - O byte 10 só aceita `0`, `1` e efeitos validados. Voltar ao modo que já estava
   ativo no teclado também é permitido.
 - Só a ferramenta de validação pode selecionar efeitos ainda não validados.
-- A paleta continua limitada aos bytes 21 a 23. Uma cor livre nos efeitos exigiria
-  gravar os bytes `21n` a `21n + 2`, o que fica fora desta etapa.
+- Na paleta, o app só pode mudar os bytes 21 a 23, da cor fixa. A ferramenta de
+  validação também pode mudar os bytes `21n` a `21n + 2` dos efeitos validados que
+  aceitam cor.
+
+### Cor livre nos efeitos
+
+Para um efeito seguir a cor do sistema ou usar uma cor fora da paleta, a ideia é
+fazer o mesmo que na cor fixa: gravar a cor na primeira posição dele (bytes `21n` a
+`21n + 2`) e selecionar o índice `0`.
+
+A posição vem da fórmula da [paleta](#paleta-512-bytes) e **ainda não foi
+comprovada** nos efeitos, porque a paleta de fábrica repete as mesmas sete cores em
+todos. Também não foi testado gravar a paleta com um efeito ativo. Os efeitos 3, 15,
+16 e 17 ficam fora: neles, nem a paleta muda.
+
+Para testar, um efeito por vez:
+
+```sh
+cargo run -p gf75-core --example efeitos -- backups/ARQUIVO.txt 6 --cor-livre --executar
+```
+
+A ferramenta seleciona a primeira cor, troca-a por azul e depois por laranja, com o
+efeito ativo, e restaura a paleta e a configuração.
 
 ### Resultado da validação
 
