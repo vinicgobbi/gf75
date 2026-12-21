@@ -15,6 +15,6 @@ mod transport;
 pub use color::Rgb;
 pub use detect::{Connection, Watcher};
 pub use error::Error;
-pub use keyboard::{Keyboard, Lighting, Mode, Snapshot};
+pub use keyboard::{Change, Keyboard, Lighting, Mode, Snapshot};
 pub use protocol::{Config, Palette, ReadCommand, Signature, WriteCommand};
 pub use transport::DeviceNode;
