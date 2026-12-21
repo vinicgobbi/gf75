@@ -38,6 +38,8 @@ pub struct Lighting {
     pub color: Option<Rgb>,
     /// De 0 a 9.
     pub brightness: u8,
+    /// Cor guardada em [`Palette::custom_slot`], mesmo que não esteja em uso.
+    pub custom_slot: Rgb,
 }
 
 /// Ajustes a aplicar juntos. `None` mantém o que está no teclado.
@@ -70,6 +72,7 @@ impl Snapshot {
                 .color_index(1)
                 .and_then(|index| palette.color(1, index)),
             brightness: config.brightness(1).unwrap_or_default(),
+            custom_slot: palette.custom_slot(),
         }
     }
 }
@@ -659,6 +662,7 @@ mod tests {
                 mode,
                 color,
                 brightness: 9,
+                custom_slot: RED,
             };
             assert_eq!(lighting(&mut keyboard), expected, "{fields:?}");
         }
@@ -773,6 +777,7 @@ mod tests {
             mode: Mode::Fixed,
             color: Some(BLUE),
             brightness: 4,
+            custom_slot: BLUE,
         };
         assert_eq!(lighting(&mut keyboard), expected);
 
