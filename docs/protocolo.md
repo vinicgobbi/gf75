@@ -8,7 +8,7 @@ enviar ao teclado.
 > referência em 2026-12-21, pelo cabo USB: leitura
 > ([#4](https://github.com/vinicgobbi/gf75/issues/4)) e gravação
 > ([#5](https://github.com/vinicgobbi/gf75/issues/5)). Só um teclado foi testado.
-> Os [efeitos nativos](#efeitos-nativos) estão documentados, mas ainda não validados.
+> Dos 17 [efeitos nativos](#efeitos-nativos), 14 foram validados.
 
 ## Regras de segurança
 
@@ -268,10 +268,9 @@ regravar um estado igual ao atual.
 
 ## Efeitos nativos
 
-> **Situação:** levantamento para a issue
-> [#20](https://github.com/vinicgobbi/gf75/issues/20). O app ainda não oferece nada
-> desta seção. Cada efeito precisa ser validado no teclado de referência antes de
-> ser oferecido.
+> **Situação:** 14 efeitos validados no teclado de referência em 2026-12-21, para a
+> issue [#20](https://github.com/vinicgobbi/gf75/issues/20). O app ainda não os
+> oferece.
 
 São animações executadas pelo próprio firmware. Escolher uma não exige nenhum
 comando novo: basta mudar o byte 10 da configuração.
@@ -317,7 +316,8 @@ Os nomes são os do software oficial, segundo o [f75-studio][studio]. As duas
 
 O brilho era `9` em todos, exceto no 15, em que era `7`.
 
-A coluna "Cor" tem confiança **média**: as tabelas do [f75-studio][studio-efeitos],
+A coluna "Cor" foi observada nos dez efeitos validados que aceitam cor. Nos demais,
+tem confiança **média**: as tabelas do [f75-studio][studio-efeitos],
 do [cloudglides][cloudglides-efeitos], do [Aula-Manager][aulamanager-efeitos] e do
 [daschinmoy21][daschinmoy-efeitos] coincidem, mas o daschinmoy21 cita o
 Aula-Manager como referência, e nenhuma relata ter testado a cor em todos os
@@ -340,12 +340,9 @@ Cada efeito guarda os próprios ajustes, em um par de bytes da configuração:
 
 | Posição | Conteúdo | Confiança |
 |---|---|---|
-| `56 + 2n` | Brilho, de `0` a `9` | Alto |
-| `57 + 2n`, 4 bits altos | Velocidade, de `0` a `4` | Alto |
-| `57 + 2n`, 4 bits baixos | Índice de cor: `0` a `6` da paleta, `7` multicolorido | Alto; observado no efeito 6 |
-
-Na interface do aula-f75-linux-control, `0` é a velocidade mais lenta. Nenhuma outra
-fonte consultada confirma a direção, então a validação deve conferir.
+| `56 + 2n` | Brilho, de `0` a `9` | Observado para `3` e o valor original |
+| `57 + 2n`, 4 bits altos | Velocidade, de `0` (mais lenta) a `4` (mais rápida) | Observado para `0` e `4` |
+| `57 + 2n`, 4 bits baixos | Índice de cor: `0` a `6` da paleta, `7` multicolorido | Observado para `1` e `7` |
 
 O software oficial também tem uma opção de direção para alguns efeitos, segundo o
 f75-studio. Nenhuma fonte indica onde ela é gravada, portanto não será oferecida.
@@ -355,10 +352,10 @@ f75-studio. Nenhuma fonte indica onde ela é gravada, portanto não será oferec
 | Assunto | Divergência | Decisão |
 |---|---|---|
 | Cor nos efeitos 16 e 17 | O [aula-f75-linux-control][nithin-efeitos] diz que aceitam cor. As outras quatro tabelas dizem que não | Padrão próprio |
-| Nomes | O daschinmoy21, que nomeou os efeitos pelo que viu no teclado, chama o 11 de "Sine Wave", o 13 de "Blossoming" e o 15 de "Colorful Waterfall". No software oficial, esses nomes são do 13, do 17 e do 16 | Definir os nomes do app pelo que aparecer no teclado de referência |
-| Efeitos que não acendem | O Aula-Manager relata que o 9 fica apagado, o 18 quase não acende e o 14 só acende com cor única. O daschinmoy21 também não viu luz nesses três, nem no 16 | Só oferecer se acender no teclado de referência |
-| Efeitos que reagem às teclas | O Aula-Manager relata que o 4, o 7 e o 12 só acendem ao pressionar uma tecla | Testar digitando e avisar na interface |
-| Numeração | O cloudglides suspeita que o número real esteja uma posição à frente do nome | O efeito 1 é a cor fixa no teclado de referência. Conferir os demais |
+| Nomes | O daschinmoy21, que nomeou os efeitos pelo que viu no teclado, chama o 11 de "Sine Wave", o 13 de "Blossoming" e o 15 de "Colorful Waterfall". No software oficial, esses nomes são do 13, do 17 e do 16 | Resolvido: as animações vistas combinam com os nomes do software oficial |
+| Efeitos que não acendem | O Aula-Manager relata que o 9 fica apagado, o 18 quase não acende e o 14 só acende com cor única. O daschinmoy21 também não viu luz nesses três, nem no 16 | Resolvido: o 9, o 14 e o 18 não acenderam e não serão oferecidos. O 16 acende |
+| Efeitos que reagem às teclas | O Aula-Manager relata que o 4, o 7 e o 12 só acendem ao pressionar uma tecla | Resolvido: confirmado para os três. Avisar na interface |
+| Numeração | O cloudglides suspeita que o número real esteja uma posição à frente do nome | Resolvido: os números correspondem aos nomes |
 
 ### Alterações previstas
 
@@ -380,7 +377,39 @@ A trava do `gf75-core` segue estas regras:
 - A paleta continua limitada aos bytes 21 a 23. Uma cor livre nos efeitos exigiria
   gravar os bytes `21n` a `21n + 2`, o que fica fora desta etapa.
 
-### Validação dos efeitos
+### Resultado da validação
+
+Testes feitos em 2026-12-21, pelo cabo. O mantenedor observou os LEDs e a digitação,
+que continuou normal em todos.
+
+| Nº | O que apareceu | Só ao digitar | Cor |
+|---|---|---|---|
+| 2 | Todas as teclas pulsando | Não | Aceita |
+| 3 | Todas as teclas mudando de cor de maneira uniforme | Não | Padrão próprio |
+| 4 | Rastro em linha reta, na linha da tecla pressionada | Sim | Aceita |
+| 5 | Chuva caindo | Não | Aceita |
+| 6 | Dois pontos apagados girando em círculo, com o restante aceso | Não | Aceita |
+| 7 | Onda a partir da tecla pressionada | Sim | Aceita |
+| 8 | Teclas acendendo e apagando, como um pisca-pisca | Não | Aceita |
+| 9 | **Não acendeu**, nem ao digitar | | Não testada |
+| 10 | Faixa de luz passando linha a linha, subindo e descendo | Não | Aceita |
+| 11 | Faixa apagada atravessando da esquerda para a direita | Não | Aceita |
+| 12 | Cada tecla pressionada fica acesa por um tempo | Sim | Aceita |
+| 13 | Onda a partir do centro | Não | Aceita |
+| 14 | **Não acendeu**, nem ao digitar | | Não testada |
+| 15 | Cores girando como uma roda | Não | Padrão próprio |
+| 16 | Cores mudando gradualmente, de cima para baixo | Não | Padrão próprio |
+| 17 | Cores mudando em círculo, a partir do meio do teclado | Não | Padrão próprio |
+| 18 | **Não acendeu**, nem ao digitar | | Não testada |
+
+Nos 14 que acenderam, o brilho `3` ficou mais fraco, a velocidade `0` ficou mais lenta
+e a `4`, mais rápida. Nos dez que aceitam cor, o índice `1` mostrou só verde e o `7`,
+várias cores.
+
+O 9, o 14 e o 18 foram testados só com os ajustes já gravados, em modo multicolorido.
+O Aula-Manager relata que o 14 acende com cor única, o que não foi testado.
+
+### Como validar um efeito
 
 Exige autorização do mantenedor, backup recente e outro teclado à mão. Um efeito
 por vez, com leitura de conferência após cada gravação:
