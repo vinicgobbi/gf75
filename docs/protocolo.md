@@ -4,10 +4,10 @@ Este documento reúne o que se sabe sobre o protocolo usado para controlar a
 iluminação do Epomaker x Aula F75 pelo cabo USB. Ele define o que o gf75 pode
 enviar ao teclado.
 
-> **Situação:** levantado a partir de fontes públicas. Nenhum comando foi enviado
-> ao teclado de referência do projeto ainda. A validação está nas issues
-> [#4](https://github.com/vinicgobbi/gf75/issues/4) (leitura) e
-> [#5](https://github.com/vinicgobbi/gf75/issues/5) (gravação).
+> **Situação:** levantado a partir de fontes públicas. Os comandos de leitura foram
+> testados no teclado de referência em 2026-12-21
+> ([#4](https://github.com/vinicgobbi/gf75/issues/4)). Nenhuma gravação foi feita
+> ainda ([#5](https://github.com/vinicgobbi/gf75/issues/5)).
 
 ## Regras de segurança
 
@@ -81,7 +81,7 @@ comando `0x82` e aceita apenas estes valores:
 
 | Assinatura | Significado | Confiança |
 |---|---|---|
-| `03 00 00 00 00 cd` | F75 padrão, segundo a fonte | Médio |
+| `03 00 00 00 00 cd` | F75 padrão | Observado |
 | `03 00 00 00 00 c6` | Aceita pela fonte, sem indicar o modelo | Baixo |
 
 Não há comprovação de que os outros modelos com `258a:010c` respondam com valores
@@ -156,10 +156,10 @@ Nenhum outro comando pode ser enviado pelo gf75.
 
 | Função | Comando | Subcomando | Tamanho | Confiança |
 |---|---|---|---|---|
-| Ler assinatura do modelo | `0x82` | `0x01` | 6 | Médio |
-| Ler configuração | `0x84` | `0x00` | 128 | Alto |
+| Ler assinatura do modelo | `0x82` | `0x01` | 6 | Observado |
+| Ler configuração | `0x84` | `0x00` | 128 | Observado |
 | Gravar configuração | `0x04` | `0x00` | 128 | Alto |
-| Ler paleta | `0x8a` | `0x00` | 512 | Alto |
+| Ler paleta | `0x8a` | `0x00` | 512 | Observado |
 | Gravar paleta | `0x0a` | `0x00` | 512 | Alto |
 
 Cabeçalhos completos:
@@ -182,16 +182,20 @@ As posições são relativas ao início dos dados, sem o cabeçalho de 8 bytes.
 | Posição | Conteúdo | Confiança |
 |---|---|---|
 | 9 | `0` para efeitos do firmware, `1` para cores por tecla | Alto |
-| 10 | Efeito atual: `0` desligado, `1` cor fixa | Alto |
+| 10 | Efeito atual: `0` desligado, `1` cor fixa | Observado, exceto o `0` |
 | 58 | Brilho da cor fixa, de `0` a `9` | Alto |
 | 59 | Cor fixa: velocidade nos 4 bits altos, índice da cor nos 4 baixos | Alto |
-| 126 e 127 | Assinatura `5a a5` | Alto |
+| 126 e 127 | Assinatura `5a a5` | Observado |
 
 Para o efeito de número `n`, de 1 a 18, o brilho fica em `56 + 2n` e a
 velocidade e cor, em `57 + 2n`.
 
 O índice de cor vai de `0` a `6` para as entradas da paleta. O valor `7` ativa o
 modo multicolorido.
+
+Teste no teclado de referência: ao trocar pelo próprio teclado do efeito 6
+(animado) para a cor fixa, com outra cor, só os bytes 10 (`06` para `01`) e 59
+(`31` para `33`) mudaram. A paleta permaneceu igual.
 
 O bloco também guarda opções sem relação com o gf75, como suspensão e função do
 botão giratório. **Todos os outros bytes devem ser preservados.**
@@ -204,7 +208,15 @@ Guarda as cores usadas pelos efeitos do firmware, não as cores de cada tecla.
 |---|---|---|
 | `21n + 3c` | Vermelho, verde e azul da cor `c` do efeito `n` | Médio |
 | 21, 22 e 23 | Primeira cor (`c = 0`) da cor fixa (`n = 1`) | Alto |
-| 506 e 507 | Assinatura `5a a5` | Médio |
+| 483 a 488 | Cópia da assinatura do modelo | Observado |
+| 506 e 507 | Assinatura `5a a5` | Observado |
+
+No teclado de referência, os bytes 0 a 482 são 23 repetições das mesmas sete cores:
+vermelho, verde, azul, amarelo, magenta, ciano e branco. Isso confirma o formato
+de 3 bytes por cor, mas não qual efeito usa cada grupo.
+
+**Os bytes fora das cores alteradas devem ser preservados**, principalmente a
+assinatura do modelo.
 
 ## Operações do MVP
 
@@ -212,7 +224,7 @@ Hipóteses a validar na issue [#5](https://github.com/vinicgobbi/gf75/issues/5):
 
 | Operação | Alteração |
 |---|---|
-| Definir cor | Paleta: bytes 21 a 23. Configuração: byte 9 = `0`, byte 10 = `1`, 4 bits baixos do byte 59 = `0` |
+| Definir cor | Paleta: bytes 21 a 23. Configuração: byte 9 = `0`, byte 10 = `1`, 4 bits baixos do byte 59 = `0`, pois outro índice pode estar ativo |
 | Definir brilho | Configuração: byte 58, de `0` a `9` |
 | Desligar | Configuração: byte 9 = `0`, byte 10 = `0` |
 | Ligar | Configuração: byte 9 = `0`, byte 10 = `1` |
@@ -230,8 +242,8 @@ regravar um estado igual ao atual.
 
 | Assunto | Divergência | Decisão |
 |---|---|---|
-| Posição do brilho | f75-studio, f75-macos-app e aula-f75-linux-control usam o byte 58 para a cor fixa. O cloudglides documenta uma tabela a partir do byte 64 | Usar 58, a confirmar em leitura |
-| Conteúdo do comando `0x0a` | O cloudglides descreve uma cor por tecla, com 4 bytes cada. O keylux descreve uma cor única para o teclado. O daschinmoy21 e o aula-f75-linux-control descrevem a paleta dos efeitos, com 3 bytes por cor | Tratar como paleta, a confirmar |
+| Posição do brilho | f75-studio, f75-macos-app e aula-f75-linux-control usam o byte 58 para a cor fixa. O cloudglides documenta uma tabela a partir do byte 64 | Usar 58. A leitura mostrou pares de brilho e velocidade a partir desse byte |
+| Conteúdo do comando `0x0a` | O cloudglides descreve uma cor por tecla, com 4 bytes cada. O keylux descreve uma cor única para o teclado. O daschinmoy21 e o aula-f75-linux-control descrevem a paleta dos efeitos, com 3 bytes por cor | Paleta, confirmado em leitura |
 | Alcance da cor | O aula-f75-linux-control altera só a cor do efeito em uso. O daschinmoy21 altera as 98 posições da paleta | Alterar só a cor fixa; se não bastar, parar e reavaliar |
 | Paleta com os LEDs desligados | O cloudglides relata que o conteúdo gravado com o efeito `0` é descartado e lido como zeros | Verificar; se confirmado, ligar antes de gravar a cor |
 | Ligar e desligar | As fontes usam o efeito `0`. Brilho `0` seria uma alternativa, sem teste relatado | Usar o efeito `0`, a confirmar |
@@ -288,6 +300,16 @@ Só avançar para o passo seguinte se o anterior tiver o resultado esperado.
 2. Ler a configuração e a paleta duas vezes e comparar.
 3. Conferir se efeito e brilho correspondem ao que o teclado mostra.
 4. Salvar um backup local dos dois blocos.
+
+A ferramenta `probe` executa esses passos. Sem argumentos, ela só mostra o que
+seria enviado:
+
+```sh
+cargo run -p gf75-core --example probe
+cargo run -p gf75-core --example probe -- --executar
+```
+
+O backup fica em `backups/`, que o git ignora.
 
 ### Gravação ([#5](https://github.com/vinicgobbi/gf75/issues/5))
 
