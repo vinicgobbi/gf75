@@ -13,7 +13,7 @@ name = "gf75"
 path = "src/main.rs"
 
 [dependencies]
-adw = { package = "libadwaita", version = "0.9", features = ["v1_6"] }
+adw = { package = "libadwaita", version = "0.9", features = ["v1_5"] }
 ashpd = { version = "0.14", default-features = false, features = ["async-io", "background", "settings"] }
 gf75-core = { path = "../gf75-core" }
 gtk = { package = "gtk4", version = "0.11", features = ["v4_10"] }

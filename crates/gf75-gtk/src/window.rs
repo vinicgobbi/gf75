@@ -300,15 +300,26 @@ fn message_page(status: &Status) -> adw::StatusPage {
         ),
         Status::Reading => {
             let page = message("", "Lendo o teclado…", "");
-            page.set_paintable(Some(&adw::SpinnerPaintable::new(Some(&page))));
+            let spinner = gtk::Spinner::builder()
+                .spinning(true)
+                .width_request(32)
+                .height_request(32)
+                .halign(gtk::Align::Center)
+                .build();
+            page.set_child(Some(&spinner));
             page
         }
         Status::NoPermission => {
             let page = message(
                 "dialog-password-symbolic",
                 "Sem acesso ao teclado",
-                "O teclado está conectado, mas falta a regra do sistema que libera o acesso. \
-                 Depois de instalá-la, desconecte e reconecte o cabo.",
+                if ashpd::is_sandboxed() {
+                    "O teclado está conectado, mas falta a regra do sistema que libera o acesso. \
+                     O Flatpak não pode instalá-la: siga as instruções e depois reconecte o cabo."
+                } else {
+                    "O teclado está conectado, mas falta a regra do sistema que libera o acesso. \
+                     Depois de instalá-la, desconecte e reconecte o cabo."
+                },
             );
             page.set_child(Some(&buttons(&[
                 ("Ver Instruções", "win.permission-help", true),
