@@ -570,8 +570,8 @@ impl Controls {
         self.power.set_active(on);
         self.power.set_subtitle(if on && style.is_none() {
             tr(
-                "The keyboard is in a mode gf75 does not control. Choosing an effect or a color replaces it.",
-                "O teclado está em um modo que o gf75 não controla. Escolher um efeito ou uma cor o substitui.",
+                "The keyboard is in a mode GF75 does not control. Choosing an effect or a color replaces it.",
+                "O teclado está em um modo que o GF75 não controla. Escolher um efeito ou uma cor o substitui.",
             )
         } else {
             ""

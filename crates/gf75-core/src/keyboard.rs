@@ -32,11 +32,11 @@ pub enum Mode {
     Fixed,
     /// Um dos efeitos nativos validados.
     Effect(Effect),
-    /// Efeito não validado ou cores por tecla, fora do controle do gf75.
+    /// Efeito não validado ou cores por tecla, fora do controle do GF75.
     Other,
 }
 
-/// O que o gf75 pode mostrar nos LEDs.
+/// O que o GF75 pode mostrar nos LEDs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Style {
     Fixed,
@@ -98,7 +98,7 @@ impl Lighting {
         }
     }
 
-    /// Efeito aceso agora, se for um dos que o gf75 controla.
+    /// Efeito aceso agora, se for um dos que o GF75 controla.
     pub fn style(&self) -> Option<Style> {
         match self.mode {
             Mode::Fixed => Some(Style::Fixed),

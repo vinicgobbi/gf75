@@ -408,7 +408,7 @@ impl Palette {
         (1..=6).find(|&index| self.color(effect, index) == Some(color))
     }
 
-    /// Cor na posição que o gf75 usa para a cor livre. De fábrica, vermelho.
+    /// Cor na posição que o GF75 usa para a cor livre. De fábrica, vermelho.
     pub fn custom_slot(&self) -> Rgb {
         Rgb::new(self.0[21], self.0[22], self.0[23])
     }

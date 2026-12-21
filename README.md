@@ -1,4 +1,4 @@
-# gf75
+# GF75
 
 *[English](#english)*
 
@@ -6,7 +6,7 @@ Aplicativo nativo para Linux que controla a iluminação RGB do teclado
 **Epomaker x Aula F75**, com sincronização com a cor de destaque (accent color)
 do GNOME. Escrito em Rust com GTK4 e libadwaita.
 
-![Janela principal do gf75, com as opções de efeito, cor, brilho e velocidade](data/screenshots/principal.png)
+![Janela principal do GF75, com as opções de efeito, cor, brilho e velocidade](data/screenshots/principal.png)
 
 ## Recursos
 
@@ -43,7 +43,7 @@ do GNOME. Escrito em Rust com GTK4 e libadwaita.
 
 ## Segurança
 
-O gf75 não altera firmware nem envia comandos de bootloader. Somente comandos de
+O GF75 não altera firmware nem envia comandos de bootloader. Somente comandos de
 iluminação documentados e validados são usados, sem necessidade de root. Veja o
 [protocolo](docs/protocolo.md).
 
@@ -180,12 +180,12 @@ Projeto independente, sem vínculo com Epomaker ou Aula.
 
 ## English
 
-gf75 is a native Linux app that controls the RGB lighting of the **Epomaker x Aula F75**
+GF75 is a native Linux app that controls the RGB lighting of the **Epomaker x Aula F75**
 keyboard and can keep it in sync with the GNOME accent color. The interface is available
 in English and Brazilian Portuguese.
 
 It offers a solid color and 14 of the keyboard's own effects, with brightness and speed.
-Ten of them accept any color. The other four use their own colors, which gf75 never
+Ten of them accept any color. The other four use their own colors, which GF75 never
 changes.
 
 Lighting can only be changed over the USB cable. The 2.4 GHz receiver and Bluetooth are

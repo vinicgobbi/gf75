@@ -5,13 +5,13 @@
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>GPL-3.0-or-later</project_license>
 
-  <name>gf75</name>
+  <name>GF75</name>
   <summary>Control the lighting of the Aula F75 keyboard</summary>
   <summary xml:lang="pt_BR">Controle a iluminação do teclado Aula F75</summary>
 
   <description>
-    <p>gf75 controls the RGB lighting of the Epomaker x Aula F75 keyboard and can keep it in sync with the accent color of your desktop.</p>
-    <p xml:lang="pt_BR">O gf75 controla a iluminação RGB do teclado Epomaker x Aula F75 e pode mantê-la igual à cor de destaque do sistema.</p>
+    <p>GF75 controls the RGB lighting of the Epomaker x Aula F75 keyboard and can keep it in sync with the accent color of your desktop.</p>
+    <p xml:lang="pt_BR">O GF75 controla a iluminação RGB do teclado Epomaker x Aula F75 e pode mantê-la igual à cor de destaque do sistema.</p>
     <ul>
       <li>Preset colors and a free color picker</li>
       <li xml:lang="pt_BR">Cores predefinidas e escolha livre de cor</li>
