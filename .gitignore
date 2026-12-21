@@ -1,0 +1,10 @@
+/target/
+*.swp
+.idea/
+.vscode/
+.env
+
+# Capturas e backups do teclado podem conter dados de digitação ou do dispositivo
+*.pcap
+*.pcapng
+/backups/
