@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use crate::protocol::{Config, Palette, REPORT_LEN, ReadCommand, Signature, WriteCommand};
+use crate::protocol::{
+    Config, EffectAccess, Palette, REPORT_LEN, ReadCommand, Signature, WriteCommand,
+};
+use crate::protocol::{MULTICOLOR, Report};
 use crate::transport::{DeviceNode, HidTransport, Transport};
-use crate::{Error, Rgb, protocol::FixedColor, protocol::Report};
+use crate::{Effect, Error, Rgb};
 
 /// Tentativas de uma mesma leitura. Gravações nunca são repetidas.
 const READ_ATTEMPTS: usize = 3;
@@ -12,6 +15,7 @@ pub struct Keyboard {
     transport: Box<dyn Transport>,
     rejected_replies: Vec<Error>,
     read_attempts: usize,
+    effects: EffectAccess,
 }
 
 /// Estado da iluminação em um dado momento.
@@ -26,11 +30,49 @@ pub struct Snapshot {
 pub enum Mode {
     Off,
     Fixed,
-    /// Outro efeito do firmware ou cores por tecla, fora do controle do gf75.
+    /// Um dos efeitos nativos validados.
+    Effect(Effect),
+    /// Efeito não validado ou cores por tecla, fora do controle do gf75.
     Other,
 }
 
-/// Resumo da iluminação. Cor e brilho são sempre os da cor fixa.
+/// O que o gf75 pode mostrar nos LEDs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Style {
+    Fixed,
+    Effect(Effect),
+}
+
+impl Style {
+    const fn number(self) -> u8 {
+        match self {
+            Self::Fixed => 1,
+            Self::Effect(effect) => effect.number(),
+        }
+    }
+
+    /// `false` nos efeitos com padrão de cores próprio.
+    pub const fn accepts_color(self) -> bool {
+        match self {
+            Self::Fixed => true,
+            Self::Effect(effect) => effect.accepts_color(),
+        }
+    }
+}
+
+/// Ajustes guardados de um efeito.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Settings {
+    /// `None` no modo multicolorido ou com padrão de cores próprio.
+    pub color: Option<Rgb>,
+    /// De 0 a 9.
+    pub brightness: u8,
+    /// De 0, mais lenta, a 4.
+    pub speed: u8,
+}
+
+/// Resumo da iluminação. Cor e brilho são sempre os da cor fixa; os dos efeitos
+/// ficam em `effects`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Lighting {
     pub mode: Mode,
@@ -40,15 +82,46 @@ pub struct Lighting {
     pub brightness: u8,
     /// Cor guardada em [`Palette::custom_slot`], mesmo que não esteja em uso.
     pub custom_slot: Rgb,
+    /// Ajustes dos efeitos nativos, a partir do 2. Use [`Self::settings`].
+    pub effects: [Settings; 17],
+}
+
+impl Lighting {
+    pub fn settings(&self, style: Style) -> Settings {
+        match style {
+            Style::Fixed => Settings {
+                color: self.color,
+                brightness: self.brightness,
+                speed: 0,
+            },
+            Style::Effect(effect) => self.effects[usize::from(effect.number()) - 2],
+        }
+    }
+
+    /// Efeito aceso agora, se for um dos que o gf75 controla.
+    pub fn style(&self) -> Option<Style> {
+        match self.mode {
+            Mode::Fixed => Some(Style::Fixed),
+            Mode::Effect(effect) => Some(Style::Effect(effect)),
+            Mode::Off | Mode::Other => None,
+        }
+    }
 }
 
 /// Ajustes a aplicar juntos. `None` mantém o que está no teclado.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Change {
     pub power: Option<bool>,
+    /// A que efeito os ajustes se referem. Sem ele, valem para o que está aceso ou,
+    /// se não houver um conhecido, para a cor fixa.
+    pub style: Option<Style>,
     pub color: Option<Rgb>,
+    /// Usa várias cores no efeito, em vez de `color`. Não vale para a cor fixa.
+    pub multicolor: bool,
     /// De 0 a 9.
     pub brightness: Option<u8>,
+    /// De 0 a 4. Não muda nada na cor fixa.
+    pub speed: Option<u8>,
 }
 
 impl Change {
@@ -57,11 +130,21 @@ impl Change {
     }
 
     /// Junta dois pedidos; onde ambos ajustam o mesmo item, vale o mais novo.
+    /// Ajustes de um efeito não passam para outro.
     pub fn then(self, newer: Self) -> Self {
+        let power = newer.power.or(self.power);
+        if newer.style.is_some() && newer.style != self.style {
+            return Self { power, ..newer };
+        }
+        let recolored = newer.color.is_some() || newer.multicolor;
+        let colors = if recolored { newer } else { self };
         Self {
-            power: newer.power.or(self.power),
-            color: newer.color.or(self.color),
+            power,
+            style: self.style,
+            color: colors.color,
+            multicolor: colors.multicolor,
             brightness: newer.brightness.or(self.brightness),
+            speed: newer.speed.or(self.speed),
         }
     }
 }
@@ -69,13 +152,27 @@ impl Change {
 impl Snapshot {
     pub fn lighting(&self) -> Lighting {
         let Self { config, palette } = self;
+        let mut effects = [Settings::default(); 17];
+        for (effect, settings) in Effect::all().zip(&mut effects) {
+            let number = effect.number();
+            *settings = Settings {
+                color: config
+                    .color_index(number)
+                    .filter(|_| effect.accepts_color())
+                    .and_then(|index| palette.color(number, index)),
+                brightness: config.brightness(number).unwrap_or_default(),
+                speed: config.speed(number).unwrap_or_default(),
+            };
+        }
         Lighting {
-            mode: if config.is_fixed() {
-                Mode::Fixed
-            } else if !config.is_per_key() && config.effect() == 0 {
-                Mode::Off
-            } else {
-                Mode::Other
+            effects,
+            mode: match config.effect() {
+                _ if config.is_per_key() => Mode::Other,
+                0 => Mode::Off,
+                1 => Mode::Fixed,
+                number => Effect::new(number)
+                    .filter(|effect| effect.is_validated())
+                    .map_or(Mode::Other, Mode::Effect),
             },
             color: config
                 .color_index(1)
@@ -86,32 +183,94 @@ impl Snapshot {
     }
 }
 
-impl Keyboard {
-    /// Aplica vários ajustes de uma vez, gravando só o que mudou.
-    ///
-    /// Uma cor liga os LEDs, a não ser que `power` peça o contrário. Se ela já
-    /// existir na paleta, só é selecionada. Senão, ocupa a posição de
-    /// [`Palette::custom_slot`]; guarde o valor anterior para poder devolvê-lo
-    /// com [`Self::restore_custom_slot`].
-    pub fn change(&mut self, change: &Change) -> Result<(), Error> {
-        if change.is_empty() {
-            return Ok(());
+impl Snapshot {
+    /// Mesmo estado com os ajustes de `change` na cor fixa.
+    fn with_fixed_change(&self, change: &Change) -> Result<Self, Error> {
+        if change.multicolor {
+            return Err(Error::InvalidEffectColor {
+                effect: Style::Fixed.number(),
+                index: MULTICOLOR,
+            });
         }
-        let current = self.snapshot()?;
-        let mut next = current.clone();
+        let mut next = self.clone();
         if let Some(color) = change.color {
-            let position = current.palette.find_factory(color).unwrap_or_else(|| {
-                next.palette = current.palette.with_first_fixed_color(color);
-                FixedColor::First
+            let position = self.palette.find_factory(1, color).unwrap_or_else(|| {
+                next.palette = self.palette.with_first_fixed_color(color);
+                0
             });
             next.config = next.config.with_palette_color(position);
         }
         if let Some(level) = change.brightness {
             next.config = next.config.with_fixed_brightness(level)?;
         }
+        Ok(next)
+    }
+
+    /// Mesmo estado com os ajustes de `change` no efeito. A cor também o seleciona.
+    fn with_effect_change(&self, effect: Effect, change: &Change) -> Result<Self, Error> {
+        let mut next = self.clone();
+        if change.multicolor {
+            next.config = next.config.with_effect_color(effect, MULTICOLOR)?;
+        } else if let Some(color) = change.color {
+            let position = match self.palette.find_factory(effect.number(), color) {
+                Some(position) => position,
+                None => {
+                    next.palette = self.palette.with_first_effect_color(effect, color)?;
+                    0
+                }
+            };
+            next.config = next.config.with_effect_color(effect, position)?;
+        }
+        if let Some(level) = change.brightness {
+            next.config = next.config.with_effect_brightness(effect, level)?;
+        }
+        if let Some(speed) = change.speed {
+            next.config = next.config.with_effect_speed(effect, speed)?;
+        }
+        Ok(next)
+    }
+}
+
+impl Config {
+    fn with_style(&self, style: Style) -> Self {
+        match style {
+            Style::Fixed => self.with_fixed_effect(),
+            Style::Effect(effect) => self.with_native_effect(effect),
+        }
+    }
+}
+
+impl Keyboard {
+    /// Aplica vários ajustes de uma vez, gravando só o que mudou.
+    ///
+    /// Uma cor ou um efeito liga os LEDs, a não ser que `power` peça o contrário.
+    /// Se a cor já existir na paleta, só é selecionada. Senão, ocupa a primeira
+    /// posição do efeito. A da cor fixa é a de [`Palette::custom_slot`]; guarde o
+    /// valor anterior para poder devolvê-lo com [`Self::restore_custom_slot`].
+    ///
+    /// Desligar junto com ajustes de um efeito nativo só desliga.
+    pub fn change(&mut self, change: &Change) -> Result<(), Error> {
+        if change.is_empty() {
+            return Ok(());
+        }
+        let current = self.snapshot()?;
+        let style = change
+            .style
+            .or_else(|| current.lighting().style())
+            .unwrap_or(Style::Fixed);
+        let mut next = match style {
+            Style::Fixed => current.with_fixed_change(change)?,
+            Style::Effect(effect) => current.with_effect_change(effect, change)?,
+        };
         match change.power {
-            Some(true) => next.config = next.config.with_fixed_effect(),
+            // Os ajustes de um efeito só podem ser gravados com ele aceso.
+            Some(false) if style != Style::Fixed => {
+                next.clone_from(&current);
+                next.config = next.config.with_leds_off();
+            }
             Some(false) => next.config = next.config.with_leds_off(),
+            Some(true) => next.config = next.config.with_style(style),
+            None if change.style.is_some() => next.config = next.config.with_style(style),
             None => {}
         }
         self.apply(&current, &next)
@@ -120,6 +279,7 @@ impl Keyboard {
     /// Mostra a cor em todas as teclas, ligando os LEDs se preciso.
     pub fn set_color(&mut self, color: Rgb) -> Result<(), Error> {
         self.change(&Change {
+            style: Some(Style::Fixed),
             color: Some(color),
             ..Change::default()
         })
@@ -160,17 +320,25 @@ impl Keyboard {
 
     /// Leva o teclado de um estado a outro, gravando só o que mudou.
     ///
-    /// A paleta só é gravada com a cor fixa ativa: há relato de que o teclado a
-    /// descarta com os LEDs desligados.
+    /// A paleta só é gravada com a cor fixa ou um efeito validado aceso: há relato
+    /// de que o teclado a descarta com os LEDs desligados.
     fn apply(&mut self, current: &Snapshot, next: &Snapshot) -> Result<(), Error> {
         let mut config = current.config.clone();
         if current.palette != next.palette {
-            let fixed = config.with_fixed_effect();
-            self.replace(WriteCommand::Config, &config.0, &fixed.0)?;
-            config = fixed;
+            if current.lighting().style().is_none() {
+                let fixed = config.with_fixed_effect();
+                self.replace(WriteCommand::Config, &config.0, &fixed.0)?;
+                config = fixed;
+            }
             self.replace(WriteCommand::Palette, &current.palette.0, &next.palette.0)?;
         }
-        self.replace(WriteCommand::Config, &config.0, &next.config.0)
+        let effects = self.effects;
+        if effects == EffectAccess::Validated {
+            self.effects = EffectAccess::Returning([current.config.0[9], current.config.0[10]]);
+        }
+        let result = self.replace(WriteCommand::Config, &config.0, &next.config.0);
+        self.effects = effects;
+        result
     }
 
     /// Grava e confere, se houver diferença.
@@ -196,6 +364,7 @@ impl Keyboard {
             transport,
             rejected_replies: Vec::new(),
             read_attempts: READ_ATTEMPTS,
+            effects: EffectAccess::Validated,
         };
         let signature = Signature(keyboard.read(ReadCommand::Signature)?);
         if signature != Signature::F75 {
@@ -215,6 +384,12 @@ impl Keyboard {
     /// Desliga as releituras: a primeira resposta malformada vira erro.
     pub fn disable_read_retries(&mut self) {
         self.read_attempts = 1;
+    }
+
+    /// Libera os efeitos nativos ainda não testados. Só para a ferramenta que os
+    /// valida no teclado de referência.
+    pub fn allow_unvalidated_effects(&mut self) {
+        self.effects = EffectAccess::All;
     }
 
     /// Respostas malformadas descartadas até agora, para diagnóstico.
@@ -257,7 +432,7 @@ impl Keyboard {
         current: &[u8; N],
         next: &[u8; N],
     ) -> Result<(), Error> {
-        let request = command.request(current, next)?;
+        let request = command.request(current, next, self.effects)?;
         self.transport.write(&request)?;
         if self.read::<N>(command.read_back())? != *next {
             return Err(Error::VerifyFailed(command));
@@ -301,6 +476,7 @@ mod tests {
     use std::{cell::RefCell, collections::VecDeque, rc::Rc};
 
     use super::*;
+    use crate::Effect;
 
     /// Teclado simulado: entrega as respostas na ordem e registra os pedidos.
     struct Simulated {
@@ -583,6 +759,31 @@ mod tests {
     }
 
     #[test]
+    fn efeito_nao_validado_exige_liberacao_e_volta_ao_backup() {
+        let (mut keyboard, writes) = with_memory(config(9), false);
+        let base = keyboard.config().unwrap();
+        let effect = Effect::all().find(|effect| !effect.is_validated()).unwrap();
+        let selected = base.with_native_effect(effect);
+        assert!(matches!(
+            keyboard.write_config(&selected),
+            Err(Error::ProtectedByte { offset: 10, .. })
+        ));
+        assert!(writes.borrow().is_empty());
+
+        keyboard.allow_unvalidated_effects();
+        keyboard.write_config(&selected).unwrap();
+        let adjusted = selected
+            .with_effect_brightness(effect, 3)
+            .and_then(|config| config.with_effect_speed(effect, 4))
+            .and_then(|config| config.with_effect_color(effect, 2))
+            .unwrap();
+        keyboard.write_config(&adjusted).unwrap();
+        keyboard.write_config(&base).unwrap();
+        assert_eq!(keyboard.config().unwrap(), base);
+        assert_eq!(commands(&writes), [0x04; 3]);
+    }
+
+    #[test]
     fn nao_grava_sobre_leitura_invalida() {
         let (mut keyboard, writes) = with_memory(ReadCommand::Config.request().to_vec(), false);
         let mut bytes = [0; 128];
@@ -637,8 +838,9 @@ mod tests {
             0x00ffff,
             0xffffff,
         ];
-        for (index, color) in colors.iter().enumerate() {
-            let start = 8 + 21 + 3 * index;
+        // As mesmas sete cores em todos os efeitos, como no teclado de referência.
+        for (index, color) in colors.iter().cycle().take(23 * 7).enumerate() {
+            let start = 8 + 3 * index;
             palette[start..start + 3].copy_from_slice(&color.to_be_bytes()[1..]);
         }
         let writes = Sent::default();
@@ -662,18 +864,15 @@ mod tests {
         for (fields, mode, color) in [
             (&[][..], Mode::Fixed, yellow),
             (&[(10, 0)], Mode::Off, yellow),
-            (&[(10, 6)], Mode::Other, yellow),
+            (&[(10, 6)], Mode::Effect(effect(6)), yellow),
+            (&[(10, 9)], Mode::Other, yellow),
             (&[(9, 1), (10, 21)], Mode::Other, yellow),
             (&[(59, 0x37)], Mode::Fixed, None),
         ] {
             let (mut keyboard, _) = factory(fields);
-            let expected = Lighting {
-                mode,
-                color,
-                brightness: 9,
-                custom_slot: RED,
-            };
-            assert_eq!(lighting(&mut keyboard), expected, "{fields:?}");
+            let state = lighting(&mut keyboard);
+            assert_eq!((state.mode, state.color), (mode, color), "{fields:?}");
+            assert_eq!((state.brightness, state.custom_slot), (9, RED));
         }
     }
 
@@ -722,12 +921,18 @@ mod tests {
 
     #[test]
     fn cor_livre_liga_os_leds_antes_da_paleta() {
-        for fields in [&[(10, 0)][..], &[(10, 6)], &[(9, 1), (10, 21)]] {
+        for (fields, expected) in [
+            (&[(10, 0)][..], &[0x04, 0x0a, 0x04][..]),
+            (&[(9, 1), (10, 21)], &[0x04, 0x0a, 0x04]),
+            (&[(10, 9)], &[0x04, 0x0a, 0x04]),
+            // Com um efeito validado aceso, a paleta já pode ser gravada.
+            (&[(10, 6)], &[0x0a, 0x04]),
+        ] {
             let (mut keyboard, writes) = factory(fields);
             keyboard.set_color(BLUE).unwrap();
             let state = lighting(&mut keyboard);
             assert_eq!((state.mode, state.color), (Mode::Fixed, Some(BLUE)));
-            assert_eq!(commands(&writes), [0x04, 0x0a, 0x04]);
+            assert_eq!(commands(&writes), expected, "{fields:?}");
         }
     }
 
@@ -749,7 +954,7 @@ mod tests {
 
     #[test]
     fn devolve_a_cor_original_mantendo_o_modo() {
-        for fields in [&[][..], &[(10, 0)], &[(10, 6)]] {
+        for fields in [&[][..], &[(10, 0)], &[(10, 6)], &[(9, 1), (10, 21)]] {
             let (mut keyboard, _) = factory(fields);
             let before = keyboard.snapshot().unwrap();
             let original = before.palette.custom_slot();
@@ -779,16 +984,13 @@ mod tests {
             power: Some(true),
             color: Some(BLUE),
             brightness: Some(4),
+            ..Change::default()
         };
         keyboard.change(&change).unwrap();
         assert_eq!(commands(&writes), [0x0a, 0x04]);
-        let expected = Lighting {
-            mode: Mode::Fixed,
-            color: Some(BLUE),
-            brightness: 4,
-            custom_slot: BLUE,
-        };
-        assert_eq!(lighting(&mut keyboard), expected);
+        let state = lighting(&mut keyboard);
+        assert_eq!((state.mode, state.color), (Mode::Fixed, Some(BLUE)));
+        assert_eq!((state.brightness, state.custom_slot), (4, BLUE));
 
         // Repetir os mesmos ajustes, ou não pedir nenhum, não grava.
         keyboard.change(&change).unwrap();
@@ -803,20 +1005,195 @@ mod tests {
             .change(&Change {
                 power: Some(false),
                 color: Some(BLUE),
-                brightness: None,
+                ..Change::default()
             })
             .unwrap();
         let state = lighting(&mut keyboard);
         assert_eq!((state.mode, state.color), (Mode::Off, Some(BLUE)));
     }
 
+    fn effect(number: u8) -> Effect {
+        Effect::new(number).unwrap()
+    }
+
+    fn on_effect(number: u8) -> Change {
+        Change {
+            style: Some(Style::Effect(effect(number))),
+            ..Change::default()
+        }
+    }
+
+    #[test]
+    fn seleciona_o_efeito_com_seus_ajustes() {
+        let (mut keyboard, writes) = factory(&[(68, 9), (69, 0x32)]);
+        let before = keyboard.snapshot().unwrap();
+        keyboard.change(&on_effect(6)).unwrap();
+        let mut expected = before.clone();
+        expected.config.0[10] = 6;
+        assert_eq!(keyboard.snapshot().unwrap(), expected, "mantém os ajustes");
+
+        let change = Change {
+            color: Some(GREEN),
+            brightness: Some(3),
+            speed: Some(4),
+            ..on_effect(6)
+        };
+        keyboard.change(&change).unwrap();
+        keyboard.change(&change).unwrap();
+        assert_eq!(commands(&writes), [0x04, 0x04]);
+        let state = lighting(&mut keyboard);
+        assert_eq!(state.mode, Mode::Effect(effect(6)));
+        let expected = Settings {
+            color: Some(GREEN),
+            brightness: 3,
+            speed: 4,
+        };
+        assert_eq!(state.settings(Style::Effect(effect(6))), expected);
+        assert_eq!(
+            (state.color, state.brightness),
+            (Some(Rgb::new(0xff, 0xff, 0)), 9)
+        );
+
+        keyboard
+            .change(&Change {
+                multicolor: true,
+                ..Change::default()
+            })
+            .unwrap();
+        assert_eq!(keyboard.config().unwrap().color_index(6), Some(7));
+    }
+
+    #[test]
+    fn cor_livre_no_efeito_usa_a_primeira_posicao_dele() {
+        for (fields, expected) in [
+            (&[(10, 6), (69, 0x32)][..], &[0x0a, 0x04][..]),
+            (&[(10, 6), (69, 0x30)], &[0x0a]),
+            (&[(10, 1), (69, 0x32)], &[0x0a, 0x04]),
+            (&[(10, 0), (69, 0x32)], &[0x04, 0x0a, 0x04]),
+        ] {
+            let (mut keyboard, writes) = factory(fields);
+            let before = keyboard.palette().unwrap();
+            keyboard
+                .change(&Change {
+                    color: Some(BLUE),
+                    ..on_effect(6)
+                })
+                .unwrap();
+            assert_eq!(commands(&writes), expected, "{fields:?}");
+            let after = keyboard.snapshot().unwrap();
+            assert_eq!(after.lighting().mode, Mode::Effect(effect(6)));
+            assert_eq!(
+                after.lighting().settings(Style::Effect(effect(6))).color,
+                Some(BLUE)
+            );
+            let changed: Vec<usize> = (0..512)
+                .filter(|&i| before.0[i] != after.palette.0[i])
+                .collect();
+            assert_eq!(changed, [126, 127, 128]);
+        }
+    }
+
+    #[test]
+    fn padrao_proprio_nunca_muda_de_cor() {
+        for number in [3, 15, 16, 17] {
+            let (mut keyboard, writes) = factory(&[(10, number)]);
+            for change in [
+                Change {
+                    color: Some(BLUE),
+                    ..on_effect(number)
+                },
+                Change {
+                    color: Some(GREEN),
+                    ..Change::default()
+                },
+                Change {
+                    multicolor: true,
+                    ..on_effect(number)
+                },
+            ] {
+                let result = keyboard.change(&change);
+                assert!(matches!(result, Err(Error::InvalidEffectColor { .. })));
+            }
+            assert!(writes.borrow().is_empty());
+            let change = Change {
+                brightness: Some(3),
+                speed: Some(1),
+                ..on_effect(number)
+            };
+            keyboard.change(&change).unwrap();
+            assert_eq!(commands(&writes), [0x04]);
+        }
+    }
+
+    #[test]
+    fn efeito_nao_validado_e_cor_fixa_multicolorida_sao_recusados() {
+        let (mut keyboard, writes) = factory(&[]);
+        for number in [9, 14, 18] {
+            assert!(keyboard.change(&on_effect(number)).is_err());
+        }
+        let multicolor = Change {
+            multicolor: true,
+            ..Change::default()
+        };
+        assert!(keyboard.change(&multicolor).is_err());
+        assert!(writes.borrow().is_empty());
+    }
+
+    #[test]
+    fn desligar_com_ajustes_de_efeito_so_desliga() {
+        for active in [1, 6] {
+            let (mut keyboard, _) = factory(&[(10, active)]);
+            let mut expected = keyboard.snapshot().unwrap();
+            expected.config.0[10] = 0;
+            keyboard
+                .change(&Change {
+                    power: Some(false),
+                    color: Some(BLUE),
+                    speed: Some(1),
+                    ..on_effect(6)
+                })
+                .unwrap();
+            assert_eq!(keyboard.snapshot().unwrap(), expected);
+        }
+    }
+
+    #[test]
+    fn ajustes_de_um_efeito_nao_passam_para_outro() {
+        let swirl = Change {
+            color: Some(BLUE),
+            speed: Some(1),
+            ..on_effect(6)
+        };
+        let brighter = Change {
+            brightness: Some(9),
+            ..on_effect(6)
+        };
+        let both = Change {
+            brightness: Some(9),
+            ..swirl
+        };
+        assert_eq!(swirl.then(brighter), both);
+        assert_eq!(swirl.then(on_effect(3)), on_effect(3));
+        let multicolor = Change {
+            multicolor: true,
+            ..on_effect(6)
+        };
+        assert_eq!(swirl.then(multicolor).color, None);
+        assert!(!multicolor.then(swirl).multicolor);
+        let off = Change {
+            power: Some(false),
+            ..Change::default()
+        };
+        assert_eq!(swirl.then(off).style, swirl.style);
+    }
+
     #[test]
     fn ajuste_invalido_nao_grava_nem_os_validos() {
         let (mut keyboard, writes) = factory(&[]);
         let result = keyboard.change(&Change {
-            power: None,
             color: Some(BLUE),
             brightness: Some(10),
+            ..Change::default()
         });
         assert_eq!(result, Err(Error::InvalidBrightness(10)));
         assert!(writes.borrow().is_empty());

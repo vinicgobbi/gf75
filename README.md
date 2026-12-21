@@ -6,15 +6,16 @@ Aplicativo nativo para Linux que controla a iluminação RGB do teclado
 **Epomaker x Aula F75**, com sincronização com a cor de destaque (accent color)
 do GNOME. Escrito em Rust com GTK4 e libadwaita.
 
-![Janela principal do gf75, com as opções de cor e brilho](data/screenshots/principal.png)
+![Janela principal do gf75, com as opções de efeito, cor, brilho e velocidade](data/screenshots/principal.png)
 
 ## Recursos
 
 - Detecção do teclado e do modo de conexão
-- Cores predefinidas e seletor de cor livre
+- Cor fixa e 14 efeitos do próprio teclado, com brilho e velocidade
+- Cores predefinidas, seletor de cor livre e modo multicolorido nos efeitos
 - Sincronização com o accent color do GNOME, via XDG Desktop Portal
 - Execução em segundo plano e início automático, ambos opcionais
-- Brilho e liga/desliga dos LEDs
+- Liga/desliga dos LEDs
 - Interface em português e em inglês, conforme o idioma do sistema
 
 ## Conexões
@@ -30,13 +31,15 @@ do GNOME. Escrito em Rust com GTK4 e libadwaita.
 - Funciona só com o Epomaker x Aula F75 (`258a:010c`). Outros modelos são recusados,
   mesmo os parecidos.
 - Foi testado em um único teclado.
-- Mostra uma cor fixa em todas as teclas. Os efeitos do próprio teclado continuam
-  disponíveis pelos atalhos dele, mas não pelo app.
-- Ao religar a iluminação pelo app, volta a cor fixa, não o efeito que estava em uso.
-- Uma cor que não esteja na paleta de fábrica ocupa, no teclado, o lugar do vermelho.
-  Para devolvê-lo, aplique **Vermelho** no app.
-- A sincronização não altera o teclado se a iluminação estiver desligada ou se um
-  efeito estiver em uso.
+- Quatro efeitos (Ciclo de Cores, Roda de Cores, Cachoeira e Círculos de Cores) usam
+  cores próprias, que o app nunca altera. Neles, só há brilho e velocidade.
+- Três efeitos do teclado não acenderam nos testes e não são oferecidos.
+- O teclado não guarda qual efeito estava em uso ao desligar a iluminação. Ao religar,
+  o app volta ao último que viu ou, se foi reaberto, ao último que aplicou.
+- Uma cor que não esteja na paleta de fábrica ocupa, no teclado, o lugar do vermelho
+  daquele efeito. Para devolvê-lo, aplique **Vermelho** no mesmo efeito.
+- A sincronização não altera o teclado se a iluminação estiver desligada ou se o
+  efeito em uso tiver cores próprias.
 
 ## Segurança
 
@@ -180,6 +183,10 @@ Projeto independente, sem vínculo com Epomaker ou Aula.
 gf75 is a native Linux app that controls the RGB lighting of the **Epomaker x Aula F75**
 keyboard and can keep it in sync with the GNOME accent color. The interface is available
 in English and Brazilian Portuguese.
+
+It offers a solid color and 14 of the keyboard's own effects, with brightness and speed.
+Ten of them accept any color. The other four use their own colors, which gf75 never
+changes.
 
 Lighting can only be changed over the USB cable. The 2.4 GHz receiver and Bluetooth are
 detected, but not controlled. The app never touches the firmware.

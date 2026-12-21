@@ -6,6 +6,8 @@
 //! abrir o teclado. Cada passo exige que o teclado esteja no estado do backup;
 //! `restaurar` volta a esse estado.
 
+mod backup;
+
 use std::error::Error;
 use std::process::ExitCode;
 
@@ -40,7 +42,7 @@ fn main() -> ExitCode {
 }
 
 fn run(step: &str, backup: &str, execute: bool) -> Result<()> {
-    let base = load(backup)?;
+    let base = backup::load(backup)?;
     let writes = writes(step, &base)?;
     if step == "restaurar" {
         println!("Restaurar o backup (só grava os blocos diferentes).");
@@ -59,6 +61,8 @@ fn run(step: &str, backup: &str, execute: bool) -> Result<()> {
     }
     keyboard.disable_read_retries();
     let result = if step == "restaurar" {
+        // Também desfaz um teste de efeito interrompido.
+        keyboard.allow_unvalidated_effects();
         restore(&mut keyboard, &base)
     } else {
         apply(&mut keyboard, &base, &writes)
@@ -145,28 +149,4 @@ fn describe(write: &Write, base: &Snapshot) {
     if !changed {
         println!("  conteúdo igual ao backup");
     }
-}
-
-fn load(path: &str) -> Result<Snapshot> {
-    let text = std::fs::read_to_string(path)?;
-    let field = |name: &str| {
-        text.lines()
-            .find_map(|line| line.strip_prefix(name)?.strip_prefix('='))
-            .ok_or_else(|| format!("campo {name} ausente no backup"))
-    };
-    Ok(Snapshot {
-        config: Config::from_bytes(decode(field("configuracao")?)?)?,
-        palette: Palette::from_bytes(decode(field("paleta")?)?)?,
-    })
-}
-
-fn decode<const N: usize>(text: &str) -> Result<[u8; N]> {
-    if !text.is_ascii() || text.len() != 2 * N {
-        return Err("tamanho inválido no backup".into());
-    }
-    let mut bytes = [0; N];
-    for (index, byte) in bytes.iter_mut().enumerate() {
-        *byte = u8::from_str_radix(&text[2 * index..2 * index + 2], 16)?;
-    }
-    Ok(bytes)
 }
