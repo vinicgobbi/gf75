@@ -424,10 +424,10 @@ impl KeyboardPreview {
         unit: f32,
         color: &gdk::RGBA,
     ) {
-        let inset = 0.12 * unit;
+        let inset = 0.1 * unit;
         let layout = self.create_pango_layout(Some(text));
         let mut font = layout.context().font_description().unwrap_or_default();
-        font.set_absolute_size(f64::from(0.22 * unit) * f64::from(pango::SCALE));
+        font.set_absolute_size(f64::from(0.25 * unit) * f64::from(pango::SCALE));
         layout.set_font_description(Some(&font));
         layout.set_width(((cap.width() - 2.0 * inset).max(0.0) * pango::SCALE as f32) as i32);
         layout.set_ellipsize(pango::EllipsizeMode::End);
@@ -475,7 +475,8 @@ fn border(snapshot: &gtk::Snapshot, outline: &gsk::RoundedRect, color: &gdk::RGB
     snapshot.append_border(outline, &[width; 4], &[*color; 4]);
 }
 
-/// Texto para leitores de tela, como "Todas as teclas em #3584E4, brilho 100%".
+/// Texto para leitores de tela, como "Todas as teclas em azul, brilho 100%". Uma
+/// cor fora das predefinidas aparece em hexadecimal.
 fn describe_frame(frame: &Frame) -> String {
     if frame.accuracy == Accuracy::Unknown {
         return tr(
@@ -494,7 +495,8 @@ fn describe_frame(frame: &Frame) -> String {
         format!(
             "{} {}, {} {percent}%",
             tr("All keys in", "Todas as teclas em"),
-            first.color,
+            crate::controls::color_name(first.color)
+                .map_or_else(|| first.color.to_string(), str::to_lowercase),
             tr("brightness", "brilho"),
         )
     } else {
@@ -606,6 +608,12 @@ pub mod tests {
         widget.set_scene(StaticScene::new(lighting(Mode::Fixed, Some(BLUE), 9)));
         assert!(!widget.is_animating());
         assert!(description(&widget).contains("#3584E4"));
+        widget.set_scene(StaticScene::new(lighting(
+            Mode::Fixed,
+            Some(Rgb::new(0xff, 0, 0)),
+            9,
+        )));
+        assert!(description(&widget).contains(&tr("Red", "Vermelho").to_lowercase()));
         widget.set_scene(StaticScene::new(lighting(Mode::Off, Some(BLUE), 9)));
         assert_eq!(
             description(&widget),

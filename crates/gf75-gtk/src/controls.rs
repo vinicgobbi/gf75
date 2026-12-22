@@ -31,6 +31,14 @@ const PRESETS: [((&str, &str), Rgb); 10] = [
     (("White", "Branco"), Rgb::new(0xff, 0xff, 0xff)),
 ];
 
+/// Nome de uma das cores predefinidas, no idioma em uso.
+pub fn color_name(color: Rgb) -> Option<&'static str> {
+    PRESETS
+        .iter()
+        .find(|(_, preset)| *preset == color)
+        .map(|((english, portuguese), _)| tr(english, portuguese))
+}
+
 /// Amostra do modo multicolorido.
 const RAINBOW: [Rgb; 6] = [
     Rgb::new(0xff, 0x00, 0x00),
