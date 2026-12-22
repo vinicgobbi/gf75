@@ -1035,6 +1035,8 @@ mod tests {
             ("efeito-cores-proprias", effect(15)),
             ("estreita-pendente", Status::Ready(lighting)),
             ("pendente", Status::Ready(lighting)),
+            ("estreita-alta", effect(6)),
+            ("larga", effect(6)),
             (
                 "claro",
                 Status::Ready(Lighting {
@@ -1081,15 +1083,16 @@ mod tests {
             }
             let window = adw::Window::builder()
                 .title("GF75")
-                .default_width(if name.starts_with("estreita") {
-                    360
-                } else {
-                    480
+                .default_width(match name {
+                    "larga" => 1200,
+                    _ if name.starts_with("estreita") => 360,
+                    _ => 480,
                 })
-                .default_height(if name.starts_with("estreita") {
-                    360
-                } else {
-                    700
+                .default_height(match name {
+                    "larga" => 800,
+                    "estreita-alta" => 900,
+                    _ if name.starts_with("estreita") => 360,
+                    _ => 700,
                 })
                 .content(&content.view())
                 .build();
