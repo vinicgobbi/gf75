@@ -5,6 +5,7 @@
 //! O protocolo e os comandos permitidos estão em `docs/protocolo.md`. A API
 //! pública não oferece envio de bytes arbitrários.
 
+mod audio;
 mod color;
 mod detect;
 mod direct;
@@ -17,6 +18,7 @@ mod preview;
 mod protocol;
 mod transport;
 
+pub use audio::{Analyzer, AudioError, AudioSource, BANDS, Capture, Levels, SILENCE_DB};
 pub use color::Rgb;
 pub use detect::{Connection, Watcher};
 pub use direct::{DEFAULT_FRAME_RATE, MAX_FRAME_RATE};
