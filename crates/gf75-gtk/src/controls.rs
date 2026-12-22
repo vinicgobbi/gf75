@@ -481,6 +481,12 @@ impl Controls {
         self.render();
     }
 
+    /// Estado a mostrar enquanto o teclado não estiver conectado.
+    pub fn set_known(&self, lighting: Lighting) {
+        self.draft.borrow_mut().set_known(lighting);
+        self.render();
+    }
+
     /// Oferece ajustes para aplicar, sem gravar. Só valem os que diferem do teclado.
     pub fn offer(&self, change: Change) {
         self.draft.borrow_mut().set_edits(change);

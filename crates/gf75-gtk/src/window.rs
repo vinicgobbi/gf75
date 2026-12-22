@@ -5,7 +5,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use adw::prelude::*;
-use gf75_core::Change;
+use gf75_core::{Change, Lighting};
 use gtk::{gio, glib};
 
 use crate::accent::Accent;
@@ -73,6 +73,12 @@ impl Content {
             sync_timer: RefCell::default(),
             apply,
         });
+        content.controls.set_known(
+            content
+                .preferences
+                .last_lighting()
+                .unwrap_or_else(Lighting::fallback),
+        );
         // Descartar a última escolha oferecida é o mesmo que ficar com a atual.
         let weak = Rc::downgrade(&content);
         content.controls.discard.connect_clicked(move |_| {
@@ -94,6 +100,7 @@ impl Content {
                 self.controls.apply.set_visible(true);
                 self.preferences
                     .remember_original_slot(lighting.custom_slot);
+                self.preferences.save_lighting(lighting);
                 if !self.offered.replace(true) {
                     self.offer_last_choice();
                 }
