@@ -1,3 +1,21 @@
+## v0.4.0 (2026-12-22)
+
+### Novidades
+
+- **interface**: mantém a prévia e os controles sem o teclado
+- **interface**: guarda o último estado lido do teclado
+- **core**: mostra o último estado conhecido sem o teclado
+- **interface**: adiciona Descartar e o aviso de ajustes pendentes
+- **interface**: adiciona o widget de prévia do teclado
+- **core**: calcula a prévia de cada tecla a partir do estado em edição
+- **core**: descreve o layout do F75 em arquivo de dados
+
+### Correções
+
+- **gtk**: encurta o aviso de teclado desconectado
+- **gtk**: melhora a leitura da prévia
+- **core**: ajusta a fileira de baixo do layout do F75
+
 ## v0.3.0 (2026-12-22)
 
 ### Novidades
