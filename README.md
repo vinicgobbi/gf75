@@ -31,7 +31,7 @@ do GNOME. Escrito em Rust com GTK4 e libadwaita.
 - Funciona só com o Epomaker x Aula F75 (`258a:010c`). Outros modelos são recusados,
   mesmo os parecidos.
 - Foi testado em um único teclado.
-- Quatro efeitos (Ciclo de Cores, Roda de Cores, Cachoeira e Círculos de Cores) usam
+- Quatro efeitos (Ciclo de cores, Roda de cores, Cachoeira e Círculos de cores) usam
   cores próprias, que o app nunca altera. Neles, só há brilho e velocidade.
 - Três efeitos do teclado não acenderam nos testes e não são oferecidos.
 - O teclado não guarda qual efeito estava em uso ao desligar a iluminação. Ao religar,
@@ -81,7 +81,7 @@ sudo make install
 
 Depois, desconecte e reconecte o cabo do teclado.
 
-Para remover, primeiro desligue **Iniciar com a Sessão** nas preferências do app e
+Para remover, primeiro desligue **Iniciar com a sessão** nas preferências do app e
 escolha **Encerrar** no menu. Em seguida:
 
 ```sh
@@ -129,7 +129,7 @@ modo com fio. Confira se ele aparece em `lsusb` como `258a:010c`.
 cabo. Se continuar, confira se o arquivo está em `/usr/lib/udev/rules.d/` ou em
 `/etc/udev/rules.d/` e se você está usando a sessão local, não uma sessão remota.
 
-**A opção "Usar Cor do Sistema" está desativada:** o sistema não informou uma cor de
+**A opção "Usar cor do sistema" está desativada:** o sistema não informou uma cor de
 destaque pelo XDG Desktop Portal. É preciso um ambiente com suporte, como o GNOME 47 ou
 mais recente. Este comando deve mostrar três números:
 
@@ -139,7 +139,7 @@ gdbus call --session --dest org.freedesktop.portal.Desktop \
   --method org.freedesktop.portal.Settings.ReadOne org.freedesktop.appearance accent-color
 ```
 
-**O app não inicia com a sessão:** desligue e ligue **Iniciar com a Sessão** nas
+**O app não inicia com a sessão:** desligue e ligue **Iniciar com a sessão** nas
 preferências. Isso é necessário se o programa mudou de lugar, por exemplo ao trocar a
 instalação manual pelo pacote.
 

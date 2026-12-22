@@ -34,7 +34,8 @@ fn main() -> glib::ExitCode {
     );
     app.add_action_entries([gio::ActionEntry::builder("quit")
         .activate(|app: &adw::Application, _, _| {
-            if !window::refuse_while_writing() {
+            let confirmed = app.clone();
+            if !window::hold_quit(move || confirmed.quit()) {
                 app.quit();
             }
         })
@@ -42,6 +43,7 @@ fn main() -> glib::ExitCode {
     app.set_accels_for_action("app.quit", &["<Control>q"]);
     app.set_accels_for_action("window.close", &["<Control>w"]);
     app.set_accels_for_action("win.preferences", &["<Control>comma"]);
+    app.set_accels_for_action("win.shortcuts", &["<Control>question"]);
     // Com a janela fechada em segundo plano, abrir o app de novo a mostra.
     app.connect_activate(|app| match app.active_window() {
         Some(window) => window.present(),

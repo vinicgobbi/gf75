@@ -40,7 +40,7 @@ fn build(preferences: &Preferences) -> (adw::PreferencesDialog, [adw::SwitchRow;
     let background = adw::SwitchRow::builder()
         .title(tr(
             "Keep Running in Background",
-            "Continuar em Segundo Plano",
+            "Continuar em segundo plano",
         ))
         .subtitle(tr(
             "Closing the window keeps the system color in sync. \
@@ -51,7 +51,7 @@ fn build(preferences: &Preferences) -> (adw::PreferencesDialog, [adw::SwitchRow;
         .active(preferences.background())
         .build();
     let autostart = adw::SwitchRow::builder()
-        .title(tr("Start at Login", "Iniciar com a Sessão"))
+        .title(tr("Start at Login", "Iniciar com a sessão"))
         .subtitle(tr(
             "Applies the system color at login, without opening the window.",
             "Aplica a cor do sistema ao entrar, sem abrir a janela.",
