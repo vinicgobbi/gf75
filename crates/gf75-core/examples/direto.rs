@@ -29,13 +29,16 @@ const GREEN: Rgb = Rgb::new(0x00, 0xff, 0x00);
 const BASE_INTERVAL: Duration = Duration::from_millis(100);
 const SEQUENCE_TIME: Duration = Duration::from_secs(5);
 /// Intervalos testados para o heartbeat, do menor ao maior.
-const HEARTBEATS_MS: [u64; 5] = [100, 200, 400, 800, 1600];
+const HEARTBEATS_MS: [u64; 6] = [100, 200, 400, 800, 1600, 3200];
 const HEARTBEAT_TIME: Duration = Duration::from_secs(6);
 /// Tempo sem quadros entre os testes, para o teclado voltar ao efeito nativo.
 const REST: Duration = Duration::from_secs(2);
 /// Nunca acima de 20: o keylux relata perda de teclas a 25.
 const TYPING_FPS: [u64; 3] = [10, 15, 20];
 const TYPING_TIME: Duration = Duration::from_secs(60);
+/// Um Enter repetido pelo teclado chega em poucos milissegundos; o de uma pessoa
+/// leva bem mais.
+const REPEATED_KEY: Duration = Duration::from_millis(50);
 const SENTENCE: &str = "um pequeno jabuti xereta viu dez cegonhas felizes 0123456789";
 const CABLE_TIME: Duration = Duration::from_secs(60);
 const REOPEN_ATTEMPTS: u32 = 10;
@@ -104,22 +107,37 @@ enum Outcome {
     Stop,
 }
 
+/// Linha digitada e o momento em que chegou.
+struct Line {
+    at: Instant,
+    text: String,
+}
+
 /// Linhas digitadas, lidas em outra thread para o envio não parar enquanto o
 /// usuário responde.
-struct Input(Receiver<String>);
+struct Input(Receiver<Line>);
 
 impl Input {
     fn spawn() -> Self {
         let (sender, receiver) = mpsc::channel();
         thread::spawn(move || {
-            for line in io::stdin().lock().lines() {
-                let Ok(line) = line else { break };
+            for text in io::stdin().lock().lines() {
+                let Ok(text) = text else { break };
+                let line = Line {
+                    at: Instant::now(),
+                    text,
+                };
                 if sender.send(line).is_err() {
                     break;
                 }
             }
         });
         Self(receiver)
+    }
+
+    /// Descarta o que foi digitado antes da pergunta.
+    fn discard_pending(&self) {
+        while self.0.try_recv().is_ok() {}
     }
 }
 
@@ -244,24 +262,24 @@ fn check(session: &mut Session, base: &Snapshot, path: &str) -> Result<()> {
 
 fn frame(session: &mut Session) -> Result<Outcome> {
     let solid = DirectFrame::solid(session.color);
+    println!(
+        "  Um quadro {} será enviado. Tecle Enter assim que o teclado voltar ao efeito nativo.",
+        session.color
+    );
+    session.input.discard_pending();
     session.keyboard.send_frame(&solid)?;
-    println!("  Um quadro {} enviado.", session.color);
-    let Some(changed) = ask(
-        session,
-        &format!("As teclas mudaram para {}? [s/n]", session.color),
-    )?
-    else {
+    let Some(back) = time_until_enter(session, Instant::now())? else {
         return Ok(Outcome::Stop);
     };
-    let Some(after) = ask(
+    let Some(changed) = ask(
         session,
-        "O que aconteceu depois? (ficou, voltou ao efeito nativo, em quanto tempo)",
+        &format!("As teclas chegaram a mudar para {}? [s/n]", session.color),
     )?
     else {
         return Ok(Outcome::Stop);
     };
     record(session, "um quadro: mudou", &changed)?;
-    record(session, "um quadro: depois", &after)?;
+    record(session, "um quadro: volta ao nativo", &back)?;
 
     let mut colors = [GREEN; DirectFrame::LEDS];
     colors[..DirectFrame::LEDS / 2].fill(RED);
@@ -297,9 +315,15 @@ fn sequence(session: &mut Session) -> Result<Outcome> {
         fps(BASE_INTERVAL),
         SEQUENCE_TIME.as_secs()
     );
-    let sent = stream_for(session, BASE_INTERVAL, SEQUENCE_TIME, |_| solid.clone())?;
+    println!("  Ao fim, tecle Enter assim que o teclado voltar ao efeito nativo.");
+    session.input.discard_pending();
+    let (sent, last) = stream_for(session, BASE_INTERVAL, SEQUENCE_TIME, |_| solid.clone())?;
     println!("  Envio parado ({sent} quadros).");
+    let Some(back) = time_until_enter(session, last)? else {
+        return Ok(Outcome::Stop);
+    };
     record(session, "quadros enviados", &sent.to_string())?;
+    record(session, "volta ao nativo", &back)?;
     let Some(shown) = ask(session, "A cor apareceu durante o envio? [s/n]")? else {
         return Ok(Outcome::Stop);
     };
@@ -312,15 +336,7 @@ fn sequence(session: &mut Session) -> Result<Outcome> {
     let Some(stable) = ask(session, "Ficou estável, sem piscar? [s/n]")? else {
         return Ok(Outcome::Stop);
     };
-    let Some(back) = ask(
-        session,
-        "Quanto tempo levou para voltar ao efeito nativo? (ex.: na hora, 1 s, não voltou)",
-    )?
-    else {
-        return Ok(Outcome::Stop);
-    };
     record(session, "estável", &stable)?;
-    record(session, "volta ao nativo", &back)?;
     Ok(Outcome::Continue)
 }
 
@@ -362,18 +378,41 @@ fn typing(session: &mut Session) -> Result<Outcome> {
             "\n  {rate} FPS: digite a frase e tecle Enter, repetindo até passar {} s.",
             TYPING_TIME.as_secs()
         );
+        session.input.discard_pending();
         let start = Instant::now();
         let (mut right, mut typos) = (0, 0);
+        let mut previous = start;
+        let mut show = true;
         while start.elapsed() < TYPING_TIME {
-            println!("    {SENTENCE}");
-            let Some(line) = read_streaming(session, interval, rainbow)? else {
+            if show {
+                println!("    {SENTENCE}");
+            }
+            show = true;
+            let Some(Line { at, text }) = read_streaming(session, interval, rainbow)? else {
                 return Ok(Outcome::Stop);
             };
-            if line.trim() == SENTENCE {
+            let gap = at.saturating_duration_since(previous);
+            previous = at;
+            let remaining = TYPING_TIME.saturating_sub(start.elapsed()).as_secs();
+            let text = text.trim();
+            if text.is_empty() {
+                record(
+                    session,
+                    &format!("{rate} FPS: linha vazia"),
+                    &format!("{} ms após a anterior", gap.as_millis()),
+                )?;
+                if gap >= REPEATED_KEY {
+                    show = false;
+                    continue;
+                }
+                println!("    Enter repetido em {} ms.", gap.as_millis());
+            } else if text == SENTENCE {
                 right += 1;
+                println!("    Certo ({right}). Faltam {remaining} s.");
                 continue;
+            } else {
+                println!("    Esperado: {SENTENCE}\n    Recebido: {text}");
             }
-            println!("    Esperado: {SENTENCE}\n    Recebido: {}", line.trim());
             let Some(own) = ask_streaming(
                 session,
                 "Foi erro seu de digitação? [s/n]",
@@ -383,7 +422,8 @@ fn typing(session: &mut Session) -> Result<Outcome> {
             else {
                 return Ok(Outcome::Stop);
             };
-            record(session, &format!("{rate} FPS: diferença"), line.trim())?;
+            record(session, &format!("{rate} FPS: diferença"), text)?;
+            record(session, &format!("{rate} FPS: erro do usuário"), &own)?;
             if own == "n" {
                 println!("  Possível perda ou repetição de tecla: envio parado.");
                 println!("  Se o teclado não responder, desconecte e reconecte o cabo.");
@@ -430,6 +470,7 @@ fn cable(session: &mut Session) -> Result<Outcome> {
     println!("  Envio interrompido, como esperado: {error}");
     record(session, "falha ao desconectar", &error.to_string())?;
     println!("  Reconecte o cabo e tecle Enter.");
+    session.input.discard_pending();
     if session.input.0.recv().is_err() {
         return Ok(Outcome::Stop);
     }
@@ -459,22 +500,42 @@ fn reopen() -> Result<Keyboard> {
     Err(format!("o teclado não voltou: {}", last.expect("houve tentativas")).into())
 }
 
-/// Envia quadros no ritmo dado por um tempo e devolve quantos foram enviados.
+/// Envia quadros no ritmo dado por um tempo. Devolve quantos foram enviados e
+/// quando saiu o último.
 fn stream_for(
     session: &mut Session,
     interval: Duration,
     duration: Duration,
     frames: impl Fn(u64) -> DirectFrame,
-) -> Result<u64> {
+) -> Result<(u64, Instant)> {
     let start = Instant::now();
     let mut sent = 0;
-    while start.elapsed() < duration {
+    loop {
         session.keyboard.send_frame(&frames(sent))?;
+        let last = Instant::now();
         sent += 1;
-        let next = start + interval * u32::try_from(sent)?;
-        thread::sleep(next.saturating_duration_since(Instant::now()));
+        let next = interval * u32::try_from(sent)?;
+        if next >= duration {
+            return Ok((sent, last));
+        }
+        thread::sleep((start + next).saturating_duration_since(Instant::now()));
     }
-    Ok(sent)
+}
+
+/// Tempo entre `since` e o Enter, em texto. `None` se o usuário pediu para sair.
+fn time_until_enter(session: &mut Session, since: Instant) -> Result<Option<String>> {
+    let Ok(line) = session.input.0.recv() else {
+        return Ok(None);
+    };
+    if line.text.trim().eq_ignore_ascii_case("q") {
+        return Ok(None);
+    }
+    let elapsed = line.at.saturating_duration_since(since);
+    println!("    {} ms.", elapsed.as_millis());
+    Ok(Some(format!(
+        "{} ms (medido pelo Enter)",
+        elapsed.as_millis()
+    )))
 }
 
 /// Envia quadros no ritmo dado até chegar uma linha. `None` se a entrada acabou.
@@ -482,7 +543,7 @@ fn read_streaming(
     session: &mut Session,
     interval: Duration,
     frames: impl Fn(u64) -> DirectFrame,
-) -> Result<Option<String>> {
+) -> Result<Option<Line>> {
     let mut sent = 0;
     loop {
         session.keyboard.send_frame(&frames(sent))?;
@@ -502,7 +563,7 @@ fn ask(session: &mut Session, question: &str) -> Result<Option<String>> {
         let Ok(line) = session.input.0.recv() else {
             return Ok(None);
         };
-        if let Some(answer) = interpret(question, &line) {
+        if let Some(answer) = interpret(question, &line.text) {
             return Ok(answer);
         }
     }
@@ -520,7 +581,7 @@ fn ask_streaming(
         let Some(line) = read_streaming(session, interval, &frames)? else {
             return Ok(None);
         };
-        if let Some(answer) = interpret(question, &line) {
+        if let Some(answer) = interpret(question, &line.text) {
             return Ok(answer);
         }
     }

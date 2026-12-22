@@ -512,10 +512,10 @@ voltar ao efeito nativo, relê os dois blocos e para se algum diferir do backup.
 
 | Passo | O que faz |
 |---|---|
-| `quadro` | Um quadro de uma cor; depois, metade das posições em vermelho e metade em verde |
-| `sequencia` | 5 s a 10 quadros por segundo, e para. Mede o tempo até voltar ao efeito nativo |
-| `heartbeat` | Intervalos de 100 a 1600 ms entre quadros, até a cor não se manter |
-| `digitacao` | Cores em movimento a 10, 15 e 20 quadros por segundo, por 60 s cada, conferindo frases digitadas no próprio F75 |
+| `quadro` | Um quadro de uma cor, medindo pelo Enter o tempo até voltar ao efeito nativo; depois, metade das posições em vermelho e metade em verde |
+| `sequencia` | 5 s a 10 quadros por segundo, e para. Mede pelo Enter o tempo até voltar ao efeito nativo |
+| `heartbeat` | Intervalos de 100 a 3200 ms entre quadros, até a cor não se manter |
+| `digitacao` | Cores em movimento a 10, 15 e 20 quadros por segundo, por 60 s cada, conferindo frases digitadas no próprio F75. Linhas vazias só contam quando chegam menos de 50 ms após a anterior, o que indica Enter repetido pelo teclado |
 | `cabo` | Envio contínuo enquanto o cabo é desconectado; depois da reconexão, confere o estado |
 
 Sem `--executar`, ela só mostra o que seria enviado:
