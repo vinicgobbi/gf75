@@ -10,6 +10,8 @@ use std::fmt;
 
 use serde::Deserialize;
 
+use crate::DirectFrame;
+
 /// Versão do formato que este código entende.
 const FORMAT: u32 = 1;
 
@@ -50,7 +52,8 @@ pub struct Key {
     /// Texto impresso na tecla. Pode ser vazio.
     pub label: String,
     pub rect: Rect,
-    /// Posição do LED no teclado, quando o mapa de LEDs for conhecido.
+    /// Posição da tecla no quadro do modo direto ([`DirectFrame`]), quando o mapa
+    /// de LEDs é conhecido.
     pub led: Option<u16>,
 }
 
@@ -121,6 +124,8 @@ pub enum LayoutError {
     InvalidId(String),
     DuplicateId(String),
     DuplicateLed(u16),
+    /// Posição além das que o quadro do modo direto tem.
+    LedOutOfRange(u16),
     /// Medida negativa, nula ou que não é um número.
     InvalidSize(String),
     Overlap(String, String),
@@ -137,6 +142,11 @@ impl fmt::Display for LayoutError {
             Self::InvalidId(id) => write!(f, "nome inválido: {id:?}"),
             Self::DuplicateId(id) => write!(f, "nome repetido: {id}"),
             Self::DuplicateLed(led) => write!(f, "LED {led} usado em mais de uma tecla"),
+            Self::LedOutOfRange(led) => write!(
+                f,
+                "LED {led} fora do quadro, que tem {} posições",
+                DirectFrame::LEDS
+            ),
             Self::InvalidSize(id) => write!(f, "medida inválida em {id}"),
             Self::Overlap(a, b) => write!(f, "{a} e {b} se sobrepõem"),
             Self::OutsideCase(id) => write!(f, "{id} fica fora do gabinete"),
@@ -290,6 +300,9 @@ impl RawLayout {
         }
         let mut leds = HashSet::new();
         for led in keys.iter().filter_map(|key| key.led) {
+            if usize::from(led) >= DirectFrame::LEDS {
+                return Err(LayoutError::LedOutOfRange(led));
+            }
             if !leds.insert(led) {
                 return Err(LayoutError::DuplicateLed(led));
             }
@@ -340,14 +353,34 @@ mod tests {
     }
 
     #[test]
+    fn todas_as_teclas_do_f75_tem_led() {
+        let layout = Layout::f75();
+        let mut leds: Vec<u16> = layout.keys.iter().filter_map(|key| key.led).collect();
+        assert_eq!(leds.len(), layout.keys.len(), "tecla sem LED");
+        leds.sort_unstable();
+        leds.dedup();
+        assert_eq!(leds.len(), layout.keys.len(), "LED repetido");
+        // A ordem segue as colunas da matriz, de 6 posições cada, e as posições
+        // a partir de 90 nunca acendem.
+        assert!(leds.iter().all(|&led| led < 90));
+        for (id, led) in [
+            ("esc", 0),
+            ("left_ctrl", 5),
+            ("q", 8),
+            ("f1", 12),
+            ("space", 35),
+            ("backspace", 79),
+            ("right", 89),
+        ] {
+            assert_eq!(layout.key(id).unwrap().led, Some(led), "{id}");
+        }
+    }
+
+    #[test]
     fn o_f75_tem_80_teclas_e_o_knob() {
         let layout = Layout::f75();
         assert_eq!(layout.keys.len(), 80);
         assert_eq!(layout.knobs.len(), 1);
-        assert!(
-            layout.keys.iter().all(|key| key.led.is_none()),
-            "mapa de LEDs não validado"
-        );
         for id in [
             "esc",
             "f12",
@@ -431,6 +464,7 @@ mod tests {
                 row(r#"{ id = "a", led = 1 }, { id = "b", led = 1 }"#),
                 "LED",
             ),
+            (row(r#"{ id = "a", led = 126 }"#), "LED fora do quadro"),
             (
                 row(r#"{ id = "a", w = 2.0 }, { id = "b", x = 1.0 }"#),
                 "sobreposição",
