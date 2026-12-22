@@ -8,7 +8,8 @@ enviar ao teclado.
 > referência em 2026-12-21, pelo cabo USB: leitura
 > ([#4](https://github.com/vinicgobbi/gf75/issues/4)) e gravação
 > ([#5](https://github.com/vinicgobbi/gf75/issues/5)). Só um teclado foi testado.
-> Dos 17 [efeitos nativos](#efeitos-nativos), 14 foram validados.
+> Dos 17 [efeitos nativos](#efeitos-nativos), 14 foram validados. O
+> [modo direto](#modo-direto) foi validado em 2026-12-22.
 
 ## Regras de segurança
 
@@ -174,6 +175,7 @@ Nenhum outro comando pode ser enviado pelo GF75.
 | Gravar configuração | `0x04` | `0x00` | 128 | Observado |
 | Ler paleta | `0x8a` | `0x00` | 512 | Observado |
 | Gravar paleta | `0x0a` | `0x00` | 512 | Observado |
+| Quadro do [modo direto](#modo-direto) | `0x08` | `0x00` | 378 | Observado |
 
 Cabeçalhos completos:
 
@@ -183,11 +185,16 @@ Ler configuração    06 84 00 00 01 00 80 00
 Gravar configuração 06 04 00 00 01 00 80 00
 Ler paleta          06 8a 00 00 01 00 00 02
 Gravar paleta       06 0a 00 00 01 00 00 02
+Quadro modo direto  06 08 00 00 01 00 7a 01
 ```
 
 As gravações só podem mudar os bytes 9, 10, 58 e 59 da configuração, 21 a 23 da
 paleta, e os ajustes e a primeira cor dos [efeitos nativos](#efeitos-nativos)
 validados. O `gf75-core` recusa qualquer outra diferença antes de enviar.
+
+O quadro do modo direto não grava nada. Até a issue
+[#37](https://github.com/vinicgobbi/gf75/issues/37), só a ferramenta de validação
+pode enviá-lo.
 
 ## Bloco de configuração (128 bytes)
 
@@ -458,6 +465,103 @@ Um efeito que não acender é registrado como não suportado, sem tentar outros
 valores nele. Os critérios de [quando interromper](#quando-interromper) também
 valem aqui.
 
+## Modo direto
+
+> **Situação:** validado no teclado de referência em 2026-12-22, pelo cabo, na
+> issue [#36](https://github.com/vinicgobbi/gf75/issues/36).
+
+O comando `0x08` envia uma cor por LED, em tempo real, sem gravar na memória do
+teclado. É a base da reação ao áudio, na issue
+[#22](https://github.com/vinicgobbi/gf75/issues/22).
+
+| Item | Valor | Confiança |
+|---|---|---|
+| Dados | 126 posições de 3 bytes, RGB intercalado, sem lacunas | Observado |
+| Ativação | Nenhuma: o primeiro quadro já substitui o efeito nativo, inclusive na cor fixa | Observado |
+| Cores por tecla | Cada posição tem a própria cor, sem o modo por tecla | Observado |
+| Persistência | Só enquanto chegam quadros. Cerca de 2 s depois do último, o firmware volta ao efeito configurado | Observado |
+| Gravação | Nenhuma: configuração e paleta ficam iguais, e o teclado volta ao efeito salvo ao ser reconectado | Observado |
+| Uso no software oficial | Modos que reagem à música, a ~21,5 quadros por segundo | Alto (keylux) |
+| Limite de taxa | A 25 quadros por segundo, teclas perdidas ou repetidas; mais rápido, o teclado para de digitar até ser reconectado | Médio (keylux) |
+
+A ordem das posições ainda não foi mapeada, o que fica para a issue
+[#38](https://github.com/vinicgobbi/gf75/issues/38). Com as 63 primeiras em
+vermelho, ficaram vermelhas as teclas à esquerda de F9, 0, P, `;`, `/` e Ctrl,
+inclusive. Isso combina com a ordem por colunas relatada pelo keylux.
+
+### Divergências sobre o modo direto
+
+| Assunto | Divergência | Decisão |
+|---|---|---|
+| Ativação | O keylux diz que as cores só aparecem no modo por tecla (byte 9 = `1`, byte 10 = `0x15`), o que exigiria gravar a configuração. O cloudglides envia três feature reports antes dos quadros | Resolvido: nenhum dos dois é necessário. Os quadros funcionam na cor fixa |
+| Reports `0x39` e `0x3c` | Usados pelo cloudglides para ativar e desativar. Não existem no descritor do teclado de referência, e o próprio cloudglides diz que o software oficial não os usa | **Proibidos** |
+| Quadro no modo de cor fixa | O keylux relata que um arco-íris saiu como uma cor única | Resolvido: duas cores apareceram, cada uma em uma parte do teclado |
+| Heartbeat | O cloudglides relata que quadros a cada 400 ms não mantêm o modo | Resolvido: 1600 ms mantiveram, e 3200 ms não |
+
+### Regras do envio
+
+- O `gf75-core` nunca envia mais de 20 quadros por segundo, nem a pedido. O
+  padrão da reação ao áudio é 15.
+- Com o quadro parado, reenviar a cada 500 ms, bem abaixo dos cerca de 2 s em que
+  o teclado volta ao efeito nativo.
+- Para devolver o efeito nativo, basta parar de enviar. Nada precisa ser gravado.
+- Nenhuma gravação de configuração ou paleta durante o envio. O keylux relata que
+  a gravação faz o firmware repintar os LEDs centenas de milissegundos depois.
+
+### Como validar
+
+Exige autorização do mantenedor, backup recente e outro teclado à mão. O teclado
+precisa estar com a cor fixa e no estado do backup. A ferramenta `direto` nunca
+grava a configuração nem a paleta. Depois de cada passo, ela espera o teclado
+voltar ao efeito nativo, relê os dois blocos e para se algum diferir do backup.
+
+| Passo | O que faz |
+|---|---|
+| `quadro` | Um quadro de uma cor, medindo pelo Enter o tempo até voltar ao efeito nativo; depois, metade das posições em vermelho e metade em verde |
+| `sequencia` | 5 s a 10 quadros por segundo, e para. Mede pelo Enter o tempo até voltar ao efeito nativo |
+| `heartbeat` | Intervalos de 100 a 3200 ms entre quadros, até a cor não se manter |
+| `digitacao` | Cores em movimento a 10, 15 e 20 quadros por segundo, por 60 s cada, conferindo frases digitadas no próprio F75. Linhas vazias só contam quando chegam menos de 50 ms após a anterior, o que indica Enter repetido pelo teclado |
+| `cabo` | Envio contínuo enquanto o cabo é desconectado; depois da reconexão, confere o estado |
+
+Sem `--executar`, ela só mostra o que seria enviado:
+
+```sh
+cargo run -p gf75-core --example direto -- backups/ARQUIVO.txt todos
+cargo run -p gf75-core --example direto -- backups/ARQUIVO.txt quadro --executar
+```
+
+As respostas ficam em `backups/`. Se a cor não aparecer no passo `sequencia`, a
+ferramenta para: o comando não age sem o modo por tecla. Ela também para diante de
+qualquer falha na digitação, antes de aumentar a taxa. Os critérios de
+[quando interromper](#quando-interromper) também valem aqui.
+
+### Resultado
+
+Testes feitos em 2026-12-22, pelo cabo, com a cor fixa ativa. Depois de cada passo,
+a configuração e a paleta foram relidas e estavam iguais ao backup.
+
+| Teste | Resultado |
+|---|---|
+| Um quadro de uma cor | As teclas mudaram de cor e voltaram ao efeito nativo em 2456 ms, medidos pelo Enter |
+| Metade das posições em cada cor | Duas cores, cada uma em uma parte do teclado |
+| 5 s a 10 quadros por segundo | Cor estável. Voltou ao efeito nativo em 2282 ms depois do último quadro |
+| Intervalo entre quadros | 100 a 1600 ms mantiveram a cor; 3200 ms, não |
+| Digitação a 10, 15 e 20 quadros por segundo, 60 s cada | 4 frases certas em cada taxa, sem teclas perdidas nem repetidas |
+| Desconectar o cabo durante o envio | O envio falhou com `ENODEV`. Ao reconectar, o teclado voltou no efeito nativo, com a mesma cor e brilho |
+
+Os tempos medidos pelo Enter incluem a reação de quem observa, de algumas centenas
+de milissegundos.
+
+Na primeira rodada, linhas vazias na digitação pareciam teclas repetidas. Eram
+Enters extras, porque a ferramenta não confirmava a frase certa. Ela foi corrigida
+antes da segunda rodada, que não teve linhas vazias.
+
+Não foram testados:
+
+- Envio por mais de 60 s seguidos
+- Taxas acima de 20 quadros por segundo
+- Outros efeitos nativos além da cor fixa, e os LEDs desligados
+
 ## Divergências entre as fontes
 
 | Assunto | Divergência | Decisão |
@@ -485,7 +589,6 @@ O GF75 não deve enviar nem solicitar esse report em nenhuma circunstância.
 | `0x03` | Gravar mapa de teclas | Pode deixar o teclado sem digitar corretamente |
 | `0x05` | Gravar macros | Fora do escopo |
 | `0x06` | Gravar cores por tecla | Fora do MVP |
-| `0x08` | Cores em tempo real | Fora do MVP. Envio rápido demais causa perda de teclas |
 | `0x0b`, `0x0d` | Tela e animações | Não se aplicam ao F75 |
 | `0x11` | Reiniciar | Efeito não avaliado |
 | Demais valores | Desconhecida | O keylux relata que alguns comandos de leitura devolvem partes do firmware, e os de gravação correspondentes poderiam alterá-lo |

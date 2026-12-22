@@ -64,6 +64,7 @@ fn describe_in_english(error: &Error) -> String {
             format!("effect {effect} does not accept color index {index}")
         }
         Error::InvalidColor(text) => format!("invalid color: {text}; use #RRGGBB"),
+        Error::DirectModeLocked => "direct mode is not validated yet; nothing was sent".into(),
         Error::Hid(message) => format!("HID communication failed: {message}"),
     }
 }
