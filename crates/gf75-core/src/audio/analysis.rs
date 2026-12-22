@@ -17,6 +17,13 @@ pub const WINDOW: usize = 2048;
 const FLOOR_DB: f32 = -60.0;
 /// Abaixo disso, em dBFS, o áudio conta como silêncio.
 pub const SILENCE_DB: f32 = -50.0;
+/// Faixa abaixo do som recente que vai de 0 a 1 no [`Levels::pulse`], em dB.
+/// Entre uma batida e o intervalo, a música costuma cair de 6 a 15 dB.
+const PULSE_RANGE_DB: f32 = 12.0;
+/// A referência do som recente sobe rápido com o som mais alto e desce devagar,
+/// para se ajustar ao volume sem acompanhar cada batida.
+const REFERENCE_ATTACK: Duration = Duration::from_millis(100);
+const REFERENCE_RELEASE: Duration = Duration::from_secs(4);
 /// Subida rápida, para acompanhar as batidas, e descida mais lenta, para não
 /// piscar.
 const ATTACK: Duration = Duration::from_millis(20);
@@ -38,6 +45,10 @@ pub trait AudioSource {
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Levels {
     pub intensity: f32,
+    /// Nível em relação ao som dos últimos segundos: perto de 1 nas partes mais
+    /// fortes e caindo nos intervalos, seja qual for o volume. É o que faz a
+    /// reação variar com a música.
+    pub pulse: f32,
     /// Graves, médios e agudos.
     pub bands: [f32; BANDS],
     /// Nível da janela atual em dBFS, sem suavização.
@@ -55,6 +66,8 @@ pub struct Analyzer {
     spectrum: Vec<Complex<f32>>,
     scratch: Vec<Complex<f32>>,
     smoothed: Levels,
+    /// Som recente, em dBFS, para o [`Levels::pulse`]. `None` até o primeiro som.
+    reference_db: Option<f32>,
 }
 
 impl Default for Analyzer {
@@ -84,6 +97,7 @@ impl Analyzer {
                 silent: true,
                 ..Levels::default()
             },
+            reference_db: None,
         }
     }
 
@@ -103,7 +117,8 @@ impl Analyzer {
         self.samples
             .extend(&self.incoming[self.incoming.len() - keep..]);
 
-        let target = self.measure();
+        let mut target = self.measure();
+        target.pulse = self.pulse(&target, elapsed);
         self.smooth(target, elapsed)
     }
 
@@ -147,10 +162,29 @@ impl Analyzer {
         }
         Levels {
             intensity: normalize(rms_db + 3.0),
+            // Depende do som recente: calculado em `pulse`.
+            pulse: 0.0,
             bands,
             rms_db,
             silent: rms_db < SILENCE_DB,
         }
+    }
+
+    /// Nível da janela em relação à referência do som recente, que também avança.
+    /// Em silêncio, a referência fica parada e o nível é zero.
+    fn pulse(&mut self, target: &Levels, elapsed: Duration) -> f32 {
+        if target.silent || !target.rms_db.is_finite() {
+            return 0.0;
+        }
+        let reference = self.reference_db.get_or_insert(target.rms_db);
+        let time = if target.rms_db > *reference {
+            REFERENCE_ATTACK
+        } else {
+            REFERENCE_RELEASE
+        };
+        let alpha = 1.0 - (-elapsed.as_secs_f32() / time.as_secs_f32()).exp();
+        *reference += (target.rms_db - *reference) * alpha;
+        ((target.rms_db - (*reference - PULSE_RANGE_DB)) / PULSE_RANGE_DB).clamp(0.0, 1.0)
     }
 
     fn smooth(&mut self, target: Levels, elapsed: Duration) -> Levels {
@@ -160,6 +194,7 @@ impl Analyzer {
             *current += (target - *current) * alpha;
         };
         follow(&mut self.smoothed.intensity, target.intensity);
+        follow(&mut self.smoothed.pulse, target.pulse);
         for (current, target) in self.smoothed.bands.iter_mut().zip(target.bands) {
             follow(current, target);
         }
@@ -278,6 +313,54 @@ mod tests {
         assert!(down > 0.6 && down < up, "descida em um quadro: {down}");
         let later = analyzer.update(&mut silence, SETTLED).intensity;
         assert!(later < 0.01, "{later}");
+    }
+
+    /// Analisa `amplitude` por `millis`, em passos de quadro, e devolve o último nível.
+    fn play(analyzer: &mut Analyzer, amplitude: f32, millis: u64) -> Levels {
+        let step = Duration::from_millis(66);
+        let mut levels = Levels::default();
+        for _ in 0..millis / 66 {
+            levels = analyzer.update(&mut sine(440.0, amplitude), step);
+        }
+        levels
+    }
+
+    #[test]
+    fn pulso_varia_com_a_musica_em_qualquer_volume() {
+        for loud in [1.0, 0.1, 0.02] {
+            let mut analyzer = Analyzer::new();
+            // Som forte por um tempo: o pulso fica no máximo.
+            let strong = play(&mut analyzer, loud, 2000).pulse;
+            assert!(strong > 0.95, "{loud}: {strong}");
+            // Um intervalo 6 dB abaixo cai para perto da metade.
+            let gap = play(&mut analyzer, loud / 2.0, 500).pulse;
+            assert!(gap > 0.35 && gap < 0.65, "{loud}: {gap}");
+            // A batida seguinte volta ao máximo.
+            let beat = play(&mut analyzer, loud, 200).pulse;
+            assert!(beat > 0.9, "{loud}: {beat}");
+        }
+    }
+
+    #[test]
+    fn pulso_se_ajusta_a_uma_parte_mais_baixa() {
+        let mut analyzer = Analyzer::new();
+        play(&mut analyzer, 1.0, 2000);
+        // Logo depois de cair 12 dB, o pulso desce, limitado só pela suavização.
+        let drop = play(&mut analyzer, 0.25, 600).pulse;
+        assert!(drop < 0.2, "logo depois da queda de 12 dB: {drop}");
+        let adapted = play(&mut analyzer, 0.25, 15_000).pulse;
+        assert!(adapted > 0.9, "depois de alguns segundos: {adapted}");
+    }
+
+    #[test]
+    fn silencio_zera_o_pulso_sem_mexer_na_referencia() {
+        let mut analyzer = Analyzer::new();
+        play(&mut analyzer, 0.5, 2000);
+        let quiet = play(&mut analyzer, 0.0, 10_000);
+        assert!(quiet.silent && quiet.pulse < 0.01, "{}", quiet.pulse);
+        // O som volta no mesmo volume: no máximo de novo, sem reaprender.
+        let back = play(&mut analyzer, 0.5, 200).pulse;
+        assert!(back > 0.9, "{back}");
     }
 
     #[test]

@@ -1224,6 +1224,7 @@ mod tests {
                 );
                 let levels = gf75_core::Levels {
                     intensity: 0.7,
+                    pulse: 0.7,
                     ..gf75_core::Levels::default()
                 };
                 content.show_live(Some(reaction.frame(&levels).preview()));
