@@ -71,3 +71,21 @@ cargo run --release -p gf75-core --example audio -- 20
 
 A ferramenta mostra a taxa negociada, a intensidade, as bandas e o silêncio, e
 termina com o tempo de CPU do processo, lido de `/proc/self/stat`.
+
+## Quadros da reação
+
+O `Reaction`, no módulo `reaction`, transforma os níveis em um `ReactionFrame`: cor
+e brilho de cada tecla, na ordem do layout. O mesmo quadro vira o `DirectFrame`
+enviado ao teclado, pelo campo `led` de cada tecla (veja [layout.md](layout.md)), e
+o `Frame` da prévia. Por isso a prévia mostra exatamente o que o teclado mostra.
+
+| Fonte de cor | Cor das teclas |
+|---|---|
+| Sistema | A cor de destaque, que a interface lê pelo portal e passa com `set_accent` |
+| Definida | Uma cor escolhida pelo usuário |
+| Várias cores | Gradiente com as cores igualmente espaçadas, da tecla mais à esquerda à mais à direita, pelo centro de cada tecla no layout. Com uma só cor, todas as teclas a usam; sem nenhuma, vale a do sistema |
+
+O brilho vai de 0,15 a 1, proporcional à intensidade. Em silêncio ele fica em 0,15,
+o mesmo piso, e o quadro não muda com o ruído. Assim o teclado não pisca e o modo
+direto só reenvia o quadro parado a cada 500 ms. O brilho é aplicado às cores do
+`DirectFrame`; na prévia, ele vai no `level` de cada LED.
