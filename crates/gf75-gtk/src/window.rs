@@ -265,8 +265,8 @@ impl Content {
         let (title, button) = match status {
             Status::Disconnected => (
                 tr(
-                    "Connect the keyboard with the USB cable, switch in wired mode, to apply",
-                    "Conecte o teclado pelo cabo USB, com a chave no modo com fio, para aplicar",
+                    "Connect the keyboard by USB cable, in wired mode, to apply",
+                    "Conecte o teclado pelo cabo USB, no modo com fio, para aplicar",
                 )
                 .to_owned(),
                 None,
@@ -713,6 +713,66 @@ mod tests {
         assert_eq!(content.controls.preview_lighting(), Some(lighting));
     }
 
+    /// Tudo o que é interativo é alcançado com Tab; a prévia, que só mostra, não.
+    fn check_focus() {
+        let (preferences, _) = crate::preferences::tests::in_memory();
+        let content = Content::new(preferences, |_| {});
+        content.set_accent(Accent::Color(Rgb::new(0x35, 0x84, 0xe4)));
+        content.show(&Status::NoPermission);
+        content.controls.offer(Change {
+            brightness: Some(3),
+            ..Change::default()
+        });
+        let window = adw::Window::builder()
+            .default_width(480)
+            .default_height(700)
+            .content(&content.view())
+            .build();
+        // A janela real tem a ação; sem ela, o botão do aviso fica desativado.
+        let actions = gio::SimpleActionGroup::new();
+        actions.add_action(&gio::SimpleAction::new("permission-help", None));
+        window.insert_action_group("win", Some(&actions));
+        window.present();
+        wait(Duration::from_millis(300));
+
+        let mut reached: Vec<gtk::Widget> = Vec::new();
+        for _ in 0..200 {
+            window.child_focus(gtk::DirectionType::TabForward);
+            let Some(focus) = gtk::prelude::GtkWindowExt::focus(&window) else {
+                continue;
+            };
+            if reached.first() == Some(&focus) {
+                break;
+            }
+            reached.push(focus);
+        }
+        let inside = |widget: &gtk::Widget| {
+            reached
+                .iter()
+                .any(|focus| focus == widget || focus.is_ancestor(widget))
+        };
+        let controls = &content.controls;
+        assert!(inside(controls.discard.upcast_ref()), "Descartar");
+        assert!(
+            !inside(controls.apply.upcast_ref()),
+            "Aplicar desativado fica fora"
+        );
+        assert!(inside(content.connection.upcast_ref()), "botão do aviso");
+        // Liga/desliga, efeito, cor do sistema, 10 cores, outra cor e brilho.
+        let in_page = reached
+            .iter()
+            .filter(|focus| focus.is_ancestor(&controls.page))
+            .count();
+        assert!(in_page >= 15, "só {in_page} controles alcançados");
+        assert!(
+            reached
+                .iter()
+                .all(|focus| focus.type_() != crate::preview::KeyboardPreview::static_type()),
+            "a prévia não recebe foco"
+        );
+        window.close();
+    }
+
     /// O portal desta sessão precisa responder pelo laço principal do GTK.
     fn check_portal() {
         let accent = Rc::new(Cell::new(Accent::Loading));
@@ -905,6 +965,7 @@ mod tests {
         crate::preview::tests::check_preview();
         check_last_choice();
         check_offline();
+        check_focus();
         check_portal();
         check_sync();
         check_background();
@@ -974,6 +1035,8 @@ mod tests {
             ("efeito-cores-proprias", effect(15)),
             ("estreita-pendente", Status::Ready(lighting)),
             ("pendente", Status::Ready(lighting)),
+            ("estreita-alta", effect(6)),
+            ("larga", effect(6)),
             (
                 "claro",
                 Status::Ready(Lighting {
@@ -1020,15 +1083,16 @@ mod tests {
             }
             let window = adw::Window::builder()
                 .title("GF75")
-                .default_width(if name.starts_with("estreita") {
-                    360
-                } else {
-                    480
+                .default_width(match name {
+                    "larga" => 1200,
+                    _ if name.starts_with("estreita") => 360,
+                    _ => 480,
                 })
-                .default_height(if name.starts_with("estreita") {
-                    360
-                } else {
-                    700
+                .default_height(match name {
+                    "larga" => 800,
+                    "estreita-alta" => 900,
+                    _ if name.starts_with("estreita") => 360,
+                    _ => 700,
                 })
                 .content(&content.view())
                 .build();
