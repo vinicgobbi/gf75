@@ -50,6 +50,7 @@ amostras, cerca de 43 ms a 48 kHz.
 | Médios | De 250 a 4000 Hz |
 | Agudos | De 4000 a 16000 Hz |
 | Pulso | RMS em relação ao som recente: 1 no nível das partes mais altas, 0 a 12 dB abaixo delas |
+| Espectro | 16 faixas de 40 Hz a 16 kHz, espaçadas por igual na escala logarítmica, em relação à faixa mais forte do som recente: 1 nela, 0 a 30 dB abaixo dela |
 | Silêncio | RMS abaixo de -50 dBFS, para o detector de reprodução ([#41](https://github.com/vinicgobbi/gf75/issues/41)) |
 
 A intensidade e as bandas vão de 0, em -60 dBFS ou menos, a 1, em 0 dBFS. Elas
@@ -61,6 +62,12 @@ Por isso o brilho segue o pulso. A referência do pulso sobe em ~100 ms quando o
 som fica mais alto e desce em ~4 s quando ele fica mais baixo, então o pulso varia
 com as batidas em qualquer volume e se ajusta a uma parte mais calma da música.
 No silêncio, o pulso fica em 0 e a referência não muda.
+
+O espectro segue a mesma ideia, como o ajuste automático de sensibilidade do cava:
+uma referência só, a da faixa mais forte, com os mesmos tempos da do pulso. Por
+ser uma referência para todas as faixas, o formato do som se mantém: com graves
+fortes, as barras da esquerda ficam mais altas. As faixas mais graves são mais
+estreitas que a resolução da FFT (~23 Hz) e usam pelo menos uma frequência dela.
 
 ## Consumo de CPU
 
@@ -77,8 +84,8 @@ Para repetir, sem abrir o teclado:
 cargo run --release -p gf75-core --example audio -- 20
 ```
 
-A ferramenta mostra a taxa negociada, a intensidade, o pulso, as bandas e o silêncio, e
-termina com o tempo de CPU do processo, lido de `/proc/self/stat`.
+A ferramenta mostra a taxa negociada, a intensidade, o pulso, as bandas, o espectro e o
+silêncio, e termina com o tempo de CPU do processo, lido de `/proc/self/stat`.
 
 ## Quadros da reação
 
@@ -93,12 +100,36 @@ o `Frame` da prévia. Por isso a prévia mostra exatamente o que o teclado mostr
 | Definida | Uma cor escolhida pelo usuário |
 | Várias cores | Gradiente com as cores igualmente espaçadas, da tecla mais à esquerda à mais à direita, pelo centro de cada tecla no layout. Com uma só cor, todas as teclas a usam; sem nenhuma, vale a do sistema |
 
-O brilho percebido vai de 0,4 a 1, proporcional ao pulso. Em silêncio ele fica em
-0,4, o mesmo piso, e o quadro não muda com o ruído. O LED é elevado ao quadrado
-antes de ir ao teclado, porque o olho percebe o brilho do LED de forma não linear:
-sem isso, as variações perto do máximo quase não aparecem. O piso vira 0,16 no LED. Assim o teclado não pisca e o modo
-direto só reenvia o quadro parado a cada 500 ms. O brilho é aplicado às cores do
+O brilho percebido de cada tecla vem do efeito. Ele é elevado ao quadrado antes de
+ir ao teclado, porque o olho percebe o brilho do LED de forma não linear: sem isso,
+as variações perto do máximo quase não aparecem. O brilho é aplicado às cores do
 `DirectFrame`; na prévia, ele vai no `level` de cada LED.
+
+### Efeitos
+
+O `ReactionEffect` escolhe como as teclas reagem ([#45](https://github.com/vinicgobbi/gf75/issues/45)).
+A fonte de cor vale para todos. Para as barras e as ondas, as teclas ficam em
+fileiras contadas de baixo, pelo centro vertical no layout: no F75, 0 é a fileira
+do espaço e 5 a das teclas F.
+
+| Efeito | Chave | Como reage |
+|---|---|---|
+| Pulso | `pulse` | O teclado todo segue o pulso, com brilho percebido de 0,4 a 1 |
+| Espectro | `spectrum` | Cada tecla mostra a faixa do espectro da sua posição horizontal, com os graves à esquerda. A barra sobe de baixo para cima, e a tecla do topo acende em parte, para a subida ficar suave |
+| Centro | `center` | O espectro espelhado: graves no meio e agudos nas duas bordas |
+| Medidor | `meter` | Uma barra, da altura do pulso, que sobe no teclado todo |
+| Ondas | `waves` | Uma batida é uma subida do pulso de mais de 0,2 acima da média dos últimos ~300 ms, com pelo menos 150 ms entre duas. Cada batida solta uma onda de ~1,2 fileira, que sobe a 9 fileiras por segundo, perde força até passar da de cima e some. Até 6 ondas ao mesmo tempo |
+| Faíscas | `sparks` | As 6 faixas mais agudas soltam até 45 faíscas por segundo, com a taxa crescendo com o quadrado delas. Cada faísca acende uma tecla ao acaso, que cai a ~37% em 300 ms |
+
+Fora do pulso, as teclas apagadas ficam com brilho percebido de 0,2, para as barras,
+ondas e faíscas aparecerem sem o teclado parecer desligado. As ondas e faíscas
+avançam pelo tempo entre os quadros, então andam igual em qualquer FPS. Trocar de
+efeito, ou a reação parar, apaga as que estavam no teclado.
+
+Em silêncio, o espectro, o centro e o medidor descem na hora, e as ondas e faíscas
+terminam de sumir. Depois disso, todos os efeitos ficam em um quadro fixo, que não
+muda com o ruído: o pulso no piso de 0,4 (0,16 no LED), os outros no de 0,2. Assim
+o teclado não pisca, e o modo direto só reenvia o quadro parado a cada 500 ms.
 
 ## Modos de ativação
 
@@ -171,6 +202,7 @@ com os LEDs, e o "Aplicar" da iluminação fica desativado.
 | Controle | Chave | Valores |
 |---|---|---|
 | Reagir ao áudio | `audio-reaction` | `off` (padrão), `always` ou `media` |
+| Efeito | `audio-effect` | `pulse` (padrão), `spectrum`, `center`, `meter`, `waves` ou `sparks` |
 | Silêncio para parar, só com mídia | `audio-silence-timeout` | De 1 a 120 s (padrão 10) |
 | Cores | `audio-color-source` | `system` (padrão), `custom` ou `colors` |
 | Cor | `audio-color` | Cor da fonte `custom`, como `'#ff0000'` |
