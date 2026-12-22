@@ -196,6 +196,20 @@ desenvolvimento:
 | Por mídia | Só reagiu com mídia tocando e voltou ao efeito nativo ao pausar |
 | App fechado | O efeito nativo voltou em cerca de 2 s |
 
+Na [#44](https://github.com/vinicgobbi/gf75/issues/44), com os efeitos da #45:
+
+| Situação | Resultado |
+|---|---|
+| Digitação longa com a reação sempre ativa e música tocando | Nenhuma tecla perdida ou repetida |
+| Player falso em `Playing`, com a posição parada | A reação parou em cerca de 3 s |
+| Player falso em `Playing`, com a posição andando e sem som | A reação parou depois de 10 s de silêncio |
+| Outro app tocando com o player falso ainda em `Playing` | A reação voltou |
+| Suspensão e retorno, com Ondas ou Espectro | A reação retomou sozinha |
+| Cabo desconectado e reconectado, com Ondas ou Espectro | A reação retomou sozinha |
+
+O player falso é um serviço MPRIS que fica em `Playing` sem tocar nada, como um
+navegador travado.
+
 ### Escolhas guardadas
 
 As escolhas ficam na aba "Reação ao áudio" da janela e valem na hora, sem o botão
