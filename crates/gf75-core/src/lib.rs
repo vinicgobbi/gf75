@@ -24,7 +24,7 @@ mod reaction;
 mod sleep;
 mod transport;
 
-pub use audio::{Analyzer, AudioError, AudioSource, BANDS, Capture, Levels, SILENCE_DB};
+pub use audio::{Analyzer, AudioError, AudioSource, BANDS, Capture, Levels, SILENCE_DB, SPECTRUM};
 pub use color::Rgb;
 pub use detect::{Connection, Watcher};
 pub use direct::{DEFAULT_FRAME_RATE, MAX_FRAME_RATE, RELEASE_TIME as DIRECT_RELEASE_TIME};

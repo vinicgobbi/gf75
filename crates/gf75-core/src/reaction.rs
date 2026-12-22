@@ -198,6 +198,7 @@ mod tests {
             intensity: pulse,
             pulse,
             bands: [pulse; 3],
+            spectrum: [pulse; crate::SPECTRUM],
             rms_db: if silent { -70.0 } else { -10.0 },
             silent,
         }

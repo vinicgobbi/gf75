@@ -5,5 +5,5 @@
 mod analysis;
 mod capture;
 
-pub use analysis::{Analyzer, AudioSource, BANDS, Levels, SILENCE_DB};
+pub use analysis::{Analyzer, AudioSource, BANDS, Levels, SILENCE_DB, SPECTRUM};
 pub use capture::{AudioError, Capture};

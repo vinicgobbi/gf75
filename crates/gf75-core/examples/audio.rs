@@ -70,11 +70,12 @@ fn run(seconds: u64) -> Result<()> {
             .collect();
         write!(
             stdout,
-            "\r{rate:>9}  {} {:>6.1} dBFS  pulso {}  {}  {}",
+            "\r{rate:>9}  {} {:>6.1} dBFS  pulso {}  {}  espectro {}  {}",
             bar(levels.intensity, BAR),
             levels.rms_db.max(-99.0),
             bar(levels.pulse, 10),
             bands.join("  "),
+            spectrum(&levels.spectrum),
             if levels.silent {
                 "silêncio"
             } else {
@@ -93,6 +94,16 @@ fn run(seconds: u64) -> Result<()> {
         100.0 * cpu / wall
     );
     Ok(())
+}
+
+/// Uma coluna por faixa, dos graves aos agudos, como as barras do efeito Espectro.
+fn spectrum(levels: &[f32]) -> String {
+    const BLOCKS: [char; 9] = [' ', '▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
+    let columns: String = levels
+        .iter()
+        .map(|level| BLOCKS[(level.clamp(0.0, 1.0) * 8.0).round() as usize])
+        .collect();
+    format!("[{columns}]")
 }
 
 fn bar(level: f32, width: usize) -> String {
