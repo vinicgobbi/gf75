@@ -13,6 +13,8 @@
     <p>GF75 controls the RGB lighting of the Epomaker x Aula F75 keyboard and can keep it in sync with the accent color of your desktop.</p>
     <p xml:lang="pt_BR">O GF75 controla a iluminação RGB do teclado Epomaker x Aula F75 e pode mantê-la igual à cor de destaque do sistema.</p>
     <ul>
+      <li>A preview of the keyboard that shows changes before they are applied, even with the keyboard disconnected</li>
+      <li xml:lang="pt_BR">Prévia do teclado, que mostra os ajustes antes de aplicá-los, mesmo com o teclado desconectado</li>
       <li>Preset colors and a free color picker</li>
       <li xml:lang="pt_BR">Cores predefinidas e escolha livre de cor</li>
       <li>Fourteen of the keyboard's own effects, with brightness and speed</li>
@@ -47,8 +49,20 @@
     <screenshot type="default">
       <image>https://raw.githubusercontent.com/vinicgobbi/gf75/main/data/screenshots/main.png</image>
       <image xml:lang="pt_BR">https://raw.githubusercontent.com/vinicgobbi/gf75/main/data/screenshots/principal.png</image>
-      <caption>Effect, color, brightness and speed</caption>
-      <caption xml:lang="pt_BR">Efeito, cor, brilho e velocidade</caption>
+      <caption>Keyboard preview with effect, color, brightness and speed</caption>
+      <caption xml:lang="pt_BR">Prévia do teclado com efeito, cor, brilho e velocidade</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/vinicgobbi/gf75/main/data/screenshots/pending.png</image>
+      <image xml:lang="pt_BR">https://raw.githubusercontent.com/vinicgobbi/gf75/main/data/screenshots/pendente.png</image>
+      <caption>Pending changes, ready to apply or discard</caption>
+      <caption xml:lang="pt_BR">Ajustes pendentes, prontos para aplicar ou descartar</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/vinicgobbi/gf75/main/data/screenshots/light.png</image>
+      <image xml:lang="pt_BR">https://raw.githubusercontent.com/vinicgobbi/gf75/main/data/screenshots/claro.png</image>
+      <caption>Light style</caption>
+      <caption xml:lang="pt_BR">Tema claro</caption>
     </screenshot>
     <screenshot>
       <image>https://raw.githubusercontent.com/vinicgobbi/gf75/main/data/screenshots/preferences.png</image>
