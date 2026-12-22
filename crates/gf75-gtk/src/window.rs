@@ -804,6 +804,7 @@ mod tests {
         adw::init().unwrap();
         // O GTK só aceita uma thread, então as duas conferências ficam no mesmo teste.
         crate::controls::tests::check_controls();
+        crate::preview::tests::check_preview();
         check_last_choice();
         check_portal();
         check_sync();
@@ -872,6 +873,8 @@ mod tests {
             ("efeito", effect(6)),
             ("efeito-reativo", effect(4)),
             ("efeito-cores-proprias", effect(15)),
+            ("tema-claro", Status::Ready(lighting)),
+            ("tema-claro-arco-iris", effect(15)),
         ];
         let theme = gtk::IconTheme::for_display(&gtk::gdk::Display::default().unwrap());
         for (name, status) in screens {
@@ -883,6 +886,11 @@ mod tests {
                     ..Change::default()
                 });
             }
+            adw::StyleManager::default().set_color_scheme(if name.starts_with("tema-claro") {
+                adw::ColorScheme::ForceLight
+            } else {
+                adw::ColorScheme::Default
+            });
             let content = Content::new(preferences, |_| {});
             content.set_accent(match name {
                 "modo-desconhecido" => Accent::Unavailable,

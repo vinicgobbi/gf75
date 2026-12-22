@@ -9,11 +9,12 @@ use std::f64::consts::TAU;
 use std::rc::Rc;
 
 use adw::prelude::*;
-use gf75_core::{Change, Draft, Effect, Lighting, Mode, Rgb, Style};
+use gf75_core::{Change, Draft, Effect, Layout, Lighting, Mode, Rgb, StaticScene, Style};
 use gtk::{gdk, glib};
 
 use crate::accent::Accent;
 use crate::i18n::tr;
+use crate::preview::KeyboardPreview;
 
 /// Cores puras, que ficam mais fiéis nos LEDs. Com exceção de laranja, roxo e
 /// rosa, todas já existem na paleta de fábrica do teclado.
@@ -62,6 +63,8 @@ pub struct Controls {
     pub page: adw::PreferencesPage,
     /// Fica na barra de título.
     pub apply: gtk::Button,
+    /// Mostra o teclado com os ajustes ainda não aplicados.
+    preview: KeyboardPreview,
     power: adw::SwitchRow,
     effect: adw::ComboRow,
     effect_names: gtk::StringList,
@@ -209,7 +212,12 @@ impl Controls {
         level.add(&brightness_row);
         level.add(&speed_row);
 
+        let preview = KeyboardPreview::new(Layout::f75());
+        let shown = adw::PreferencesGroup::new();
+        shown.add(&preview);
+
         let page = adw::PreferencesPage::new();
+        page.add(&shown);
         page.add(&keyboard);
         page.add(&colors);
         page.add(&level);
@@ -227,6 +235,7 @@ impl Controls {
         let controls = Rc::new(Self {
             page,
             apply,
+            preview,
             power,
             effect,
             effect_names,
@@ -477,6 +486,7 @@ impl Controls {
             };
             (applied, preview, draft.style(), draft.is_dirty())
         };
+        self.preview.set_scene(StaticScene::new(preview));
         let on = preview.mode != Mode::Off;
         let accepts_color = style.is_none_or(Style::accepts_color);
         let is_effect = matches!(style, Some(Style::Effect(_)));
