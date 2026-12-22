@@ -11,11 +11,14 @@ use crate::{Change, Lighting, Mode, Rgb, Settings, Style};
 ///
 /// Os ajustes são normalizados a cada mudança: um ajuste igual ao que já está no
 /// teclado deixa de ser ajuste, e os que não podem ser gravados juntos são
-/// descartados.
+/// descartados. Sem o teclado, a base é o último estado conhecido; os ajustes
+/// continuam e são normalizados de novo quando o teclado for lido.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Draft {
-    /// Último estado lido do teclado.
+    /// Estado do teclado conectado.
     applied: Option<Lighting>,
+    /// Último estado lido, ou um padrão, para mostrar sem o teclado.
+    known: Option<Lighting>,
     /// Ajustes ainda não gravados.
     edits: Change,
     /// Efeito a mostrar, e a ligar, enquanto os LEDs estão desligados. O teclado
@@ -29,6 +32,7 @@ impl Default for Draft {
     fn default() -> Self {
         Self {
             applied: None,
+            known: None,
             edits: Change::default(),
             last_style: Style::Fixed,
             follow: None,
@@ -41,9 +45,20 @@ impl Draft {
         Self::default()
     }
 
-    /// Último estado lido do teclado, `None` antes da primeira leitura.
+    /// Estado do teclado conectado, `None` sem o teclado.
     pub fn applied(&self) -> Option<&Lighting> {
         self.applied.as_ref()
+    }
+
+    /// O que está por baixo dos ajustes: o teclado conectado ou, sem ele, o
+    /// último estado conhecido.
+    pub fn base(&self) -> Option<&Lighting> {
+        self.applied.as_ref().or(self.known.as_ref())
+    }
+
+    /// Se os ajustes podem ser aplicados agora.
+    pub fn is_connected(&self) -> bool {
+        self.applied.is_some()
     }
 
     /// Ajustes ainda não aplicados, já normalizados.
@@ -61,13 +76,26 @@ impl Draft {
             self.last_style = style;
         }
         self.applied = Some(lighting);
+        self.known = Some(lighting);
         self.normalize();
     }
 
-    /// Esquece o teclado e os ajustes, por exemplo ao desconectar.
-    pub fn clear(&mut self) {
+    /// Estado a mostrar enquanto o teclado não estiver conectado, como o último
+    /// lido em outra vez que o app foi aberto.
+    pub fn set_known(&mut self, lighting: Lighting) {
+        self.known = Some(lighting);
+        if self.applied.is_none() {
+            if let Some(style) = lighting.style() {
+                self.last_style = style;
+            }
+            self.normalize();
+        }
+    }
+
+    /// Esquece o teclado conectado. Os ajustes ficam, sobre o último estado lido.
+    pub fn disconnect(&mut self) {
         self.applied = None;
-        self.edits = Change::default();
+        self.normalize();
     }
 
     /// Altera os ajustes. O resultado é normalizado em seguida.
@@ -95,13 +123,13 @@ impl Draft {
         self.normalize();
     }
 
-    /// Efeito aceso no teclado ou, com os LEDs desligados, o que será ligado.
+    /// Efeito aceso na base ou, com os LEDs desligados, o que será ligado.
     /// `None` em um modo que o GF75 não controla.
-    fn applied_style(&self) -> Option<Style> {
-        let applied = self.applied?;
-        match applied.mode {
+    fn base_style(&self) -> Option<Style> {
+        let base = self.base()?;
+        match base.mode {
             Mode::Off => Some(self.last_style),
-            _ => applied.style(),
+            _ => base.style(),
         }
     }
 
@@ -110,7 +138,7 @@ impl Draft {
     pub fn style(&self) -> Option<Style> {
         self.edits
             .style
-            .or_else(|| self.applied_style())
+            .or_else(|| self.base_style())
             .or(self.edits.color.map(|_| Style::Fixed))
     }
 
@@ -142,14 +170,14 @@ impl Draft {
         })
     }
 
-    /// Como a iluminação ficaria com os ajustes aplicados. `None` antes da
-    /// primeira leitura.
+    /// Como a iluminação ficaria com os ajustes aplicados. `None` sem uma base,
+    /// lida ou conhecida.
     ///
     /// Em um modo que o GF75 não controla, o modo continua o mesmo e os ajustes
     /// valem para a cor fixa, como no teclado. A cor guardada em
     /// [`Lighting::custom_slot`] fica como foi lida.
     pub fn preview(&self) -> Option<Lighting> {
-        let mut preview = self.applied?;
+        let mut preview = *self.base()?;
         let edits = self.edits;
         let style = self.style();
         let on = edits.power.unwrap_or(preview.mode != Mode::Off);
@@ -180,7 +208,7 @@ impl Draft {
 
     /// Deixa nos ajustes só o que muda algo no teclado e pode ser gravado junto.
     fn normalize(&mut self) {
-        let Some(applied) = self.applied else {
+        let Some(&applied) = self.base() else {
             return;
         };
         let applied_on = applied.mode != Mode::Off;
@@ -547,7 +575,7 @@ mod tests {
         let mut draft = draft(effects(Mode::Fixed, None));
         draft.set_follow(Some(BLUE));
         for number in [3, 15, 16, 17] {
-            draft.clear();
+            draft.disconnect();
             draft.set_applied(effects(Mode::Effect(effect(number)), None));
             assert!(!draft.is_dirty(), "{number}");
             assert_eq!(draft.follow_change(), None);
@@ -555,11 +583,46 @@ mod tests {
     }
 
     #[test]
-    fn limpar_esquece_teclado_e_ajustes() {
-        let mut draft = draft(fixed(Mode::Fixed, Some(BLUE), 4));
+    fn desconectar_mantem_os_ajustes_sobre_o_ultimo_estado() {
+        let state = fixed(Mode::Fixed, Some(BLUE), 4);
+        let mut draft = draft(state);
         draft.edit(|edits| edits.brightness = Some(2));
-        draft.clear();
+        draft.disconnect();
+        assert!(!draft.is_connected());
         assert_eq!(draft.applied(), None);
-        assert!(!draft.is_dirty());
+        assert_eq!(draft.base(), Some(&state));
+        assert_eq!(draft.edits().brightness, Some(2));
+        assert_eq!(draft.preview().unwrap().brightness, 2);
+        assert_eq!(
+            draft.follow_change(),
+            None,
+            "sem teclado, nada a acompanhar"
+        );
+
+        // Ajustes feitos sem o teclado valem ao conectar, se ainda forem diferentes.
+        draft.edit(|edits| edits.color = Some(RED));
+        draft.set_applied(fixed(Mode::Fixed, Some(RED), 9));
+        assert!(draft.is_connected());
+        assert_eq!(draft.edits().color, None, "o teclado já está vermelho");
+        assert_eq!(draft.edits().brightness, Some(2));
+    }
+
+    #[test]
+    fn o_estado_conhecido_serve_de_base_sem_o_teclado() {
+        let mut draft = Draft::new();
+        assert_eq!(draft.preview(), None);
+        let known = effects(Mode::Effect(effect(6)), Some(RED));
+        draft.set_known(known);
+        assert!(!draft.is_connected());
+        assert_eq!(draft.preview(), Some(known));
+        assert_eq!(draft.style(), style(6));
+        draft.edit(|edits| edits.speed = Some(0));
+        assert_eq!(draft.pending().speed, Some(0));
+
+        // Com o teclado conectado, o estado conhecido não muda a base.
+        let real = fixed(Mode::Fixed, Some(BLUE), 9);
+        draft.set_applied(real);
+        draft.set_known(fixed(Mode::Off, None, 1));
+        assert_eq!(draft.base(), Some(&real));
     }
 }

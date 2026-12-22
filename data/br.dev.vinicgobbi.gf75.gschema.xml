@@ -34,6 +34,11 @@
       <summary>Cor original da posição usada pelas cores livres</summary>
       <description>Lida do teclado antes da primeira gravação do app, no formato #RRGGBB.</description>
     </key>
+    <key name="last-lighting" type="s">
+      <default>''</default>
+      <summary>Último estado lido do teclado</summary>
+      <description>Mostrado na prévia enquanto o teclado não está conectado. Formato interno do app; vazio enquanto o teclado não for lido.</description>
+    </key>
     <key name="sync-accent-color" type="b">
       <default>false</default>
       <summary>Sincronizar com a cor de destaque do sistema</summary>
