@@ -5,49 +5,16 @@
 //! Os ajustes ficam só na janela até o usuário clicar em tr("Apply", "Aplicar").
 
 use std::cell::{Cell, RefCell};
-use std::f64::consts::TAU;
 use std::rc::Rc;
 
 use adw::prelude::*;
 use gf75_core::{Change, Draft, Effect, Frame, Layout, Lighting, Mode, Rgb, StaticScene, Style};
-use gtk::{gdk, glib};
+use gtk::glib;
 
 use crate::accent::Accent;
 use crate::i18n::tr;
+use crate::palette::{ColorGrid, color_button, from_rgba, to_rgba};
 use crate::preview::{FrameScene, KeyboardPreview};
-
-/// Cores puras, que ficam mais fiéis nos LEDs. Com exceção de laranja, roxo e
-/// rosa, todas já existem na paleta de fábrica do teclado.
-const PRESETS: [((&str, &str), Rgb); 10] = [
-    (("Red", "Vermelho"), Rgb::new(0xff, 0x00, 0x00)),
-    (("Orange", "Laranja"), Rgb::new(0xff, 0x60, 0x00)),
-    (("Yellow", "Amarelo"), Rgb::new(0xff, 0xff, 0x00)),
-    (("Green", "Verde"), Rgb::new(0x00, 0xff, 0x00)),
-    (("Cyan", "Ciano"), Rgb::new(0x00, 0xff, 0xff)),
-    (("Blue", "Azul"), Rgb::new(0x00, 0x00, 0xff)),
-    (("Purple", "Roxo"), Rgb::new(0x80, 0x00, 0xff)),
-    (("Magenta", "Magenta"), Rgb::new(0xff, 0x00, 0xff)),
-    (("Pink", "Rosa"), Rgb::new(0xff, 0x40, 0x80)),
-    (("White", "Branco"), Rgb::new(0xff, 0xff, 0xff)),
-];
-
-/// Nome de uma das cores predefinidas, no idioma em uso.
-pub fn color_name(color: Rgb) -> Option<&'static str> {
-    PRESETS
-        .iter()
-        .find(|(_, preset)| *preset == color)
-        .map(|((english, portuguese), _)| tr(english, portuguese))
-}
-
-/// Amostra do modo multicolorido.
-const RAINBOW: [Rgb; 6] = [
-    Rgb::new(0xff, 0x00, 0x00),
-    Rgb::new(0xff, 0xff, 0x00),
-    Rgb::new(0x00, 0xff, 0x00),
-    Rgb::new(0x00, 0xff, 0xff),
-    Rgb::new(0x00, 0x00, 0xff),
-    Rgb::new(0xff, 0x00, 0xff),
-];
 
 /// Nomes dos efeitos nativos validados, pelo número.
 const EFFECTS: [(u8, (&str, &str)); 14] = [
@@ -151,55 +118,14 @@ impl Controls {
             .title(tr("Use System Color", "Usar cor do sistema"))
             .build();
 
-        let grid = gtk::FlowBox::builder()
-            .selection_mode(gtk::SelectionMode::None)
-            .min_children_per_line(5)
-            .max_children_per_line(10)
-            .homogeneous(true)
-            .margin_top(6)
-            .margin_bottom(6)
-            .build();
-        let mut presets: Vec<(gtk::ToggleButton, Rgb)> = Vec::new();
-        for ((english, portuguese), color) in PRESETS {
-            let name = tr(english, portuguese);
-            let button = gtk::ToggleButton::builder()
-                .tooltip_text(name)
-                .css_classes(["circular", "flat"])
-                .halign(gtk::Align::Center)
-                .build();
-            button.update_property(&[gtk::accessible::Property::Label(name)]);
-            button.set_child(Some(&swatch(Some(color), &button)));
-            button.set_group(presets.first().map(|(first, _)| first));
-            grid.append(&button);
-            presets.push((button, color));
-        }
-        let name = tr("Multicolor", "Multicolorido");
-        let multicolor = gtk::ToggleButton::builder()
-            .tooltip_text(name)
-            .css_classes(["circular", "flat"])
-            .halign(gtk::Align::Center)
-            .build();
-        multicolor.update_property(&[gtk::accessible::Property::Label(name)]);
-        multicolor.set_child(Some(&swatch(None, &multicolor)));
-        multicolor.set_group(presets.first().map(|(first, _)| first));
-        let multicolor_cell = gtk::FlowBoxChild::builder().child(&multicolor).build();
-        grid.append(&multicolor_cell);
-        // O foco fica nos botões, não nas células que os contêm.
-        let mut cell = grid.first_child();
-        while let Some(widget) = cell {
-            widget.set_focusable(false);
-            cell = widget.next_sibling();
-        }
+        let ColorGrid {
+            grid,
+            presets,
+            multicolor,
+            multicolor_cell,
+        } = ColorGrid::new();
 
-        let custom = gtk::ColorDialogButton::builder()
-            .dialog(
-                &gtk::ColorDialog::builder()
-                    .title(tr("Choose Color", "Escolher cor"))
-                    .with_alpha(false)
-                    .build(),
-            )
-            .valign(gtk::Align::Center)
-            .build();
+        let custom = color_button();
         let custom_row = adw::ActionRow::builder()
             .title(tr("Other Color", "Outra cor"))
             .activatable_widget(&custom)
@@ -741,90 +667,12 @@ fn scale_row(title: &str, max: f64) -> (adw::ActionRow, gtk::Scale) {
     (row, scale)
 }
 
-fn to_rgba(color: Rgb) -> gdk::RGBA {
-    let [r, g, b] = [color.r, color.g, color.b].map(|channel| f32::from(channel) / 255.0);
-    gdk::RGBA::new(r, g, b, 1.0)
-}
-
-fn from_rgba(rgba: &gdk::RGBA) -> Rgb {
-    let [r, g, b] = [rgba.red(), rgba.green(), rgba.blue()]
-        .map(|channel| (channel.clamp(0.0, 1.0) * 255.0).round() as u8);
-    Rgb::new(r, g, b)
-}
-
-/// Amostra decorativa, marcada quando o botão está ativo. O nome da cor fica nele.
-/// Sem uma cor, mostra várias.
-fn swatch(color: Option<Rgb>, button: &gtk::ToggleButton) -> gtk::DrawingArea {
-    let area = gtk::DrawingArea::builder()
-        .content_width(28)
-        .content_height(28)
-        .accessible_role(gtk::AccessibleRole::Presentation)
-        .build();
-    let redraw = area.downgrade();
-    button.connect_toggled(move |_| {
-        if let Some(area) = redraw.upgrade() {
-            area.queue_draw();
-        }
-    });
-    let button = button.downgrade();
-    area.set_draw_func(move |_, context, width, height| {
-        let (x, y) = (f64::from(width) / 2.0, f64::from(height) / 2.0);
-        let radius = x.min(y) - 0.5;
-        let channels =
-            |color: Rgb| [color.r, color.g, color.b].map(|channel| f64::from(channel) / 255.0);
-        // Preto ou branco, o que contrastar mais com a cor.
-        let mut ink = 0.0;
-        if let Some(color) = color {
-            let [r, g, b] = channels(color);
-            if 0.299 * r + 0.587 * g + 0.114 * b <= 0.5 {
-                ink = 1.0;
-            }
-            context.arc(x, y, radius, 0.0, TAU);
-            context.set_source_rgb(r, g, b);
-            let _ = context.fill();
-        } else {
-            let slice = TAU / RAINBOW.len() as f64;
-            for (index, color) in RAINBOW.into_iter().enumerate() {
-                let [r, g, b] = channels(color);
-                let start = slice * index as f64;
-                context.move_to(x, y);
-                context.arc(x, y, radius, start, start + slice);
-                context.set_source_rgb(r, g, b);
-                let _ = context.fill();
-            }
-        }
-        context.new_path();
-        context.arc(x, y, radius, 0.0, TAU);
-        // Contorno para as cores claras aparecerem no tema claro.
-        context.set_source_rgba(0.0, 0.0, 0.0, 0.25);
-        context.set_line_width(1.0);
-        let _ = context.stroke();
-
-        if button.upgrade().is_some_and(|button| button.is_active()) {
-            context.set_source_rgb(ink, ink, ink);
-            context.set_line_width(3.0);
-            context.move_to(x - 6.0, y);
-            context.line_to(x - 1.5, y + 4.5);
-            context.line_to(x + 6.5, y - 4.5);
-            let _ = context.stroke();
-        }
-    });
-    area
-}
-
 #[cfg(test)]
 pub mod tests {
     use gf75_core::Settings;
 
     use super::*;
-
-    #[test]
-    fn converte_cores_sem_perda() {
-        for value in 0..=u8::MAX {
-            let color = Rgb::new(value, 255 - value, value / 2);
-            assert_eq!(from_rgba(&to_rgba(color)), color);
-        }
-    }
+    use crate::palette::PRESETS;
 
     impl Controls {
         /// Iluminação mostrada na prévia, com os ajustes.
