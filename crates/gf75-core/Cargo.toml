@@ -13,5 +13,7 @@ workspace = true
 
 [dependencies]
 hidapi = { version = "2.6.7", default-features = false, features = ["linux-native-basic-udev"] }
+pipewire = "0.10.1"
+rustfft = "6.4.1"
 serde = { version = "1.0.230", features = ["derive"] }
 toml = { version = "1.2.3", default-features = false, features = ["parse", "serde", "std"] }
