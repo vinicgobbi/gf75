@@ -32,6 +32,10 @@ pub(crate) trait Transport {
 
     /// Envia uma gravação e aguarda o firmware aplicá-la.
     fn write(&mut self, request: &Report) -> Result<(), Error>;
+
+    /// Envia um quadro do modo direto, sem esperar resposta. O ritmo é controlado
+    /// por quem chama.
+    fn stream(&mut self, request: &Report) -> Result<(), Error>;
 }
 
 /// Nó hidraw do canal de iluminação, no cabo USB.
@@ -92,6 +96,10 @@ impl Transport for HidTransport {
         self.0.send_feature_report(request)?;
         thread::sleep(WRITE_DELAY);
         Ok(())
+    }
+
+    fn stream(&mut self, request: &Report) -> Result<(), Error> {
+        Ok(self.0.send_feature_report(request)?)
     }
 }
 

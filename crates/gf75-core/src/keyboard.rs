@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+use std::thread;
+use std::time::{Duration, Instant};
+
 use crate::protocol::{
-    Config, EffectAccess, Palette, REPORT_LEN, ReadCommand, Signature, WriteCommand,
+    Config, DirectFrame, EffectAccess, Palette, REPORT_LEN, ReadCommand, Signature, WriteCommand,
 };
 use crate::protocol::{MULTICOLOR, Report};
 use crate::transport::{DeviceNode, HidTransport, Transport};
@@ -9,6 +12,9 @@ use crate::{Effect, Error, Rgb};
 
 /// Tentativas de uma mesma leitura. Gravações nunca são repetidas.
 const READ_ATTEMPTS: usize = 3;
+/// Menor intervalo entre quadros do modo direto, 20 por segundo. O keylux relata
+/// perda de teclas a partir de 25.
+pub(crate) const MIN_FRAME_INTERVAL: Duration = Duration::from_millis(50);
 
 /// F75 conectado pelo cabo, com o modelo já confirmado.
 pub struct Keyboard {
@@ -16,6 +22,8 @@ pub struct Keyboard {
     rejected_replies: Vec<Error>,
     read_attempts: usize,
     effects: EffectAccess,
+    direct_mode: bool,
+    last_frame: Option<Instant>,
 }
 
 /// Estado da iluminação em um dado momento.
@@ -386,6 +394,8 @@ impl Keyboard {
             rejected_replies: Vec::new(),
             read_attempts: READ_ATTEMPTS,
             effects: EffectAccess::Validated,
+            direct_mode: false,
+            last_frame: None,
         };
         let signature = Signature(keyboard.read(ReadCommand::Signature)?);
         if signature != Signature::F75 {
@@ -411,6 +421,28 @@ impl Keyboard {
     /// valida no teclado de referência.
     pub fn allow_unvalidated_effects(&mut self) {
         self.effects = EffectAccess::All;
+    }
+
+    /// Libera o modo direto, ainda não validado. Só para a ferramenta que o valida
+    /// no teclado de referência (issue #36).
+    pub fn allow_direct_mode(&mut self) {
+        self.direct_mode = true;
+    }
+
+    /// Envia um quadro do modo direto. Nada é gravado na configuração nem na
+    /// paleta. Espera o necessário para nunca passar de 20 quadros por segundo.
+    pub fn send_frame(&mut self, frame: &DirectFrame) -> Result<(), Error> {
+        if !self.direct_mode {
+            return Err(Error::DirectModeLocked);
+        }
+        if let Some(wait) = self
+            .last_frame
+            .and_then(|last| MIN_FRAME_INTERVAL.checked_sub(last.elapsed()))
+        {
+            thread::sleep(wait);
+        }
+        self.last_frame = Some(Instant::now());
+        self.transport.stream(&frame.request())
     }
 
     /// Respostas malformadas descartadas até agora, para diagnóstico.
@@ -533,6 +565,11 @@ mod tests {
         fn write(&mut self, _: &Report) -> Result<(), Error> {
             panic!("a leitura não pode gravar");
         }
+
+        fn stream(&mut self, request: &Report) -> Result<(), Error> {
+            self.sent.borrow_mut().push(*request);
+            Ok(())
+        }
     }
 
     type Sent = Rc<RefCell<Vec<Report>>>;
@@ -589,6 +626,34 @@ mod tests {
 
     fn commands(sent: &Sent) -> Vec<u8> {
         sent.borrow().iter().map(|request| request[1]).collect()
+    }
+
+    #[test]
+    fn modo_direto_so_envia_depois_de_liberado() {
+        let (transport, sent) = simulate(vec![signature(0xcd)]);
+        let mut keyboard = Keyboard::identify(transport).unwrap();
+        let frame = DirectFrame::solid(Rgb::new(1, 2, 3));
+        assert_eq!(keyboard.send_frame(&frame), Err(Error::DirectModeLocked));
+        assert_eq!(commands(&sent), [0x82]);
+
+        keyboard.allow_direct_mode();
+        keyboard.send_frame(&frame).unwrap();
+        assert_eq!(commands(&sent), [0x82, 0x08]);
+        assert_eq!(sent.borrow()[1], frame.request());
+    }
+
+    #[test]
+    fn modo_direto_nunca_passa_de_20_quadros_por_segundo() {
+        let (transport, sent) = simulate(vec![signature(0xcd)]);
+        let mut keyboard = Keyboard::identify(transport).unwrap();
+        keyboard.allow_direct_mode();
+        let frame = DirectFrame::solid(Rgb::new(0, 0, 0));
+        let start = Instant::now();
+        for _ in 0..3 {
+            keyboard.send_frame(&frame).unwrap();
+        }
+        assert!(start.elapsed() >= 2 * MIN_FRAME_INTERVAL);
+        assert_eq!(commands(&sent), [0x82, 0x08, 0x08, 0x08]);
     }
 
     #[test]
@@ -721,6 +786,10 @@ mod tests {
                 target[8..8 + len].copy_from_slice(&request[8..8 + len]);
             }
             Ok(())
+        }
+
+        fn stream(&mut self, _: &Report) -> Result<(), Error> {
+            panic!("a gravação não envia quadros");
         }
     }
 

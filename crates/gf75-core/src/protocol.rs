@@ -235,6 +235,47 @@ fn first_color_offset(effect: u8) -> usize {
     21 * usize::from(effect)
 }
 
+/// Quadro do modo direto (comando `0x08`): uma cor por posição de LED, enviada em
+/// tempo real. As fontes indicam que não é gravado na memória do teclado, o que
+/// ainda está em validação (issue #36).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DirectFrame([Rgb; DirectFrame::LEDS]);
+
+impl DirectFrame {
+    /// Posições do quadro, segundo o keylux. Nem todas são teclas.
+    pub const LEDS: usize = 126;
+    const PAYLOAD_LEN: usize = 3 * Self::LEDS;
+
+    /// Primeiros bytes do envio. As cores vêm em seguida, intercaladas em RGB.
+    pub const fn header() -> [u8; HEADER_LEN] {
+        let [low, high] = (Self::PAYLOAD_LEN as u16).to_le_bytes();
+        [REPORT_ID, 0x08, 0x00, 0x00, 0x01, 0x00, low, high]
+    }
+
+    /// Mesma cor em todas as posições.
+    pub const fn solid(color: Rgb) -> Self {
+        Self([color; Self::LEDS])
+    }
+
+    pub const fn from_colors(colors: [Rgb; Self::LEDS]) -> Self {
+        Self(colors)
+    }
+
+    pub const fn colors(&self) -> &[Rgb; Self::LEDS] {
+        &self.0
+    }
+
+    pub(crate) fn request(&self) -> Report {
+        let mut report = [0; REPORT_LEN];
+        report[..HEADER_LEN].copy_from_slice(&Self::header());
+        let (chunks, _) = report[HEADER_LEN..HEADER_LEN + Self::PAYLOAD_LEN].as_chunks_mut::<3>();
+        for (chunk, color) in chunks.iter_mut().zip(&self.0) {
+            chunk.copy_from_slice(&[color.r, color.g, color.b]);
+        }
+        report
+    }
+}
+
 /// Assinatura de 6 bytes que identifica o modelo.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Signature(pub(crate) [u8; 6]);
@@ -496,6 +537,22 @@ mod tests {
             WriteCommand::Palette.header(),
             [0x06, 0x0a, 0, 0, 1, 0, 0, 2]
         );
+    }
+
+    #[test]
+    fn quadro_direto_segue_o_formato_documentado() {
+        assert_eq!(DirectFrame::header(), [0x06, 0x08, 0, 0, 1, 0, 0x7a, 0x01]);
+        let mut colors = [Rgb::new(0, 0, 0); DirectFrame::LEDS];
+        colors[0] = Rgb::new(1, 2, 3);
+        colors[125] = Rgb::new(4, 5, 6);
+        let request = DirectFrame::from_colors(colors).request();
+        assert_eq!(request[0], 0x06, "nunca usar outro report");
+        assert_eq!(request[8..11], [1, 2, 3], "RGB intercalado");
+        assert_eq!(request[8 + 375..8 + 378], [4, 5, 6]);
+        assert!(request[8 + 378..].iter().all(|&b| b == 0));
+
+        let solid = DirectFrame::solid(Rgb::new(7, 8, 9)).request();
+        assert!(solid[8..8 + 378].chunks(3).all(|rgb| rgb == [7, 8, 9]));
     }
 
     /// Bytes de `current` que aceitam algum valor diferente do atual.

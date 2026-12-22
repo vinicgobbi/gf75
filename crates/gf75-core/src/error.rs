@@ -49,6 +49,9 @@ pub enum Error {
         index: u8,
     },
     InvalidColor(String),
+    /// O modo direto ainda não foi validado e só pode ser usado pela ferramenta de
+    /// validação. Nada foi enviado.
+    DirectModeLocked,
     Hid(String),
 }
 
@@ -98,6 +101,9 @@ impl fmt::Display for Error {
                 write!(f, "o efeito {effect} não aceita a cor de índice {index}")
             }
             Self::InvalidColor(text) => write!(f, "cor inválida: {text}; use #RRGGBB"),
+            Self::DirectModeLocked => {
+                write!(f, "o modo direto ainda não foi validado; nada foi enviado")
+            }
             Self::Hid(message) => write!(f, "falha de comunicação HID: {message}"),
         }
     }

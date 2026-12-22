@@ -24,5 +24,5 @@ pub use error::Error;
 pub use keyboard::{Change, Keyboard, Lighting, Mode, Settings, Snapshot, Style};
 pub use layout::{Case, Key, Knob, Layout, LayoutError, Rect};
 pub use preview::{Accuracy, Frame, Led, Scene, StaticScene};
-pub use protocol::{Config, Palette, ReadCommand, Signature, WriteCommand};
+pub use protocol::{Config, DirectFrame, Palette, ReadCommand, Signature, WriteCommand};
 pub use transport::DeviceNode;
