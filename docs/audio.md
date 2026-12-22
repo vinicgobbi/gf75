@@ -49,10 +49,18 @@ amostras, cerca de 43 ms a 48 kHz.
 | Graves | Potência de 20 a 250 Hz, pela FFT com janela de Hann |
 | Médios | De 250 a 4000 Hz |
 | Agudos | De 4000 a 16000 Hz |
+| Pulso | RMS em relação ao som recente: 1 no nível das partes mais altas, 0 a 12 dB abaixo delas |
 | Silêncio | RMS abaixo de -50 dBFS, para o detector de reprodução ([#41](https://github.com/vinicgobbi/gf75/issues/41)) |
 
-Os níveis vão de 0, em -60 dBFS ou menos, a 1, em 0 dBFS. Eles sobem em ~20 ms,
-para acompanhar as batidas, e descem em ~250 ms, para não piscar.
+A intensidade e as bandas vão de 0, em -60 dBFS ou menos, a 1, em 0 dBFS. Elas
+sobem em ~20 ms, para acompanhar as batidas, e descem em ~250 ms, para não piscar.
+
+Música costuma ficar entre -20 e -10 dBFS, o que dá uma intensidade quase sempre
+entre 0,7 e 0,85: usada direto no brilho, o teclado fica quase sempre no máximo.
+Por isso o brilho segue o pulso. A referência do pulso sobe em ~100 ms quando o
+som fica mais alto e desce em ~4 s quando ele fica mais baixo, então o pulso varia
+com as batidas em qualquer volume e se ajusta a uma parte mais calma da música.
+No silêncio, o pulso fica em 0 e a referência não muda.
 
 ## Consumo de CPU
 
@@ -69,7 +77,7 @@ Para repetir, sem abrir o teclado:
 cargo run --release -p gf75-core --example audio -- 20
 ```
 
-A ferramenta mostra a taxa negociada, a intensidade, as bandas e o silêncio, e
+A ferramenta mostra a taxa negociada, a intensidade, o pulso, as bandas e o silêncio, e
 termina com o tempo de CPU do processo, lido de `/proc/self/stat`.
 
 ## Quadros da reação
@@ -85,8 +93,10 @@ o `Frame` da prévia. Por isso a prévia mostra exatamente o que o teclado mostr
 | Definida | Uma cor escolhida pelo usuário |
 | Várias cores | Gradiente com as cores igualmente espaçadas, da tecla mais à esquerda à mais à direita, pelo centro de cada tecla no layout. Com uma só cor, todas as teclas a usam; sem nenhuma, vale a do sistema |
 
-O brilho vai de 0,15 a 1, proporcional à intensidade. Em silêncio ele fica em 0,15,
-o mesmo piso, e o quadro não muda com o ruído. Assim o teclado não pisca e o modo
+O brilho percebido vai de 0,4 a 1, proporcional ao pulso. Em silêncio ele fica em
+0,4, o mesmo piso, e o quadro não muda com o ruído. O LED é elevado ao quadrado
+antes de ir ao teclado, porque o olho percebe o brilho do LED de forma não linear:
+sem isso, as variações perto do máximo quase não aparecem. O piso vira 0,16 no LED. Assim o teclado não pisca e o modo
 direto só reenvia o quadro parado a cada 500 ms. O brilho é aplicado às cores do
 `DirectFrame`; na prévia, ele vai no `level` de cada LED.
 
