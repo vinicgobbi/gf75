@@ -135,6 +135,21 @@ Com a reação ligada (sempre ativo ou por mídia), a sincronização com a cor 
 destaque não grava a paleta: a cor vai só para o `Reaction`, como a fonte de cor
 "sistema". Ao desligar a reação, a sincronização volta a gravar, se estiver ligada.
 
+### Validação
+
+Conferido em 2026-12-22 no teclado de referência, pelo cabo, com o app em
+desenvolvimento:
+
+| Situação | Resultado |
+|---|---|
+| Sempre ativo | O teclado reagiu ao som, e o ícone de microfone apareceu |
+| Cor de destaque trocada nas Configurações | A cor da reação mudou, sem gravar a paleta |
+| Cor definida e gradiente | As teclas seguiram a cor e o gradiente da esquerda para a direita |
+| Cabo desconectado e reconectado | A reação retomou sozinha |
+| Suspensão e retorno | A reação retomou sozinha |
+| Por mídia | Só reagiu com mídia tocando e voltou ao efeito nativo ao pausar |
+| App fechado | O efeito nativo voltou em cerca de 2 s |
+
 ### Escolhas guardadas
 
 Até a interface da [#43](https://github.com/vinicgobbi/gf75/issues/43), as escolhas
