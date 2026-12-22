@@ -9,6 +9,7 @@ use std::fmt;
 use std::str::FromStr;
 use std::time::Duration;
 
+use crate::preview::hue;
 use crate::{Accuracy, DirectFrame, Frame, Layout, Led, Levels, Rgb, SPECTRUM};
 
 /// Brilho percebido em silêncio e piso do brilho com som no [`ReactionEffect::Pulse`].
@@ -49,6 +50,9 @@ pub enum ColorSource {
     System,
     /// Uma cor escolhida pelo usuário.
     Custom(Rgb),
+    /// O multicolorido do teclado: arco-íris da esquerda para a direita, começando
+    /// no vermelho, igual ao da prévia da iluminação.
+    Rainbow,
     /// Várias cores em gradiente, da esquerda para a direita do teclado. Com uma
     /// só, ela vale para todas as teclas; sem nenhuma, usa a do sistema.
     Gradient(Vec<Rgb>),
@@ -189,6 +193,8 @@ impl Motion {
 pub struct Reaction {
     /// Centro horizontal de cada tecla, de 0 (a mais à esquerda) a 1.
     spread: Vec<f32>,
+    /// Cor de cada tecla no multicolorido.
+    rainbow: Vec<Rgb>,
     /// Fileira de cada tecla, de 0 (a de baixo) até `rows - 1`.
     row: Vec<f32>,
     rows: f32,
@@ -211,6 +217,11 @@ impl Reaction {
         let (row, rows) = rows(layout);
         let mut reaction = Self {
             spread: spread(&centers),
+            // Pela largura da caixa, como a prévia, para as cores serem as mesmas.
+            rainbow: centers
+                .iter()
+                .map(|center| hue((center / layout.case.width).clamp(0.0, 1.0)))
+                .collect(),
             row,
             rows,
             positions: layout.keys.iter().map(|key| key.led).collect(),
@@ -397,6 +408,7 @@ impl Reaction {
         self.colors = match &self.source {
             ColorSource::System => vec![self.accent; self.spread.len()],
             ColorSource::Custom(color) => vec![*color; self.spread.len()],
+            ColorSource::Rainbow => self.rainbow.clone(),
             ColorSource::Gradient(stops) if stops.is_empty() => {
                 vec![self.accent; self.spread.len()]
             }
@@ -801,6 +813,39 @@ mod tests {
         assert!(middle.r > 0x40 && middle.b > 0x40, "{middle}");
         // Mais à direita, mais azul.
         assert!(color_of(&layout, &frame, "left").b < right.b);
+    }
+
+    #[test]
+    fn multicolorido_e_o_mesmo_da_previa() {
+        let layout = Layout::f75();
+        let mut reaction = Reaction::new(&layout, ColorSource::Rainbow, ACCENT);
+        reaction.set_accent(GREEN);
+        let frame = reaction.frame(&levels(1.0, false), STEP);
+        let lighting = crate::Lighting {
+            mode: crate::Mode::Fixed,
+            color: None,
+            brightness: 9,
+            custom_slot: RED,
+            effects: [crate::Settings {
+                color: None,
+                brightness: 9,
+                speed: 0,
+            }; 17],
+        };
+        let still =
+            crate::Scene::frame(&crate::StaticScene::new(lighting), &layout, Duration::ZERO);
+        let colors: Vec<Rgb> = frame.leds().iter().map(|led| led.color).collect();
+        let expected: Vec<Rgb> = still.leds.iter().map(|led| led.color).collect();
+        assert_eq!(colors, expected);
+        assert_eq!(
+            color_of(&layout, &frame, "esc").r,
+            0xff,
+            "começa no vermelho"
+        );
+        assert_ne!(
+            color_of(&layout, &frame, "esc"),
+            color_of(&layout, &frame, "right")
+        );
     }
 
     #[test]

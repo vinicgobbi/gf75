@@ -508,7 +508,7 @@ fn describe_frame(frame: &Frame) -> String {
         format!(
             "{} {}, {} {percent}%",
             tr("All keys in", "Todas as teclas em"),
-            crate::controls::color_name(first.color)
+            crate::palette::color_name(first.color)
                 .map_or_else(|| first.color.to_string(), str::to_lowercase),
             tr("brightness", "brilho"),
         )

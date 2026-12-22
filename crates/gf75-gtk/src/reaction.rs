@@ -9,24 +9,22 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use adw::prelude::*;
-use gf75_core::{Activation, Frame, Layout, Lighting, ReactionEffect, Rgb, StaticScene};
-use gtk::gdk;
-
 use crate::i18n::tr;
+use crate::palette::{ColorGrid, color_button, from_rgba, to_rgba};
 use crate::preferences::{Preferences, ReactionChoices, SourceKind};
 use crate::preview::{FrameScene, KeyboardPreview};
+use adw::prelude::*;
+use gf75_core::{Activation, Frame, Layout, Lighting, ReactionEffect, Rgb, StaticScene};
 
 /// Gradiente oferecido ao escolher "Várias cores" pela primeira vez.
 const DEFAULT_GRADIENT: [Rgb; 2] = [Rgb::new(0xff, 0x00, 0x00), Rgb::new(0x00, 0x00, 0xff)];
-/// Cor oferecida ao escolher "Cor escolhida" pela primeira vez: o azul do GNOME.
+/// Cor oferecida ao deixar a cor do sistema sem ter escolhido outra: o azul do GNOME.
 const DEFAULT_COLOR: Rgb = Rgb::new(0x35, 0x84, 0xe4);
 const MIN_COLORS: usize = 2;
 const MAX_COLORS: usize = 8;
 
-/// Na mesma ordem das listas de `mode` e de `source`.
+/// Na mesma ordem da lista de `mode`.
 const ACTIVATIONS: [Activation; 3] = [Activation::Off, Activation::Always, Activation::Media];
-const SOURCES: [SourceKind; 3] = [SourceKind::System, SourceKind::Custom, SourceKind::Gradient];
 
 /// Cor do gradiente, com o seletor e o botão de remover.
 struct ColorRow {
@@ -43,9 +41,14 @@ pub struct ReactionPage {
     /// Explica o ícone de microfone, enquanto a reação está ligada.
     microphone: adw::ActionRow,
     silence: adw::SpinRow,
-    source: adw::ComboRow,
-    custom_row: adw::ActionRow,
+    /// Como na iluminação: cor do sistema, grade, outra cor e, além dela, o
+    /// gradiente de várias cores.
+    sync: adw::SwitchRow,
+    palette: ColorGrid,
     custom: gtk::ColorDialogButton,
+    gradient: adw::ActionRow,
+    /// Marca o gradiente quando ele está em uso.
+    gradient_check: gtk::Image,
     colors: adw::PreferencesGroup,
     rows: RefCell<Vec<ColorRow>>,
     add: adw::ActionRow,
@@ -106,25 +109,40 @@ impl ReactionPage {
         reaction.add(&silence);
         reaction.add(&microphone);
 
-        let source = adw::ComboRow::builder()
-            .title(tr("Colors", "Cores"))
-            .model(&gtk::StringList::new(&[
-                tr("System Color", "Cor do sistema"),
-                tr("Chosen Color", "Cor escolhida"),
-                tr("Several Colors", "Várias cores"),
-            ]))
+        let sync = adw::SwitchRow::builder()
+            .title(tr("Use System Color", "Usar cor do sistema"))
+            .build();
+        let palette = ColorGrid::new();
+        // Com o multicolorido são 11, em duas linhas parecidas.
+        palette.grid.set_max_children_per_line(6);
+        let grid_row = adw::PreferencesRow::builder()
+            .child(&palette.grid)
+            .activatable(false)
+            .focusable(false)
             .build();
         let custom = color_button();
         let custom_row = adw::ActionRow::builder()
-            .title(tr("Color", "Cor"))
+            .title(tr("Other Color", "Outra cor"))
             .activatable_widget(&custom)
             .build();
         custom_row.add_suffix(&custom);
+        let gradient_check = gtk::Image::from_icon_name("object-select-symbolic");
+        let gradient = adw::ActionRow::builder()
+            .title(tr("Several Colors", "Várias cores"))
+            .subtitle(tr(
+                "From the left to the right of the keyboard",
+                "Da esquerda para a direita do teclado",
+            ))
+            .activatable(true)
+            .build();
+        gradient.add_suffix(&gradient_check);
         let colors = adw::PreferencesGroup::builder()
             .title(tr("Color", "Cor"))
             .build();
-        colors.add(&source);
+        colors.add(&sync);
+        colors.add(&grid_row);
         colors.add(&custom_row);
+        colors.add(&gradient);
         let add = adw::ActionRow::builder()
             .title(tr("Add Color", "Adicionar cor"))
             .activatable(true)
@@ -148,9 +166,11 @@ impl ReactionPage {
             effect,
             microphone,
             silence,
-            source,
-            custom_row,
+            sync,
+            palette,
             custom,
+            gradient,
+            gradient_check,
             colors,
             rows: RefCell::default(),
             add,
@@ -198,34 +218,62 @@ impl ReactionPage {
         });
 
         let weak = Rc::downgrade(self);
-        self.source.connect_selected_notify(move |row| {
+        self.sync.connect_active_notify(move |row| {
             if let Some(page) = weak.upgrade()
                 && !page.updating.get()
-                && let Some(source) = SOURCES.get(row.selected() as usize)
             {
-                let choices = page.preferences.reaction_choices();
-                // A primeira escolha já começa com cores, para a reação mudar na hora.
-                match source {
-                    SourceKind::Custom if choices.color.is_none() => {
-                        page.preferences.set_reaction_color(DEFAULT_COLOR);
-                    }
-                    SourceKind::Gradient if choices.colors.len() < MIN_COLORS => {
-                        page.preferences.set_reaction_colors(&DEFAULT_GRADIENT);
-                    }
-                    _ => {}
+                if row.is_active() {
+                    page.preferences.set_source_kind(SourceKind::System);
+                } else {
+                    // Sem a cor do sistema, volta a valer a cor escolhida.
+                    page.choose_color(page.preferences.reaction_choices().color);
                 }
-                page.preferences.set_source_kind(*source);
                 page.refresh();
             }
         });
 
+        for (button, color) in &self.palette.presets {
+            let (weak, color) = (Rc::downgrade(self), *color);
+            button.connect_clicked(move |_| {
+                if let Some(page) = weak.upgrade()
+                    && !page.updating.get()
+                {
+                    page.choose_color(Some(color));
+                    page.refresh();
+                }
+            });
+        }
+
+        let weak = Rc::downgrade(self);
+        self.palette.multicolor.connect_clicked(move |_| {
+            if let Some(page) = weak.upgrade()
+                && !page.updating.get()
+            {
+                page.preferences.set_source_kind(SourceKind::Multicolor);
+                page.refresh();
+            }
+        });
+
+        // Só muda quando o usuário confirma a cor na janela de escolha.
         let weak = Rc::downgrade(self);
         self.custom.connect_rgba_notify(move |button| {
             if let Some(page) = weak.upgrade()
                 && !page.updating.get()
             {
-                page.preferences
-                    .set_reaction_color(from_rgba(&button.rgba()));
+                page.choose_color(Some(from_rgba(&button.rgba())));
+                page.refresh();
+            }
+        });
+
+        let weak = Rc::downgrade(self);
+        self.gradient.connect_activated(move |_| {
+            if let Some(page) = weak.upgrade() {
+                // A primeira escolha já começa com cores, para a reação mudar na hora.
+                if page.preferences.reaction_choices().colors.len() < MIN_COLORS {
+                    page.preferences.set_reaction_colors(&DEFAULT_GRADIENT);
+                }
+                page.preferences.set_source_kind(SourceKind::Gradient);
+                page.refresh();
             }
         });
 
@@ -241,6 +289,13 @@ impl ReactionPage {
                 }
             }
         });
+    }
+
+    /// Uma cor só, que deixa de seguir a do sistema. Sem uma cor, a padrão.
+    fn choose_color(&self, color: Option<Rgb>) {
+        self.preferences
+            .set_reaction_color(color.unwrap_or(DEFAULT_COLOR));
+        self.preferences.set_source_kind(SourceKind::Custom);
     }
 
     /// Mostra as escolhas guardadas, que também podem ter mudado por fora.
@@ -263,24 +318,24 @@ impl ReactionPage {
         self.silence
             .set_visible(choices.activation == Activation::Media);
         self.silence.set_value(f64::from(choices.silence_seconds));
-        self.source.set_selected(index(
-            SOURCES.iter().position(|source| *source == choices.source),
-        ));
-        self.source.set_subtitle(match choices.source {
-            SourceKind::System => tr(
-                "Follows the accent color chosen in Settings",
-                "Segue a cor de destaque definida nas Configurações",
-            ),
-            SourceKind::Custom => "",
-            SourceKind::Gradient => tr(
-                "From the left to the right of the keyboard",
-                "Da esquerda para a direita do teclado",
-            ),
-        });
-        self.custom_row
-            .set_visible(choices.source == SourceKind::Custom);
+        self.sync.set_active(choices.source == SourceKind::System);
+        let single = choices
+            .color
+            .filter(|_| choices.source == SourceKind::Custom);
+        for (button, preset) in &self.palette.presets {
+            button.set_active(single == Some(*preset));
+        }
+        self.palette
+            .multicolor
+            .set_active(choices.source == SourceKind::Multicolor);
         self.custom
             .set_rgba(&to_rgba(choices.color.unwrap_or(DEFAULT_COLOR)));
+        self.gradient_check
+            .set_opacity(if choices.source == SourceKind::Gradient {
+                1.0
+            } else {
+                0.0
+            });
         self.show_colors(&choices);
         self.updating.set(false);
     }
@@ -426,29 +481,6 @@ fn effect_description(effect: ReactionEffect) -> &'static str {
     }
 }
 
-fn color_button() -> gtk::ColorDialogButton {
-    gtk::ColorDialogButton::builder()
-        .dialog(
-            &gtk::ColorDialog::builder()
-                .title(tr("Choose Color", "Escolher cor"))
-                .with_alpha(false)
-                .build(),
-        )
-        .valign(gtk::Align::Center)
-        .build()
-}
-
-fn to_rgba(color: Rgb) -> gdk::RGBA {
-    let [r, g, b] = [color.r, color.g, color.b].map(|channel| f32::from(channel) / 255.0);
-    gdk::RGBA::new(r, g, b, 1.0)
-}
-
-fn from_rgba(rgba: &gdk::RGBA) -> Rgb {
-    let [r, g, b] = [rgba.red(), rgba.green(), rgba.blue()]
-        .map(|channel| (channel.clamp(0.0, 1.0) * 255.0).round() as u8);
-    Rgb::new(r, g, b)
-}
-
 #[cfg(test)]
 pub mod tests {
     use gf75_core::{Accuracy, Led, Mode};
@@ -482,7 +514,8 @@ pub mod tests {
         assert_eq!(page.mode.selected(), 0);
         assert!(!page.microphone.is_visible());
         assert!(!page.silence.is_visible());
-        assert!(!page.custom_row.is_visible());
+        assert!(page.sync.is_active(), "começa na cor do sistema");
+        assert!(page.palette.multicolor.is_visible());
         assert_eq!(visible_colors(&page), 0);
         assert!(!page.add.is_visible());
 
@@ -506,19 +539,59 @@ pub mod tests {
             Some(effect_description(ReactionEffect::Waves))
         );
 
-        // A cor escolhida começa com uma cor e aparece só nessa fonte.
-        page.source.set_selected(1);
-        assert!(page.custom_row.is_visible());
-        assert_eq!(preferences.reaction_choices().color, Some(DEFAULT_COLOR));
-        page.custom.set_rgba(&to_rgba(RED));
+        // Uma cor da grade deixa de seguir a do sistema, como na iluminação.
+        let (red_button, red) = page.palette.presets[0].clone();
+        assert_eq!(red, RED);
+        red_button.emit_clicked();
         assert_eq!(
             preferences.reaction().source,
             gf75_core::ColorSource::Custom(RED)
         );
+        assert!(!page.sync.is_active());
+        assert!(red_button.is_active());
+        assert_eq!(from_rgba(&page.custom.rgba()), RED);
+
+        // O multicolorido é o do teclado.
+        page.palette.multicolor.emit_clicked();
+        assert_eq!(
+            preferences.reaction().source,
+            gf75_core::ColorSource::Rainbow
+        );
+        assert!(page.palette.multicolor.is_active());
+        assert!(!red_button.is_active());
+
+        // Outra cor, fora da grade: nenhuma da grade fica marcada.
+        let other = Rgb::new(0x12, 0x34, 0x56);
+        page.custom.set_rgba(&to_rgba(other));
+        assert_eq!(
+            preferences.reaction().source,
+            gf75_core::ColorSource::Custom(other)
+        );
+        assert!(
+            page.palette
+                .presets
+                .iter()
+                .all(|(button, _)| !button.is_active())
+        );
+        assert!(!page.palette.multicolor.is_active());
+
+        // Voltar à cor do sistema e sair dela mantém a cor escolhida.
+        page.sync.set_active(true);
+        assert_eq!(
+            preferences.reaction().source,
+            gf75_core::ColorSource::System
+        );
+        page.sync.set_active(false);
+        assert_eq!(
+            preferences.reaction().source,
+            gf75_core::ColorSource::Custom(other)
+        );
 
         // Várias cores começa com duas, que não podem ser removidas.
-        page.source.set_selected(2);
-        assert!(!page.custom_row.is_visible());
+        assert_eq!(page.gradient_check.opacity(), 0.0);
+        page.gradient.emit_by_name::<()>("activated", &[]);
+        assert_eq!(page.gradient_check.opacity(), 1.0);
+        assert!(!page.sync.is_active());
         assert_eq!(preferences.reaction_choices().colors, DEFAULT_GRADIENT);
         assert_eq!(visible_colors(&page), 2);
         assert!(

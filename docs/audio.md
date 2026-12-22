@@ -102,6 +102,7 @@ o `Frame` da prévia. Por isso a prévia mostra exatamente o que o teclado mostr
 |---|---|
 | Sistema | A cor de destaque, que a interface lê pelo portal e passa com `set_accent` |
 | Definida | Uma cor escolhida pelo usuário |
+| Multicolorido | O multicolorido do teclado: arco-íris da esquerda para a direita, começando no vermelho, pelo centro de cada tecla na largura da caixa. É o mesmo da prévia da iluminação |
 | Várias cores | Gradiente com as cores igualmente espaçadas, da tecla mais à esquerda à mais à direita, pelo centro de cada tecla no layout. Com uma só cor, todas as teclas a usam; sem nenhuma, vale a do sistema |
 
 O brilho percebido de cada tecla vem do efeito. Ele é elevado ao quadrado antes de
@@ -200,16 +201,20 @@ desenvolvimento:
 As escolhas ficam na aba "Reação ao áudio" da janela e valem na hora, sem o botão
 "Aplicar": nada é gravado no teclado. A aba mostra a prévia com a reação em tempo
 real, o aviso de que ela só funciona pelo cabo USB e, com a reação ligada, o aviso
-do ícone de microfone. Enquanto a reação envia quadros, uma faixa avisa que ela está
-com os LEDs, e o "Aplicar" da iluminação fica desativado.
+do ícone de microfone. A cor é escolhida como na aba da iluminação, com as mesmas
+10 cores predefinidas e o multicolorido ([#46](https://github.com/vinicgobbi/gf75/issues/46)):
+escolher uma cor da grade, o multicolorido, outra cor ou várias cores desliga a cor
+do sistema, e desligar a cor do sistema volta à última cor escolhida. Enquanto a
+reação envia quadros, uma faixa avisa que ela está com os LEDs, e o "Aplicar" da
+iluminação fica desativado.
 
 | Controle | Chave | Valores |
 |---|---|---|
 | Reagir ao áudio | `audio-reaction` | `off` (padrão), `always` ou `media` |
 | Efeito | `audio-effect` | `pulse` (padrão), `spectrum`, `center`, `meter`, `waves` ou `sparks` |
 | Silêncio para parar, só com mídia | `audio-silence-timeout` | De 1 a 120 s (padrão 10) |
-| Cores | `audio-color-source` | `system` (padrão), `custom` ou `colors` |
-| Cor | `audio-color` | Cor da fonte `custom`, como `'#ff0000'` |
+| Usar cor do sistema, a grade, Outra cor e Várias cores | `audio-color-source` | `system` (padrão), `custom`, `multicolor` ou `colors` |
+| Uma cor da grade ou Outra cor | `audio-color` | Cor da fonte `custom`, como `'#ff0000'` |
 | Cor 1, Cor 2… | `audio-colors` | De 2 a 8 cores do gradiente, como `"['#ff0000', '#0000ff']"` |
 
 Mudanças feitas por fora, pelo `gsettings`, também aparecem na aba e valem na hora.

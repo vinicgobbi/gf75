@@ -4,6 +4,7 @@ mod accent;
 mod controls;
 mod dialog;
 mod i18n;
+mod palette;
 mod preferences;
 mod preview;
 mod reaction;

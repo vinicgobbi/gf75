@@ -140,7 +140,7 @@ impl Scene for StaticScene {
 }
 
 /// Cor pura de um matiz, de 0 (vermelho) a 1 (de volta ao vermelho).
-fn hue(position: f32) -> Rgb {
+pub(crate) fn hue(position: f32) -> Rgb {
     let sector = (position.rem_euclid(1.0) * 6.0).min(5.999_999);
     let rising = sector.fract();
     let falling = 1.0 - rising;
