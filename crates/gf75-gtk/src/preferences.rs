@@ -5,7 +5,8 @@
 use std::time::Duration;
 
 use gf75_core::{
-    Activation, Change, ColorSource, Effect, Lighting, Mode, ReactionSettings, Rgb, Settings, Style,
+    Activation, Change, ColorSource, Effect, Lighting, Mode, ReactionEffect, ReactionSettings, Rgb,
+    Settings, Style,
 };
 use gtk::prelude::*;
 use gtk::{gio, glib};
@@ -26,12 +27,14 @@ const BACKGROUND: &str = "run-in-background";
 const AUTOSTART: &str = "autostart";
 const REACTION: &str = "audio-reaction";
 const REACTION_SOURCE: &str = "audio-color-source";
+const REACTION_EFFECT: &str = "audio-effect";
 const REACTION_COLOR: &str = "audio-color";
 const REACTION_COLORS: &str = "audio-colors";
 const SILENCE_TIMEOUT: &str = "audio-silence-timeout";
-const REACTION_KEYS: [&str; 5] = [
+const REACTION_KEYS: [&str; 6] = [
     REACTION,
     REACTION_SOURCE,
+    REACTION_EFFECT,
     REACTION_COLOR,
     REACTION_COLORS,
     SILENCE_TIMEOUT,
@@ -51,6 +54,7 @@ pub enum SourceKind {
 pub struct ReactionChoices {
     pub activation: Activation,
     pub source: SourceKind,
+    pub effect: ReactionEffect,
     pub color: Option<Rgb>,
     pub colors: Vec<Rgb>,
     pub silence_seconds: u32,
@@ -61,6 +65,7 @@ impl Default for ReactionChoices {
         Self {
             activation: Activation::Off,
             source: SourceKind::System,
+            effect: ReactionEffect::Pulse,
             color: None,
             colors: Vec::new(),
             silence_seconds: 10,
@@ -215,6 +220,7 @@ impl Preferences {
         ReactionSettings {
             activation: settings.string(REACTION).parse().unwrap_or(Activation::Off),
             source,
+            effect: settings.string(REACTION_EFFECT).parse().unwrap_or_default(),
             silence_timeout: Duration::from_secs(seconds),
         }
     }
@@ -233,6 +239,7 @@ impl Preferences {
                 "colors" => SourceKind::Gradient,
                 _ => SourceKind::System,
             },
+            effect: settings.string(REACTION_EFFECT).parse().unwrap_or_default(),
             color: self.color(REACTION_COLOR),
             colors: settings
                 .strv(REACTION_COLORS)
@@ -256,6 +263,10 @@ impl Preferences {
                 SourceKind::Gradient => "colors",
             },
         );
+    }
+
+    pub fn set_reaction_effect(&self, effect: ReactionEffect) {
+        self.set(REACTION_EFFECT, effect.to_string());
     }
 
     pub fn set_reaction_color(&self, color: Rgb) {
@@ -605,9 +616,11 @@ pub mod tests {
         settings.set_string(REACTION_SOURCE, "custom").unwrap();
         settings.set_string(REACTION_COLOR, "#ff0000").unwrap();
         settings.set_int(SILENCE_TIMEOUT, 30).unwrap();
+        settings.set_string(REACTION_EFFECT, "waves").unwrap();
         let reaction = preferences.reaction();
         assert_eq!(reaction.activation, Activation::Media);
         assert_eq!(reaction.source, ColorSource::Custom(RED));
+        assert_eq!(reaction.effect, ReactionEffect::Waves);
         assert_eq!(reaction.silence_timeout, Duration::from_secs(30));
 
         // Cor definida inválida volta à do sistema.
@@ -634,12 +647,14 @@ pub mod tests {
         preferences.set_reaction_color(RED);
         preferences.set_reaction_colors(&[RED, BLUE]);
         preferences.set_silence_seconds(500);
+        preferences.set_reaction_effect(ReactionEffect::Spectrum);
         let choices = preferences.reaction_choices();
         assert_eq!(
             choices,
             ReactionChoices {
                 activation: Activation::Always,
                 source: SourceKind::Gradient,
+                effect: ReactionEffect::Spectrum,
                 color: Some(RED),
                 colors: vec![RED, BLUE],
                 silence_seconds: 120,

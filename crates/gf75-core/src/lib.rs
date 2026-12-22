@@ -24,7 +24,7 @@ mod reaction;
 mod sleep;
 mod transport;
 
-pub use audio::{Analyzer, AudioError, AudioSource, BANDS, Capture, Levels, SILENCE_DB};
+pub use audio::{Analyzer, AudioError, AudioSource, BANDS, Capture, Levels, SILENCE_DB, SPECTRUM};
 pub use color::Rgb;
 pub use detect::{Connection, Watcher};
 pub use direct::{DEFAULT_FRAME_RATE, MAX_FRAME_RATE, RELEASE_TIME as DIRECT_RELEASE_TIME};
@@ -41,6 +41,6 @@ pub use media::{
 pub use policy::{Activation, ReactionPolicy};
 pub use preview::{Accuracy, Frame, Led, Scene, StaticScene};
 pub use protocol::{Config, DirectFrame, Palette, ReadCommand, Signature, WriteCommand};
-pub use reaction::{ColorSource, IDLE_LEVEL, Reaction, ReactionFrame};
+pub use reaction::{ColorSource, IDLE_LEVEL, Reaction, ReactionEffect, ReactionFrame};
 pub use sleep::SleepWatcher;
 pub use transport::DeviceNode;

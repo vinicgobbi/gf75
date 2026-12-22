@@ -1199,6 +1199,9 @@ mod tests {
                     Rgb::new(0x80, 0x00, 0xff),
                     Rgb::new(0x00, 0x00, 0xff),
                 ]);
+                if name == "reacao-ativa" {
+                    preferences.set_reaction_effect(gf75_core::ReactionEffect::Spectrum);
+                }
             }
             adw::StyleManager::default().set_color_scheme(
                 if name.starts_with("tema-claro") || name == "claro" {
@@ -1217,17 +1220,26 @@ mod tests {
                 content.stack.set_visible_child_name("reaction");
             }
             if name == "reacao-ativa" {
-                let reaction = gf75_core::Reaction::new(
+                let settings = content.preferences.reaction();
+                let mut reaction = gf75_core::Reaction::new(
                     &gf75_core::Layout::f75(),
-                    content.preferences.reaction().source,
+                    settings.source,
                     Rgb::new(0x35, 0x84, 0xe4),
                 );
+                reaction.set_effect(settings.effect);
+                // Graves fortes, caindo para os agudos, com um pico nos médios.
+                let spectrum = std::array::from_fn(|band| {
+                    let band = band as f32;
+                    0.95 - 0.05 * band + 0.3 * (-(band - 7.0).powi(2) / 4.0).exp()
+                });
                 let levels = gf75_core::Levels {
                     intensity: 0.7,
                     pulse: 0.7,
+                    spectrum,
                     ..gf75_core::Levels::default()
                 };
-                content.show_live(Some(reaction.frame(&levels).preview()));
+                let frame = reaction.frame(&levels, std::time::Duration::ZERO);
+                content.show_live(Some(frame.preview()));
             }
             if name == "pendente" {
                 content.controls.offer(Change {

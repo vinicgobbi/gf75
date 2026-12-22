@@ -10,7 +10,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use adw::prelude::*;
-use gf75_core::{Activation, Frame, Layout, Lighting, Rgb, StaticScene};
+use gf75_core::{Activation, Frame, Layout, Lighting, ReactionEffect, Rgb, StaticScene};
 use gtk::gdk;
 
 use crate::i18n::tr;
@@ -39,6 +39,7 @@ pub struct ReactionPage {
     pub page: adw::PreferencesPage,
     preview: KeyboardPreview,
     mode: adw::ComboRow,
+    effect: adw::ComboRow,
     /// Explica o ícone de microfone, enquanto a reação está ligada.
     microphone: adw::ActionRow,
     silence: adw::SpinRow,
@@ -65,6 +66,10 @@ impl ReactionPage {
                 tr("Always", "Sempre"),
                 tr("While Media Plays", "Com mídia tocando"),
             ]))
+            .build();
+        let effect = adw::ComboRow::builder()
+            .title(tr("Effect", "Efeito"))
+            .model(&gtk::StringList::new(&ReactionEffect::ALL.map(effect_name)))
             .build();
         let microphone = adw::ActionRow::builder()
             .title(tr("Microphone Icon", "Ícone de microfone"))
@@ -97,6 +102,7 @@ impl ReactionPage {
             ))
             .build();
         reaction.add(&mode);
+        reaction.add(&effect);
         reaction.add(&silence);
         reaction.add(&microphone);
 
@@ -139,6 +145,7 @@ impl ReactionPage {
             page,
             preview,
             mode,
+            effect,
             microphone,
             silence,
             source,
@@ -165,6 +172,17 @@ impl ReactionPage {
                 && let Some(activation) = ACTIVATIONS.get(row.selected() as usize)
             {
                 page.preferences.set_activation(*activation);
+                page.refresh();
+            }
+        });
+
+        let weak = Rc::downgrade(self);
+        self.effect.connect_selected_notify(move |row| {
+            if let Some(page) = weak.upgrade()
+                && !page.updating.get()
+                && let Some(effect) = ReactionEffect::ALL.get(row.selected() as usize)
+            {
+                page.preferences.set_reaction_effect(*effect);
                 page.refresh();
             }
         });
@@ -235,6 +253,12 @@ impl ReactionPage {
                 .iter()
                 .position(|activation| *activation == choices.activation),
         ));
+        self.effect.set_selected(index(
+            ReactionEffect::ALL
+                .iter()
+                .position(|effect| *effect == choices.effect),
+        ));
+        self.effect.set_subtitle(effect_description(choices.effect));
         self.microphone.set_visible(choices.activation.is_enabled());
         self.silence
             .set_visible(choices.activation == Activation::Media);
@@ -362,6 +386,46 @@ impl ReactionPage {
     }
 }
 
+fn effect_name(effect: ReactionEffect) -> &'static str {
+    match effect {
+        ReactionEffect::Pulse => tr("Pulse", "Pulso"),
+        ReactionEffect::Spectrum => tr("Spectrum", "Espectro"),
+        ReactionEffect::Center => tr("Center", "Centro"),
+        ReactionEffect::Meter => tr("Meter", "Medidor"),
+        ReactionEffect::Waves => tr("Waves", "Ondas"),
+        ReactionEffect::Sparks => tr("Sparks", "Faíscas"),
+    }
+}
+
+fn effect_description(effect: ReactionEffect) -> &'static str {
+    match effect {
+        ReactionEffect::Pulse => tr(
+            "The whole keyboard pulses with the sound",
+            "O teclado todo pulsa com o som",
+        ),
+        ReactionEffect::Spectrum => tr(
+            "Bars by frequency, with the bass on the left",
+            "Barras por frequência, com os graves à esquerda",
+        ),
+        ReactionEffect::Center => tr(
+            "Bars by frequency, with the bass in the middle",
+            "Barras por frequência, com os graves no meio",
+        ),
+        ReactionEffect::Meter => tr(
+            "A volume bar that rises from the bottom",
+            "Uma barra de volume que sobe de baixo",
+        ),
+        ReactionEffect::Waves => tr(
+            "Each beat sends a wave up the keyboard",
+            "Cada batida solta uma onda que sobe pelo teclado",
+        ),
+        ReactionEffect::Sparks => tr(
+            "The treble lights up random keys",
+            "Os agudos acendem teclas ao acaso",
+        ),
+    }
+}
+
 fn color_button() -> gtk::ColorDialogButton {
     gtk::ColorDialogButton::builder()
         .dialog(
@@ -432,6 +496,15 @@ pub mod tests {
         assert!(page.silence.is_visible());
         page.silence.set_value(30.0);
         assert_eq!(preferences.reaction_choices().silence_seconds, 30);
+
+        // O efeito começa no pulso e grava na hora, com a descrição do escolhido.
+        assert_eq!(page.effect.selected(), 0);
+        page.effect.set_selected(4);
+        assert_eq!(preferences.reaction().effect, ReactionEffect::Waves);
+        assert_eq!(
+            page.effect.subtitle().as_deref(),
+            Some(effect_description(ReactionEffect::Waves))
+        );
 
         // A cor escolhida começa com uma cor e aparece só nessa fonte.
         page.source.set_selected(1);

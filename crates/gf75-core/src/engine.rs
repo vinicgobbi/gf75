@@ -12,8 +12,8 @@ use std::time::{Duration, Instant};
 
 use crate::{
     Activation, Analyzer, AudioSource, Capture, ColorSource, DEFAULT_SILENCE_TIMEOUT, Layout,
-    Levels, MediaDetector, MediaEvent, MprisMonitor, POSITION_INTERVAL, Reaction, ReactionFrame,
-    ReactionPolicy, Rgb,
+    Levels, MediaDetector, MediaEvent, MprisMonitor, POSITION_INTERVAL, Reaction, ReactionEffect,
+    ReactionFrame, ReactionPolicy, Rgb,
 };
 
 /// Espera antes de tentar de novo abrir a captura ou o monitor que falharam.
@@ -24,6 +24,7 @@ const RETRY_INTERVAL: Duration = Duration::from_secs(5);
 pub struct ReactionSettings {
     pub activation: Activation,
     pub source: ColorSource,
+    pub effect: ReactionEffect,
     /// Silêncio que encerra a reação no modo por mídia.
     pub silence_timeout: Duration,
 }
@@ -33,6 +34,7 @@ impl Default for ReactionSettings {
         Self {
             activation: Activation::Off,
             source: ColorSource::System,
+            effect: ReactionEffect::Pulse,
             silence_timeout: DEFAULT_SILENCE_TIMEOUT,
         }
     }
@@ -156,7 +158,11 @@ impl<B: Backend> ReactionEngine<B> {
             backend,
             policy: ReactionPolicy::new(settings.activation),
             detector: MediaDetector::new(settings.silence_timeout),
-            reaction: Reaction::new(layout, settings.source, accent),
+            reaction: {
+                let mut reaction = Reaction::new(layout, settings.source, accent);
+                reaction.set_effect(settings.effect);
+                reaction
+            },
             analyzer: Analyzer::new(),
             audio: OnDemand::new(),
             media: OnDemand::new(),
@@ -170,6 +176,7 @@ impl<B: Backend> ReactionEngine<B> {
         self.policy.set_activation(settings.activation);
         self.detector.set_silence_timeout(settings.silence_timeout);
         self.reaction.set_source(settings.source);
+        self.reaction.set_effect(settings.effect);
     }
 
     /// Cor de destaque do sistema, a fonte de cor [`ColorSource::System`].
@@ -234,9 +241,12 @@ impl<B: Backend> ReactionEngine<B> {
         if self.policy.watches_media() {
             self.policy.set_media(self.detector.state());
         }
-        self.policy
-            .sends_frames()
-            .then(|| self.reaction.frame(&self.levels))
+        if !self.policy.sends_frames() {
+            // Ao voltar, a reação começa sem as ondas e faíscas de antes.
+            self.reaction.reset();
+            return None;
+        }
+        Some(self.reaction.frame(&self.levels, elapsed))
     }
 
     fn follow_media(&mut self, now: Instant) {
