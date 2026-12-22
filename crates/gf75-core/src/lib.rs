@@ -14,6 +14,7 @@ mod effect;
 mod error;
 mod keyboard;
 mod layout;
+mod media;
 mod preview;
 mod protocol;
 mod transport;
@@ -27,6 +28,10 @@ pub use effect::Effect;
 pub use error::Error;
 pub use keyboard::{Change, Keyboard, Lighting, Mode, Settings, Snapshot, Style};
 pub use layout::{Case, Key, Knob, Layout, LayoutError, Rect};
+pub use media::{
+    DEFAULT_SILENCE_TIMEOUT, MediaDetector, MediaError, MediaEvent, MediaState, MprisMonitor,
+    POSITION_INTERVAL, PlaybackStatus, PlayerPhase, Suspension,
+};
 pub use preview::{Accuracy, Frame, Led, Scene, StaticScene};
 pub use protocol::{Config, DirectFrame, Palette, ReadCommand, Signature, WriteCommand};
 pub use transport::DeviceNode;

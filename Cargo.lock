@@ -360,11 +360,13 @@ dependencies = [
 name = "gf75-core"
 version = "0.3.0"
 dependencies = [
+ "futures-core",
  "hidapi",
  "pipewire",
  "rustfft",
  "serde",
  "toml",
+ "zbus",
 ]
 
 [[package]]
