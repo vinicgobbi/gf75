@@ -318,15 +318,20 @@ mod tests {
         assert!(received.try_recv().is_err(), "não pede para terminar");
 
         // Com uma gravação pendente, espera a thread chegar ao pedido de terminar.
+        // O pedido vem antes da thread: senão ela pode atendê-lo antes da
+        // primeira conferência.
+        worker.apply(Change::default());
+        assert!(worker.is_writing());
         let writes = worker.writes.clone();
         let serving = thread::spawn(move || {
             serve(&received, &mut Fake::default(), &writes, |_| {});
         });
-        worker.apply(Change::default());
-        assert!(worker.is_writing());
         worker.finish();
         assert!(!worker.is_writing());
         assert_eq!(worker.writes.load(Ordering::SeqCst), 0);
+        // Se a thread atendeu a gravação antes do pedido de terminar, ela só para
+        // quando todos os remetentes são descartados.
+        drop(worker);
         serving.join().unwrap();
     }
 
