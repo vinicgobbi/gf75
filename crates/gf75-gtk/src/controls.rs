@@ -508,7 +508,10 @@ impl Controls {
 
     /// Descarta os ajustes não gravados, por exemplo ao desconectar.
     pub fn reset(&self) {
-        self.draft.borrow_mut().clear();
+        let mut draft = self.draft.borrow_mut();
+        draft.disconnect();
+        draft.discard();
+        drop(draft);
         self.apply.set_sensitive(false);
         self.show_dirty(false);
     }
