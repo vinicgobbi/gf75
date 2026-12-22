@@ -17,7 +17,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use gf75_core::{DeviceNode, DirectFrame, Keyboard, Rgb, Snapshot};
+use gf75_core::{DeviceNode, DirectFrame, Keyboard, MAX_FRAME_RATE, Rgb, Snapshot};
 
 const USAGE: &str = "uso: direto <arquivo de backup> <passos | todos> [--executar]
 passos: quadro, sequencia, heartbeat, digitacao, cabo";
@@ -202,7 +202,7 @@ fn run(path: &str, names: &[String], execute: bool) -> Result<()> {
     if keyboard.snapshot()? != base {
         return Err("o teclado não está no estado do backup; nada foi enviado".into());
     }
-    keyboard.allow_direct_mode();
+    keyboard.set_frame_rate(MAX_FRAME_RATE)?;
 
     let (report, report_path) = create_report(path)?;
     let mut session = Session {
@@ -308,7 +308,6 @@ fn frame(session: &mut Session) -> Result<Outcome> {
 }
 
 fn sequence(session: &mut Session) -> Result<Outcome> {
-    let solid = DirectFrame::solid(session.color);
     println!(
         "  Enviando {} a {} FPS por {} s...",
         session.color,
@@ -317,7 +316,8 @@ fn sequence(session: &mut Session) -> Result<Outcome> {
     );
     println!("  Ao fim, tecle Enter assim que o teclado voltar ao efeito nativo.");
     session.input.discard_pending();
-    let (sent, last) = stream_for(session, BASE_INTERVAL, SEQUENCE_TIME, |_| solid.clone())?;
+    let frames = alternating(session.color);
+    let (sent, last) = stream_for(session, BASE_INTERVAL, SEQUENCE_TIME, frames)?;
     println!("  Envio parado ({sent} quadros).");
     let Some(back) = time_until_enter(session, last)? else {
         return Ok(Outcome::Stop);
@@ -341,7 +341,6 @@ fn sequence(session: &mut Session) -> Result<Outcome> {
 }
 
 fn heartbeat(session: &mut Session) -> Result<Outcome> {
-    let solid = DirectFrame::solid(session.color);
     let mut longest = None;
     for millis in HEARTBEATS_MS {
         let interval = Duration::from_millis(millis);
@@ -349,7 +348,12 @@ fn heartbeat(session: &mut Session) -> Result<Outcome> {
             "  Intervalo de {millis} ms por {} s...",
             HEARTBEAT_TIME.as_secs()
         );
-        stream_for(session, interval, HEARTBEAT_TIME, |_| solid.clone())?;
+        stream_for(
+            session,
+            interval,
+            HEARTBEAT_TIME,
+            alternating(session.color),
+        )?;
         let Some(held) = ask(
             session,
             "A cor se manteve o tempo todo, sem voltar ao efeito nativo? [s/n]",
@@ -447,7 +451,8 @@ fn typing(session: &mut Session) -> Result<Outcome> {
 }
 
 fn cable(session: &mut Session) -> Result<Outcome> {
-    let solid = DirectFrame::solid(session.color);
+    let frames = alternating(session.color);
+    let mut sent = 0;
     println!(
         "  Desconecte o cabo do F75 enquanto os quadros são enviados (até {} s).",
         CABLE_TIME.as_secs()
@@ -457,9 +462,10 @@ fn cable(session: &mut Session) -> Result<Outcome> {
         if start.elapsed() >= CABLE_TIME {
             break None;
         }
-        if let Err(error) = session.keyboard.send_frame(&solid) {
+        if let Err(error) = session.keyboard.send_frame(&frames(sent)) {
             break Some(error);
         }
+        sent += 1;
         thread::sleep(BASE_INTERVAL);
     };
     let Some(error) = failure else {
@@ -475,7 +481,7 @@ fn cable(session: &mut Session) -> Result<Outcome> {
         return Ok(Outcome::Stop);
     }
     session.keyboard = reopen()?;
-    session.keyboard.allow_direct_mode();
+    session.keyboard.set_frame_rate(MAX_FRAME_RATE)?;
     let Some(native) = ask(
         session,
         "O teclado voltou no efeito nativo, com a mesma cor e brilho? [s/n]",
@@ -607,6 +613,13 @@ fn interpret(question: &str, line: &str) -> Option<Option<String>> {
 
 fn record(session: &mut Session, item: &str, answer: &str) -> io::Result<()> {
     writeln!(session.report, "  {item}: {answer}")
+}
+
+/// Alterna entre a cor e uma quase igual. O `gf75-core` não reenvia um quadro
+/// igual ao anterior, e aqui cada quadro precisa ser enviado no ritmo pedido.
+fn alternating(color: Rgb) -> impl Fn(u64) -> DirectFrame {
+    let near = Rgb::new(color.r, color.g, color.b ^ 1);
+    move |index| DirectFrame::solid(if index % 2 == 0 { color } else { near })
 }
 
 /// Arco-íris que se desloca a cada quadro, para todos mudarem de conteúdo.

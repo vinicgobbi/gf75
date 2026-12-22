@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Instant;
+
+use crate::direct::{Pace, Pacer};
 
 use crate::protocol::{
     Config, DirectFrame, EffectAccess, Palette, REPORT_LEN, ReadCommand, Signature, WriteCommand,
@@ -12,9 +14,6 @@ use crate::{Effect, Error, Rgb};
 
 /// Tentativas de uma mesma leitura. Gravações nunca são repetidas.
 const READ_ATTEMPTS: usize = 3;
-/// Menor intervalo entre quadros do modo direto, 20 por segundo. O keylux relata
-/// perda de teclas a partir de 25.
-pub(crate) const MIN_FRAME_INTERVAL: Duration = Duration::from_millis(50);
 
 /// F75 conectado pelo cabo, com o modelo já confirmado.
 pub struct Keyboard {
@@ -22,8 +21,7 @@ pub struct Keyboard {
     rejected_replies: Vec<Error>,
     read_attempts: usize,
     effects: EffectAccess,
-    direct_mode: bool,
-    last_frame: Option<Instant>,
+    pacer: Pacer,
 }
 
 /// Estado da iluminação em um dado momento.
@@ -394,8 +392,7 @@ impl Keyboard {
             rejected_replies: Vec::new(),
             read_attempts: READ_ATTEMPTS,
             effects: EffectAccess::Validated,
-            direct_mode: false,
-            last_frame: None,
+            pacer: Pacer::new(),
         };
         let signature = Signature(keyboard.read(ReadCommand::Signature)?);
         if signature != Signature::F75 {
@@ -423,26 +420,46 @@ impl Keyboard {
         self.effects = EffectAccess::All;
     }
 
-    /// Libera o modo direto, ainda não validado. Só para a ferramenta que o valida
-    /// no teclado de referência (issue #36).
-    pub fn allow_direct_mode(&mut self) {
-        self.direct_mode = true;
+    /// Envia um quadro do modo direto, que substitui o efeito nativo sem gravar
+    /// nada. Chame a cada quadro, mesmo que repetido: um quadro igual ao último só
+    /// é reenviado para manter o modo direto. Se o anterior foi há pouco tempo,
+    /// espera o necessário para não passar da taxa.
+    ///
+    /// Devolve `false` se o quadro não precisou ser enviado. Depois de uma falha,
+    /// o próximo é sempre enviado.
+    pub fn send_frame(&mut self, frame: &DirectFrame) -> Result<bool, Error> {
+        match self.pacer.plan(frame, Instant::now()) {
+            Pace::Skip => return Ok(false),
+            Pace::Wait(wait) => thread::sleep(wait),
+            Pace::Send => {}
+        }
+        let result = self.transport.stream(&frame.request());
+        self.pacer.sent(frame, Instant::now());
+        if result.is_err() {
+            self.pacer.stop();
+        }
+        result.map(|()| true)
     }
 
-    /// Envia um quadro do modo direto. Nada é gravado na configuração nem na
-    /// paleta. Espera o necessário para nunca passar de 20 quadros por segundo.
-    pub fn send_frame(&mut self, frame: &DirectFrame) -> Result<(), Error> {
-        if !self.direct_mode {
-            return Err(Error::DirectModeLocked);
-        }
-        if let Some(wait) = self
-            .last_frame
-            .and_then(|last| MIN_FRAME_INTERVAL.checked_sub(last.elapsed()))
-        {
-            thread::sleep(wait);
-        }
-        self.last_frame = Some(Instant::now());
-        self.transport.stream(&frame.request())
+    /// Para o envio. Cerca de 2 s depois do último quadro, o teclado volta sozinho
+    /// ao efeito nativo; nada é gravado.
+    pub fn stop_frames(&mut self) {
+        self.pacer.stop();
+    }
+
+    /// Quadros por segundo do modo direto, de 1 a [`MAX_FRAME_RATE`]. O padrão é
+    /// [`DEFAULT_FRAME_RATE`].
+    ///
+    /// [`MAX_FRAME_RATE`]: crate::MAX_FRAME_RATE
+    /// [`DEFAULT_FRAME_RATE`]: crate::DEFAULT_FRAME_RATE
+    pub fn set_frame_rate(&mut self, rate: u8) -> Result<(), Error> {
+        self.pacer.set_rate(rate)
+    }
+
+    /// O modo direto ainda pode estar segurando os LEDs. Enquanto isso, as
+    /// gravações são recusadas.
+    pub fn direct_mode_active(&self) -> bool {
+        self.pacer.holds_leds(Instant::now())
     }
 
     /// Respostas malformadas descartadas até agora, para diagnóstico.
@@ -485,6 +502,9 @@ impl Keyboard {
         current: &[u8; N],
         next: &[u8; N],
     ) -> Result<(), Error> {
+        if self.direct_mode_active() {
+            return Err(Error::DirectModeActive);
+        }
         let request = command.request(current, next, self.effects)?;
         self.transport.write(&request)?;
         if self.read::<N>(command.read_back())? != *next {
@@ -629,31 +649,71 @@ mod tests {
     }
 
     #[test]
-    fn modo_direto_so_envia_depois_de_liberado() {
+    fn modo_direto_envia_so_quadros_novos() {
         let (transport, sent) = simulate(vec![signature(0xcd)]);
         let mut keyboard = Keyboard::identify(transport).unwrap();
         let frame = DirectFrame::solid(Rgb::new(1, 2, 3));
-        assert_eq!(keyboard.send_frame(&frame), Err(Error::DirectModeLocked));
-        assert_eq!(commands(&sent), [0x82]);
-
-        keyboard.allow_direct_mode();
-        keyboard.send_frame(&frame).unwrap();
+        assert!(!keyboard.direct_mode_active());
+        assert_eq!(keyboard.send_frame(&frame), Ok(true));
+        assert_eq!(keyboard.send_frame(&frame), Ok(false));
+        assert!(keyboard.direct_mode_active());
         assert_eq!(commands(&sent), [0x82, 0x08]);
         assert_eq!(sent.borrow()[1], frame.request());
     }
 
     #[test]
-    fn modo_direto_nunca_passa_de_20_quadros_por_segundo() {
+    fn modo_direto_nunca_passa_da_taxa() {
         let (transport, sent) = simulate(vec![signature(0xcd)]);
         let mut keyboard = Keyboard::identify(transport).unwrap();
-        keyboard.allow_direct_mode();
-        let frame = DirectFrame::solid(Rgb::new(0, 0, 0));
+        assert_eq!(
+            keyboard.set_frame_rate(21),
+            Err(Error::InvalidFrameRate(21))
+        );
+        keyboard.set_frame_rate(20).unwrap();
         let start = Instant::now();
-        for _ in 0..3 {
-            keyboard.send_frame(&frame).unwrap();
+        for level in 0..3 {
+            let frame = DirectFrame::solid(Rgb::new(level, 0, 0));
+            assert_eq!(keyboard.send_frame(&frame), Ok(true));
         }
-        assert!(start.elapsed() >= 2 * MIN_FRAME_INTERVAL);
+        assert!(start.elapsed() >= std::time::Duration::from_millis(100));
         assert_eq!(commands(&sent), [0x82, 0x08, 0x08, 0x08]);
+    }
+
+    #[test]
+    fn modo_direto_reenvia_depois_de_falhar() {
+        let (transport, sent) = simulate(vec![signature(0xcd)]);
+        let failing = Failing {
+            inner: transport,
+            fail_next: true,
+        };
+        let mut keyboard = Keyboard::identify(Box::new(failing)).unwrap();
+        let frame = DirectFrame::solid(Rgb::new(1, 2, 3));
+        assert!(keyboard.send_frame(&frame).is_err());
+        assert_eq!(keyboard.send_frame(&frame), Ok(true));
+        assert_eq!(commands(&sent), [0x82, 0x08]);
+    }
+
+    /// Falha no primeiro quadro, como ao desconectar o cabo.
+    struct Failing {
+        inner: Box<dyn Transport>,
+        fail_next: bool,
+    }
+
+    impl Transport for Failing {
+        fn exchange(&mut self, request: &Report, reply: &mut Report) -> Result<usize, Error> {
+            self.inner.exchange(request, reply)
+        }
+
+        fn write(&mut self, request: &Report) -> Result<(), Error> {
+            self.inner.write(request)
+        }
+
+        fn stream(&mut self, request: &Report) -> Result<(), Error> {
+            if std::mem::take(&mut self.fail_next) {
+                return Err(Error::Hid("desconectado".into()));
+            }
+            self.inner.stream(request)
+        }
     }
 
     #[test]
@@ -788,8 +848,9 @@ mod tests {
             Ok(())
         }
 
-        fn stream(&mut self, _: &Report) -> Result<(), Error> {
-            panic!("a gravação não envia quadros");
+        fn stream(&mut self, request: &Report) -> Result<(), Error> {
+            self.writes.borrow_mut().push(*request);
+            Ok(())
         }
     }
 
@@ -803,6 +864,18 @@ mod tests {
             writes: writes.clone(),
         };
         (Keyboard::identify(Box::new(memory)).unwrap(), writes)
+    }
+
+    #[test]
+    fn recusa_gravar_enquanto_o_modo_direto_segura_os_leds() {
+        let (mut keyboard, writes) = with_memory(config(9), false);
+        keyboard
+            .send_frame(&DirectFrame::solid(Rgb::new(1, 2, 3)))
+            .unwrap();
+        keyboard.stop_frames();
+        assert_eq!(keyboard.set_brightness(3), Err(Error::DirectModeActive));
+        assert_eq!(keyboard.turn_off(), Err(Error::DirectModeActive));
+        assert_eq!(commands(&writes), [0x08], "só o quadro, nenhuma gravação");
     }
 
     #[test]

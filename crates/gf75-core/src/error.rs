@@ -49,9 +49,10 @@ pub enum Error {
         index: u8,
     },
     InvalidColor(String),
-    /// O modo direto ainda não foi validado e só pode ser usado pela ferramenta de
-    /// validação. Nada foi enviado.
-    DirectModeLocked,
+    /// O modo direto ainda pode estar segurando os LEDs; nada foi gravado.
+    DirectModeActive,
+    /// Taxa do modo direto fora de 1 a 20 quadros por segundo.
+    InvalidFrameRate(u8),
     Hid(String),
 }
 
@@ -101,8 +102,11 @@ impl fmt::Display for Error {
                 write!(f, "o efeito {effect} não aceita a cor de índice {index}")
             }
             Self::InvalidColor(text) => write!(f, "cor inválida: {text}; use #RRGGBB"),
-            Self::DirectModeLocked => {
-                write!(f, "o modo direto ainda não foi validado; nada foi enviado")
+            Self::DirectModeActive => {
+                write!(f, "o teclado ainda está no modo direto; nada foi gravado")
+            }
+            Self::InvalidFrameRate(rate) => {
+                write!(f, "taxa de {rate} quadros por segundo fora de 1 a 20")
             }
             Self::Hid(message) => write!(f, "falha de comunicação HID: {message}"),
         }
