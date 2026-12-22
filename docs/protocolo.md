@@ -483,10 +483,10 @@ teclado. É a base da reação ao áudio, na issue
 | Uso no software oficial | Modos que reagem à música, a ~21,5 quadros por segundo | Alto (keylux) |
 | Limite de taxa | A 25 quadros por segundo, teclas perdidas ou repetidas; mais rápido, o teclado para de digitar até ser reconectado | Médio (keylux) |
 
-A ordem das posições ainda não foi mapeada, o que fica para a issue
-[#38](https://github.com/vinicgobbi/gf75/issues/38). Com as 63 primeiras em
-vermelho, ficaram vermelhas as teclas à esquerda de F9, 0, P, `;`, `/` e Ctrl,
-inclusive. Isso combina com a ordem por colunas relatada pelo keylux.
+As posições seguem as colunas da matriz do teclado, de 6 posições cada, como
+relata o keylux: só as 90 primeiras têm teclas. O mapa está no
+[formato do layout](layout.md#mapa-de-leds-do-f75), validado na issue
+[#38](https://github.com/vinicgobbi/gf75/issues/38).
 
 ### Divergências sobre o modo direto
 

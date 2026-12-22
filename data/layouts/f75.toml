@@ -5,7 +5,8 @@
 # Teclas conforme o mapa do OpenRGB. Posições conferidas por comparação com o
 # teclado de referência, sem medição com régua. O knob não tem LED.
 #
-# Sem `led` nas teclas: o mapa de LEDs ainda não foi validado (issue #21).
+# `led` é a posição da tecla no quadro do modo direto, mapeada e conferida no
+# teclado de referência em 2026-12-22 (issue #38).
 
 format = 1
 id = "aula-f75"
@@ -20,111 +21,111 @@ radius = 0.4
 [[row]]
 y = 0.0
 keys = [
-  { id = "esc", label = "Esc" },
-  { id = "f1", label = "F1", gap = 0.5 },
-  { id = "f2", label = "F2" },
-  { id = "f3", label = "F3" },
-  { id = "f4", label = "F4" },
-  { id = "f5", label = "F5", gap = 0.5 },
-  { id = "f6", label = "F6" },
-  { id = "f7", label = "F7" },
-  { id = "f8", label = "F8" },
-  { id = "f9", label = "F9", gap = 0.5 },
-  { id = "f10", label = "F10" },
-  { id = "f11", label = "F11" },
-  { id = "f12", label = "F12" },
+  { id = "esc", label = "Esc", led = 0 },
+  { id = "f1", label = "F1", gap = 0.5, led = 12 },
+  { id = "f2", label = "F2", led = 18 },
+  { id = "f3", label = "F3", led = 24 },
+  { id = "f4", label = "F4", led = 30 },
+  { id = "f5", label = "F5", gap = 0.5, led = 36 },
+  { id = "f6", label = "F6", led = 42 },
+  { id = "f7", label = "F7", led = 48 },
+  { id = "f8", label = "F8", led = 54 },
+  { id = "f9", label = "F9", gap = 0.5, led = 60 },
+  { id = "f10", label = "F10", led = 66 },
+  { id = "f11", label = "F11", led = 72 },
+  { id = "f12", label = "F12", led = 78 },
 ]
 
 [[row]]
 y = 1.25
 keys = [
-  { id = "grave", label = "`" },
-  { id = "1", label = "1" },
-  { id = "2", label = "2" },
-  { id = "3", label = "3" },
-  { id = "4", label = "4" },
-  { id = "5", label = "5" },
-  { id = "6", label = "6" },
-  { id = "7", label = "7" },
-  { id = "8", label = "8" },
-  { id = "9", label = "9" },
-  { id = "0", label = "0" },
-  { id = "minus", label = "-" },
-  { id = "equal", label = "=" },
-  { id = "backspace", label = "Backspace", w = 2.0 },
-  { id = "delete", label = "Del" },
+  { id = "grave", label = "`", led = 1 },
+  { id = "1", label = "1", led = 7 },
+  { id = "2", label = "2", led = 13 },
+  { id = "3", label = "3", led = 19 },
+  { id = "4", label = "4", led = 25 },
+  { id = "5", label = "5", led = 31 },
+  { id = "6", label = "6", led = 37 },
+  { id = "7", label = "7", led = 43 },
+  { id = "8", label = "8", led = 49 },
+  { id = "9", label = "9", led = 55 },
+  { id = "0", label = "0", led = 61 },
+  { id = "minus", label = "-", led = 67 },
+  { id = "equal", label = "=", led = 73 },
+  { id = "backspace", label = "Backspace", w = 2.0, led = 79 },
+  { id = "delete", label = "Del", led = 85 },
 ]
 
 [[row]]
 y = 2.25
 keys = [
-  { id = "tab", label = "Tab", w = 1.5 },
-  { id = "q", label = "Q" },
-  { id = "w", label = "W" },
-  { id = "e", label = "E" },
-  { id = "r", label = "R" },
-  { id = "t", label = "T" },
-  { id = "y", label = "Y" },
-  { id = "u", label = "U" },
-  { id = "i", label = "I" },
-  { id = "o", label = "O" },
-  { id = "p", label = "P" },
-  { id = "left_bracket", label = "[" },
-  { id = "right_bracket", label = "]" },
-  { id = "backslash", label = "\\", w = 1.5 },
-  { id = "page_up", label = "PgUp" },
+  { id = "tab", label = "Tab", w = 1.5, led = 2 },
+  { id = "q", label = "Q", led = 8 },
+  { id = "w", label = "W", led = 14 },
+  { id = "e", label = "E", led = 20 },
+  { id = "r", label = "R", led = 26 },
+  { id = "t", label = "T", led = 32 },
+  { id = "y", label = "Y", led = 38 },
+  { id = "u", label = "U", led = 44 },
+  { id = "i", label = "I", led = 50 },
+  { id = "o", label = "O", led = 56 },
+  { id = "p", label = "P", led = 62 },
+  { id = "left_bracket", label = "[", led = 68 },
+  { id = "right_bracket", label = "]", led = 74 },
+  { id = "backslash", label = "\\", w = 1.5, led = 80 },
+  { id = "page_up", label = "PgUp", led = 86 },
 ]
 
 [[row]]
 y = 3.25
 keys = [
-  { id = "caps_lock", label = "Caps", w = 1.75 },
-  { id = "a", label = "A" },
-  { id = "s", label = "S" },
-  { id = "d", label = "D" },
-  { id = "f", label = "F" },
-  { id = "g", label = "G" },
-  { id = "h", label = "H" },
-  { id = "j", label = "J" },
-  { id = "k", label = "K" },
-  { id = "l", label = "L" },
-  { id = "semicolon", label = ";" },
-  { id = "quote", label = "'" },
-  { id = "enter", label = "Enter", w = 2.25 },
-  { id = "page_down", label = "PgDn" },
+  { id = "caps_lock", label = "Caps", w = 1.75, led = 3 },
+  { id = "a", label = "A", led = 9 },
+  { id = "s", label = "S", led = 15 },
+  { id = "d", label = "D", led = 21 },
+  { id = "f", label = "F", led = 27 },
+  { id = "g", label = "G", led = 33 },
+  { id = "h", label = "H", led = 39 },
+  { id = "j", label = "J", led = 45 },
+  { id = "k", label = "K", led = 51 },
+  { id = "l", label = "L", led = 57 },
+  { id = "semicolon", label = ";", led = 63 },
+  { id = "quote", label = "'", led = 69 },
+  { id = "enter", label = "Enter", w = 2.25, led = 81 },
+  { id = "page_down", label = "PgDn", led = 87 },
 ]
 
 [[row]]
 y = 4.25
 keys = [
-  { id = "left_shift", label = "Shift", w = 2.25 },
-  { id = "z", label = "Z" },
-  { id = "x", label = "X" },
-  { id = "c", label = "C" },
-  { id = "v", label = "V" },
-  { id = "b", label = "B" },
-  { id = "n", label = "N" },
-  { id = "m", label = "M" },
-  { id = "comma", label = "," },
-  { id = "period", label = "." },
-  { id = "slash", label = "/" },
-  { id = "right_shift", label = "Shift", w = 1.75 },
-  { id = "up", label = "↑" },
-  { id = "end", label = "End" },
+  { id = "left_shift", label = "Shift", w = 2.25, led = 4 },
+  { id = "z", label = "Z", led = 10 },
+  { id = "x", label = "X", led = 16 },
+  { id = "c", label = "C", led = 22 },
+  { id = "v", label = "V", led = 28 },
+  { id = "b", label = "B", led = 34 },
+  { id = "n", label = "N", led = 40 },
+  { id = "m", label = "M", led = 46 },
+  { id = "comma", label = ",", led = 52 },
+  { id = "period", label = ".", led = 58 },
+  { id = "slash", label = "/", led = 64 },
+  { id = "right_shift", label = "Shift", w = 1.75, led = 70 },
+  { id = "up", label = "↑", led = 82 },
+  { id = "end", label = "End", led = 88 },
 ]
 
 [[row]]
 y = 5.25
 keys = [
-  { id = "left_ctrl", label = "Ctrl", w = 1.25 },
-  { id = "left_super", label = "Win", w = 1.25 },
-  { id = "left_alt", label = "Alt", w = 1.25 },
-  { id = "space", label = "", w = 6.25 },
-  { id = "fn", label = "Fn", w = 1.25 },
-  { id = "right_ctrl", label = "Ctrl", w = 1.25 },
-  { id = "left", label = "←", gap = 0.5 },
-  { id = "down", label = "↓" },
-  { id = "right", label = "→" },
+  { id = "left_ctrl", label = "Ctrl", w = 1.25, led = 5 },
+  { id = "left_super", label = "Win", w = 1.25, led = 11 },
+  { id = "left_alt", label = "Alt", w = 1.25, led = 17 },
+  { id = "space", label = "", w = 6.25, led = 35 },
+  { id = "fn", label = "Fn", w = 1.25, led = 53 },
+  { id = "right_ctrl", label = "Ctrl", w = 1.25, led = 59 },
+  { id = "left", label = "←", gap = 0.5, led = 77 },
+  { id = "down", label = "↓", led = 83 },
+  { id = "right", label = "→", led = 89 },
 ]
 
 [[knob]]

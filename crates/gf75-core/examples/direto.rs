@@ -7,15 +7,16 @@
 //! de cada passo, relê os dois blocos e para se algum diferir do backup.
 
 mod backup;
+mod console;
 
 use std::error::Error;
-use std::fs::{File, OpenOptions};
-use std::io::{self, BufRead, Write};
-use std::path::{Path, PathBuf};
+use std::fs::File;
+use std::io::{self, Write};
 use std::process::ExitCode;
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::thread;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
+
+use console::{Input, Line, changes, create_report, interpret, prompt};
 
 use gf75_core::{DeviceNode, DirectFrame, Keyboard, MAX_FRAME_RATE, Rgb, Snapshot};
 
@@ -107,40 +108,6 @@ enum Outcome {
     Stop,
 }
 
-/// Linha digitada e o momento em que chegou.
-struct Line {
-    at: Instant,
-    text: String,
-}
-
-/// Linhas digitadas, lidas em outra thread para o envio não parar enquanto o
-/// usuário responde.
-struct Input(Receiver<Line>);
-
-impl Input {
-    fn spawn() -> Self {
-        let (sender, receiver) = mpsc::channel();
-        thread::spawn(move || {
-            for text in io::stdin().lock().lines() {
-                let Ok(text) = text else { break };
-                let line = Line {
-                    at: Instant::now(),
-                    text,
-                };
-                if sender.send(line).is_err() {
-                    break;
-                }
-            }
-        });
-        Self(receiver)
-    }
-
-    /// Descarta o que foi digitado antes da pergunta.
-    fn discard_pending(&self) {
-        while self.0.try_recv().is_ok() {}
-    }
-}
-
 /// Teclado aberto, a cor do teste e o arquivo de respostas.
 struct Session {
     keyboard: Keyboard,
@@ -204,7 +171,7 @@ fn run(path: &str, names: &[String], execute: bool) -> Result<()> {
     }
     keyboard.set_frame_rate(MAX_FRAME_RATE)?;
 
-    let (report, report_path) = create_report(path)?;
+    let (report, report_path) = create_report(path, "direto")?;
     let mut session = Session {
         keyboard,
         input: Input::spawn(),
@@ -477,7 +444,7 @@ fn cable(session: &mut Session) -> Result<Outcome> {
     record(session, "falha ao desconectar", &error.to_string())?;
     println!("  Reconecte o cabo e tecle Enter.");
     session.input.discard_pending();
-    if session.input.0.recv().is_err() {
+    if session.input.recv().is_none() {
         return Ok(Outcome::Stop);
     }
     session.keyboard = reopen()?;
@@ -530,7 +497,7 @@ fn stream_for(
 
 /// Tempo entre `since` e o Enter, em texto. `None` se o usuário pediu para sair.
 fn time_until_enter(session: &mut Session, since: Instant) -> Result<Option<String>> {
-    let Ok(line) = session.input.0.recv() else {
+    let Some(line) = session.input.recv() else {
         return Ok(None);
     };
     if line.text.trim().eq_ignore_ascii_case("q") {
@@ -554,10 +521,10 @@ fn read_streaming(
     loop {
         session.keyboard.send_frame(&frames(sent))?;
         sent += 1;
-        match session.input.0.recv_timeout(interval) {
-            Ok(line) => return Ok(Some(line)),
-            Err(RecvTimeoutError::Timeout) => {}
-            Err(RecvTimeoutError::Disconnected) => return Ok(None),
+        match session.input.recv_timeout(interval) {
+            Ok(Some(line)) => return Ok(Some(line)),
+            Ok(None) => {}
+            Err(()) => return Ok(None),
         }
     }
 }
@@ -566,7 +533,7 @@ fn read_streaming(
 fn ask(session: &mut Session, question: &str) -> Result<Option<String>> {
     loop {
         prompt(question)?;
-        let Ok(line) = session.input.0.recv() else {
+        let Some(line) = session.input.recv() else {
             return Ok(None);
         };
         if let Some(answer) = interpret(question, &line.text) {
@@ -590,24 +557,6 @@ fn ask_streaming(
         if let Some(answer) = interpret(question, &line.text) {
             return Ok(answer);
         }
-    }
-}
-
-fn prompt(question: &str) -> io::Result<()> {
-    print!("    {question} ");
-    io::stdout().flush()
-}
-
-/// `None` pede a pergunta de novo; `Some(None)`, sair.
-fn interpret(question: &str, line: &str) -> Option<Option<String>> {
-    let answer = line.trim();
-    let lower = answer.to_lowercase();
-    match lower.as_str() {
-        "q" => Some(None),
-        "" => None,
-        "s" | "n" if question.ends_with("[s/n]") => Some(Some(lower)),
-        _ if question.ends_with("[s/n]") => None,
-        _ => Some(Some(answer.into())),
     }
 }
 
@@ -662,39 +611,4 @@ fn parse(names: &[String]) -> Result<Vec<Step>> {
                 .ok_or_else(|| format!("passo inválido: {name}\n{USAGE}").into())
         })
         .collect()
-}
-
-fn changes(before: &Snapshot, after: &Snapshot) -> String {
-    let blocks: [(&str, &[u8], &[u8]); 2] = [
-        (
-            "configuração",
-            before.config.as_bytes(),
-            after.config.as_bytes(),
-        ),
-        (
-            "paleta",
-            before.palette.as_bytes(),
-            after.palette.as_bytes(),
-        ),
-    ];
-    let mut list = Vec::new();
-    for (name, old, new) in blocks {
-        for (offset, (old, new)) in old.iter().zip(new).enumerate() {
-            if old != new {
-                list.push(format!("{name} {offset}: {old:02x} -> {new:02x}"));
-            }
-        }
-    }
-    list.join(", ")
-}
-
-/// Fica ao lado do backup, em uma pasta que o git ignora.
-fn create_report(backup: &str) -> Result<(File, PathBuf)> {
-    let seconds = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
-    let path = Path::new(backup).with_file_name(format!("direto-{seconds}.txt"));
-    let file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&path)?;
-    Ok((file, path))
 }

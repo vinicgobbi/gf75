@@ -54,13 +54,51 @@ Cada tecla começa onde a anterior termina, a menos que tenha `x` ou `gap`.
 | `h` | não | `1.0` | Altura |
 | `x` | não | fim da anterior | Posição absoluta |
 | `gap` | não | `0.0` | Espaço antes da tecla |
-| `led` | não | ausente | Posição do LED no teclado |
+| `led` | não | ausente | Posição da tecla no quadro do [modo direto](protocolo.md#modo-direto), de 0 a 125 |
 
 O `id` é o que liga a tecla à prévia e, nas próximas etapas, às cores por tecla e
 aos efeitos. Ele não deve mudar depois de publicado.
 
-O `led` fica ausente enquanto o mapa de LEDs não for validado no teclado real
-([#21](https://github.com/vinicgobbi/gf75/issues/21)).
+O `led` liga a tecla à cor que o GF75 envia para ela pelo modo direto. Ele fica
+ausente nas teclas sem LED, e o knob não tem.
+
+### Mapa de LEDs do F75
+
+Mapeado e conferido no teclado de referência em 2026-12-22, na issue
+[#38](https://github.com/vinicgobbi/gf75/issues/38). A posição segue as colunas
+da matriz do teclado, de 6 posições cada: `led = 6 × coluna + fileira`. Das 126
+posições do quadro, só as 90 primeiras (15 colunas) têm teclas, e 10 delas ficam
+vagas.
+
+| Coluna | Fileira 0 | 1 | 2 | 3 | 4 | 5 |
+|---|---|---|---|---|---|---|
+| 0 | Esc | \` | Tab | Caps | Shift esq. | Ctrl esq. |
+| 1 | | 1 | Q | A | Z | Win |
+| 2 | F1 | 2 | W | S | X | Alt |
+| 3 | F2 | 3 | E | D | C | |
+| 4 | F3 | 4 | R | F | V | |
+| 5 | F4 | 5 | T | G | B | Espaço |
+| 6 | F5 | 6 | Y | H | N | |
+| 7 | F6 | 7 | U | J | M | |
+| 8 | F7 | 8 | I | K | , | Fn |
+| 9 | F8 | 9 | O | L | . | Ctrl dir. |
+| 10 | F9 | 0 | P | ; | / | |
+| 11 | F10 | - | [ | ' | Shift dir. | |
+| 12 | F11 | = | ] | | | ← |
+| 13 | F12 | Backspace | \\ | Enter | ↑ | ↓ |
+| 14 | | Del | PgUp | PgDn | End | → |
+
+Para refazer o mapa, um LED por vez, e depois conferir pintando o teclado por
+fileira e em gradiente:
+
+```sh
+cargo run -p gf75-core --example leds -- backups/ARQUIVO.txt varrer --executar
+cargo run -p gf75-core --example leds -- backups/ARQUIVO.txt conferir backups/leds-XXXX.txt --executar
+```
+
+A ferramenta nunca grava a configuração nem a paleta, e sem `--executar` só mostra
+o que seria enviado. As respostas ficam em `backups/`, e a varredura pode ser
+retomada passando o mapa incompleto no lugar do `conferir`.
 
 ### Knob
 
@@ -73,7 +111,7 @@ O layout é recusado quando:
 - o `format` não é suportado;
 - há um campo desconhecido;
 - um `id` é vazio, tem caracteres fora de `a-z`, `0-9` e `_`, ou se repete;
-- dois `led` se repetem;
+- dois `led` se repetem, ou um passa das 126 posições do quadro;
 - uma medida é nula, negativa ou não é um número;
 - duas teclas, ou uma tecla e o knob, se sobrepõem;
 - algo fica fora da área definida em `[case]`.
