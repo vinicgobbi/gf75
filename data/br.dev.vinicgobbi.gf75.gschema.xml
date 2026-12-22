@@ -65,11 +65,12 @@
       <choices>
         <choice value="system"/>
         <choice value="custom"/>
+        <choice value="multicolor"/>
         <choice value="colors"/>
       </choices>
       <default>'system'</default>
       <summary>Fonte de cor da reação ao áudio</summary>
-      <description>system: a cor de destaque do sistema. custom: a cor de audio-color. colors: o gradiente de audio-colors, da esquerda para a direita.</description>
+      <description>system: a cor de destaque do sistema. custom: a cor de audio-color. multicolor: o multicolorido do teclado, um arco-íris da esquerda para a direita. colors: o gradiente de audio-colors, da esquerda para a direita.</description>
     </key>
     <key name="audio-effect" type="s">
       <choices>

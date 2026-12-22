@@ -46,6 +46,7 @@ pub enum SourceKind {
     #[default]
     System,
     Custom,
+    Multicolor,
     Gradient,
 }
 
@@ -205,6 +206,7 @@ impl Preferences {
             "custom" => self
                 .color(REACTION_COLOR)
                 .map_or(ColorSource::System, ColorSource::Custom),
+            "multicolor" => ColorSource::Rainbow,
             "colors" => ColorSource::Gradient(
                 settings
                     .strv(REACTION_COLORS)
@@ -236,6 +238,7 @@ impl Preferences {
             activation: settings.string(REACTION).parse().unwrap_or_default(),
             source: match settings.string(REACTION_SOURCE).as_str() {
                 "custom" => SourceKind::Custom,
+                "multicolor" => SourceKind::Multicolor,
                 "colors" => SourceKind::Gradient,
                 _ => SourceKind::System,
             },
@@ -260,6 +263,7 @@ impl Preferences {
             match source {
                 SourceKind::System => "system",
                 SourceKind::Custom => "custom",
+                SourceKind::Multicolor => "multicolor",
                 SourceKind::Gradient => "colors",
             },
         );
@@ -667,6 +671,12 @@ pub mod tests {
         );
         preferences.set_source_kind(SourceKind::Custom);
         assert_eq!(preferences.reaction().source, ColorSource::Custom(RED));
+        preferences.set_source_kind(SourceKind::Multicolor);
+        assert_eq!(preferences.reaction().source, ColorSource::Rainbow);
+        assert_eq!(
+            preferences.reaction_choices().source,
+            SourceKind::Multicolor
+        );
     }
 
     #[test]

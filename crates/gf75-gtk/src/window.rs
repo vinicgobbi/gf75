@@ -1175,6 +1175,7 @@ mod tests {
             ),
             ("reacao", Status::Ready(lighting)),
             ("reacao-ativa", Status::Ready(lighting)),
+            ("reacao-cores", Status::Ready(lighting)),
             ("tema-claro", Status::Ready(lighting)),
             ("tema-claro-arco-iris", effect(15)),
         ];
@@ -1201,6 +1202,9 @@ mod tests {
                 ]);
                 if name == "reacao-ativa" {
                     preferences.set_reaction_effect(gf75_core::ReactionEffect::Spectrum);
+                }
+                if name == "reacao-cores" {
+                    preferences.set_source_kind(crate::preferences::SourceKind::Multicolor);
                 }
             }
             adw::StyleManager::default().set_color_scheme(
@@ -1258,6 +1262,7 @@ mod tests {
                 .default_height(match name {
                     "larga" => 800,
                     "estreita-alta" => 900,
+                    "reacao-cores" => 1300,
                     _ if name.starts_with("estreita") => 360,
                     _ => 700,
                 })
