@@ -540,13 +540,24 @@ pub mod tests {
 
     #[test]
     fn avisa_quando_a_reacao_muda() {
-        let (preferences, settings) = in_memory();
-        let seen = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
-        let record = seen.clone();
-        preferences.connect_reaction(move |reaction| record.borrow_mut().push(reaction.activation));
-        settings.set_string(REACTION, "always").unwrap();
-        settings.set_string(REACTION, "off").unwrap();
-        assert_eq!(*seen.borrow(), [Activation::Always, Activation::Off]);
+        // O aviso chega pelo contexto da thread em que as preferências foram
+        // criadas: um contexto próprio não depende dos outros testes.
+        let context = glib::MainContext::new();
+        context
+            .with_thread_default(|| {
+                let (preferences, settings) = in_memory();
+                let seen = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+                let record = seen.clone();
+                preferences.connect_reaction(move |reaction| {
+                    record.borrow_mut().push(reaction.activation)
+                });
+                settings.set_string(REACTION, "always").unwrap();
+                while context.iteration(false) {}
+                settings.set_string(REACTION, "off").unwrap();
+                while context.iteration(false) {}
+                assert_eq!(*seen.borrow(), [Activation::Always, Activation::Off]);
+            })
+            .unwrap();
     }
 
     #[test]
