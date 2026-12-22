@@ -285,6 +285,8 @@ name = "gf75-core"
 version = "0.3.0"
 dependencies = [
  "hidapi",
+ "serde",
+ "toml",
 ]
 
 [[package]]

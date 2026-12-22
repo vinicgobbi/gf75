@@ -2,7 +2,7 @@
 
 //! Escolhas do usuário, guardadas com GSettings.
 
-use gf75_core::{Change, Effect, Rgb, Style};
+use gf75_core::{Change, Effect, Lighting, Mode, Rgb, Settings, Style};
 use gtk::prelude::*;
 use gtk::{gio, glib};
 
@@ -14,6 +14,9 @@ const EFFECT: &str = "effect";
 const SPEED: &str = "speed";
 const MULTICOLOR: &str = "multicolor";
 const ORIGINAL_SLOT: &str = "original-slot-color";
+const LAST_LIGHTING: &str = "last-lighting";
+/// Versão do formato guardado em `last-lighting`.
+const LIGHTING_FORMAT: &str = "1";
 const SYNC: &str = "sync-accent-color";
 const BACKGROUND: &str = "run-in-background";
 const AUTOSTART: &str = "autostart";
@@ -147,6 +150,19 @@ impl Preferences {
         }
     }
 
+    /// Último estado lido do teclado. Um valor inválido ou de outra versão
+    /// conta como ausente.
+    pub fn last_lighting(&self) -> Option<Lighting> {
+        decode(&self.0.as_ref()?.string(LAST_LIGHTING))
+    }
+
+    /// Guarda o estado lido, só se mudou.
+    pub fn save_lighting(&self, lighting: &Lighting) {
+        if self.last_lighting().as_ref() != Some(lighting) {
+            self.set(LAST_LIGHTING, encode(lighting));
+        }
+    }
+
     /// Um valor inválido, editado por fora, conta como ausente.
     fn color(&self, key: &str) -> Option<Rgb> {
         self.0.as_ref()?.string(key).parse().ok()
@@ -163,6 +179,92 @@ impl Preferences {
             glib::g_warning!("gf75", "Não foi possível guardar {key}: {error}");
         }
     }
+}
+
+/// `1|modo|cor|brilho|posição livre|efeitos`, com os 17 efeitos separados por
+/// vírgula, cada um como `cor:brilho:velocidade`. Sem cor, `-`.
+fn encode(lighting: &Lighting) -> String {
+    let color =
+        |color: Option<Rgb>| color.map_or_else(|| "-".to_owned(), |color| color.to_string());
+    let mode = match lighting.mode {
+        Mode::Off => "off".to_owned(),
+        Mode::Fixed => "fixed".to_owned(),
+        Mode::Effect(effect) => effect.number().to_string(),
+        Mode::Other => "other".to_owned(),
+    };
+    let effects: Vec<String> = lighting
+        .effects
+        .iter()
+        .map(|settings| {
+            format!(
+                "{}:{}:{}",
+                color(settings.color),
+                settings.brightness,
+                settings.speed
+            )
+        })
+        .collect();
+    [
+        LIGHTING_FORMAT.to_owned(),
+        mode,
+        color(lighting.color),
+        lighting.brightness.to_string(),
+        lighting.custom_slot.to_string(),
+        effects.join(","),
+    ]
+    .join("|")
+}
+
+fn decode(text: &str) -> Option<Lighting> {
+    let color = |text: &str| match text {
+        "-" => Some(None),
+        text => text.parse().ok().map(Some),
+    };
+    let level = |text: &str, max: u8| text.parse::<u8>().ok().filter(|value| *value <= max);
+    let parts: Vec<&str> = text.split('|').collect();
+    let [format, mode, fixed, brightness, slot, effects] = parts[..] else {
+        return None;
+    };
+    if format != LIGHTING_FORMAT {
+        return None;
+    }
+    let mode = match mode {
+        "off" => Mode::Off,
+        "fixed" => Mode::Fixed,
+        "other" => Mode::Other,
+        number => {
+            let effect = Effect::new(number.parse().ok()?)?;
+            // Um efeito que deixou de ser controlado pelo app conta como desconhecido.
+            if effect.is_validated() {
+                Mode::Effect(effect)
+            } else {
+                Mode::Other
+            }
+        }
+    };
+    let mut parsed = [Settings::default(); 17];
+    let effects: Vec<&str> = effects.split(',').collect();
+    if effects.len() != parsed.len() {
+        return None;
+    }
+    for (settings, text) in parsed.iter_mut().zip(effects) {
+        let [effect_color, effect_brightness, speed] = text.split(':').collect::<Vec<_>>()[..]
+        else {
+            return None;
+        };
+        *settings = Settings {
+            color: color(effect_color)?,
+            brightness: level(effect_brightness, 9)?,
+            speed: level(speed, Effect::MAX_SPEED)?,
+        };
+    }
+    Some(Lighting {
+        mode,
+        color: color(fixed)?,
+        brightness: level(brightness, 9)?,
+        custom_slot: slot.parse().ok()?,
+        effects: parsed,
+    })
 }
 
 fn schema() -> Option<gio::SettingsSchema> {
@@ -190,6 +292,61 @@ pub mod tests {
         let backend = gio::memory_settings_backend_new();
         let settings = gio::Settings::new_full(&schema().unwrap(), Some(&backend), None);
         (Preferences(Some(settings.clone())), settings)
+    }
+
+    #[test]
+    fn guarda_e_le_o_ultimo_estado() {
+        let (preferences, settings) = in_memory();
+        assert_eq!(preferences.last_lighting(), None);
+        let mut lighting = Lighting::fallback();
+        lighting.effects[4] = Settings {
+            color: None,
+            brightness: 3,
+            speed: 4,
+        };
+        for mode in [
+            Mode::Off,
+            Mode::Fixed,
+            Mode::Other,
+            Mode::Effect(Effect::new(6).unwrap()),
+        ] {
+            lighting.mode = mode;
+            lighting.color = (mode != Mode::Off).then_some(BLUE);
+            preferences.save_lighting(&lighting);
+            assert_eq!(preferences.last_lighting(), Some(lighting), "{mode:?}");
+        }
+        assert!(
+            settings
+                .string(LAST_LIGHTING)
+                .starts_with("1|6|#3584E4|9|#FFFFFF|")
+        );
+    }
+
+    #[test]
+    fn ignora_estado_guardado_invalido() {
+        let valid = encode(&Lighting::fallback());
+        let effects = valid.rsplit('|').next().unwrap().to_owned();
+        let cases = [
+            String::new(),
+            "lixo".into(),
+            valid.replacen("1|", "2|", 1),
+            valid.replace("|fixed|", "|19|"),
+            valid.replace("|fixed|", "|azul|"),
+            valid.replacen("|9|", "|10|", 1),
+            valid.replace(&effects, "-:9:2"),
+            valid.replacen(":9:2", ":9:5", 1),
+            valid.replacen("#FFFFFF", "#GGGGGG", 1),
+            format!("{valid}|extra"),
+        ];
+        for text in &cases {
+            assert_eq!(decode(text), None, "{text}");
+        }
+        assert_eq!(decode(&valid), Some(Lighting::fallback()));
+        // O efeito 9 não acendeu na validação e não é controlado pelo app.
+        assert_eq!(
+            decode(&valid.replace("|fixed|", "|9|")).map(|lighting| lighting.mode),
+            Some(Mode::Other)
+        );
     }
 
     #[test]

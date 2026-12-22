@@ -1,0 +1,652 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Desenho do teclado com a luz de cada tecla.
+//!
+//! O widget só desenha o [`Frame`] da cena recebida. Ele não fala com o teclado
+//! nem conhece o protocolo.
+
+use std::cell::{Cell, OnceCell, RefCell};
+use std::time::Duration;
+
+use adw::prelude::*;
+use adw::subclass::prelude::*;
+use gf75_core::{Accuracy, Frame, Layout, Led, Rgb, Scene};
+use gtk::{gdk, glib, graphene, gsk, pango};
+
+use crate::i18n::tr;
+
+/// Largura mínima, em pixels, para o desenho ainda ser reconhecível.
+const MIN_WIDTH: i32 = 280;
+const NATURAL_WIDTH: i32 = 640;
+/// Abaixo deste tamanho de tecla, em pixels, os textos somem.
+const MIN_LEGEND_UNIT: f32 = 26.0;
+
+/// Folga entre as teclas e arredondamento, em u.
+const KEY_GAP: f32 = 0.08;
+const KEY_RADIUS: f32 = 0.12;
+/// Alcance do brilho em volta da tecla, em u.
+const GLOW_RADIUS: f32 = 0.45;
+const GLOW_SPREAD: f32 = 0.04;
+
+/// Cores neutras do desenho, para cada tema.
+struct Palette {
+    case: gdk::RGBA,
+    case_edge: gdk::RGBA,
+    key: gdk::RGBA,
+    key_edge: gdk::RGBA,
+    knob: gdk::RGBA,
+    knob_edge: gdk::RGBA,
+    /// O brilho aparece menos em fundo claro e é reforçado.
+    glow: f32,
+}
+
+impl Palette {
+    fn new(dark: bool) -> Self {
+        let gray = |value: f32, alpha: f32| gdk::RGBA::new(value, value, value, alpha);
+        if dark {
+            Self {
+                case: gray(0.16, 1.0),
+                case_edge: gray(1.0, 0.08),
+                key: gray(0.24, 1.0),
+                key_edge: gray(1.0, 0.10),
+                knob: gray(0.32, 1.0),
+                knob_edge: gray(1.0, 0.16),
+                glow: 0.85,
+            }
+        } else {
+            Self {
+                case: gray(0.80, 1.0),
+                case_edge: gray(0.0, 0.10),
+                key: gray(0.95, 1.0),
+                key_edge: gray(0.0, 0.14),
+                knob: gray(0.70, 1.0),
+                knob_edge: gray(0.0, 0.20),
+                glow: 1.0,
+            }
+        }
+    }
+}
+
+mod imp {
+    use super::*;
+
+    #[derive(Default)]
+    pub struct KeyboardPreview {
+        pub layout: OnceCell<Layout>,
+        pub scene: RefCell<Option<Box<dyn Scene>>>,
+        /// Quadro já calculado de uma cena parada.
+        pub frame: RefCell<Option<Frame>>,
+        pub tick: RefCell<Option<gtk::TickCallbackId>>,
+        /// Início da animação, no relógio de quadros, em microssegundos.
+        pub start: Cell<Option<i64>>,
+        pub elapsed: Cell<Duration>,
+        pub handlers: RefCell<Vec<(glib::Object, glib::SignalHandlerId)>>,
+    }
+
+    #[glib::object_subclass]
+    impl ObjectSubclass for KeyboardPreview {
+        const NAME: &'static str = "Gf75KeyboardPreview";
+        type Type = super::KeyboardPreview;
+        type ParentType = gtk::Widget;
+
+        fn class_init(klass: &mut Self::Class) {
+            klass.set_css_name("keyboard-preview");
+            klass.set_accessible_role(gtk::AccessibleRole::Img);
+        }
+    }
+
+    impl ObjectImpl for KeyboardPreview {
+        fn constructed(&self) {
+            self.parent_constructed();
+            let widget = self.obj();
+            let mut handlers = self.handlers.borrow_mut();
+
+            let style = adw::StyleManager::default();
+            let weak = widget.downgrade();
+            let redraw = move || {
+                if let Some(widget) = weak.upgrade() {
+                    widget.queue_draw();
+                }
+            };
+            let again = redraw.clone();
+            handlers.push((
+                style.clone().upcast(),
+                style.connect_dark_notify(move |_| redraw()),
+            ));
+            handlers.push((
+                style.clone().upcast(),
+                style.connect_high_contrast_notify(move |_| again()),
+            ));
+
+            if let Some(settings) = gtk::Settings::default() {
+                let weak = widget.downgrade();
+                handlers.push((
+                    settings.clone().upcast(),
+                    settings.connect_gtk_enable_animations_notify(move |_| {
+                        if let Some(widget) = weak.upgrade() {
+                            widget.update_animation();
+                        }
+                    }),
+                ));
+            }
+        }
+
+        fn dispose(&self) {
+            if let Some(tick) = self.tick.take() {
+                tick.remove();
+            }
+            for (object, handler) in self.handlers.take() {
+                object.disconnect(handler);
+            }
+        }
+    }
+
+    impl WidgetImpl for KeyboardPreview {
+        fn request_mode(&self) -> gtk::SizeRequestMode {
+            gtk::SizeRequestMode::HeightForWidth
+        }
+
+        fn measure(&self, orientation: gtk::Orientation, for_size: i32) -> (i32, i32, i32, i32) {
+            let (width, height) = self.obj().total_size();
+            let aspect = height / width;
+            match orientation {
+                gtk::Orientation::Horizontal => (MIN_WIDTH, NATURAL_WIDTH, -1, -1),
+                // Com a largura conhecida, a altura é sempre a proporcional: a
+                // página rolável dá aos filhos só a altura mínima.
+                _ if for_size >= 0 => {
+                    let height = (for_size.max(MIN_WIDTH) as f32 * aspect).ceil() as i32;
+                    (height, height, -1, -1)
+                }
+                _ => {
+                    let minimum = (MIN_WIDTH as f32 * aspect).ceil() as i32;
+                    let natural = (NATURAL_WIDTH as f32 * aspect).ceil() as i32;
+                    (minimum, natural, -1, -1)
+                }
+            }
+        }
+
+        fn snapshot(&self, snapshot: &gtk::Snapshot) {
+            self.obj().draw(snapshot);
+        }
+    }
+}
+
+glib::wrapper! {
+    pub struct KeyboardPreview(ObjectSubclass<imp::KeyboardPreview>)
+        @extends gtk::Widget,
+        @implements gtk::Accessible, gtk::Buildable, gtk::ConstraintTarget;
+}
+
+impl KeyboardPreview {
+    pub fn new(layout: Layout) -> Self {
+        let widget: Self = glib::Object::new();
+        let _ = widget.imp().layout.set(layout);
+        widget.update_property(&[gtk::accessible::Property::Label(tr(
+            "Keyboard Preview",
+            "Prévia do teclado",
+        ))]);
+        widget.describe(None);
+        widget
+    }
+
+    /// Troca o que é mostrado. Uma cena parada é calculada uma vez só.
+    pub fn set_scene(&self, scene: impl Scene + 'static) {
+        let imp = self.imp();
+        let frame = (!scene.is_animated()).then(|| scene.frame(self.layout(), Duration::ZERO));
+        self.describe(frame.as_ref());
+        imp.frame.replace(frame);
+        imp.scene.replace(Some(Box::new(scene)));
+        imp.start.set(None);
+        imp.elapsed.set(Duration::ZERO);
+        self.update_animation();
+        self.queue_draw();
+    }
+
+    pub fn layout(&self) -> &Layout {
+        self.imp()
+            .layout
+            .get()
+            .expect("criado com KeyboardPreview::new")
+    }
+
+    /// Se há uma animação em andamento.
+    pub fn is_animating(&self) -> bool {
+        self.imp().tick.borrow().is_some()
+    }
+
+    /// Liga a animação só para uma cena animada e se o sistema permitir.
+    fn update_animation(&self) {
+        let imp = self.imp();
+        let animated = imp
+            .scene
+            .borrow()
+            .as_ref()
+            .is_some_and(|scene| scene.is_animated());
+        let allowed =
+            gtk::Settings::default().is_none_or(|settings| settings.is_gtk_enable_animations());
+        let wanted = animated && allowed;
+        if wanted == self.is_animating() {
+            return;
+        }
+        if wanted {
+            let tick = self.add_tick_callback(|widget, clock| {
+                let imp = widget.imp();
+                let now = clock.frame_time();
+                let start = *imp.start.get().get_or_insert(now);
+                imp.start.set(Some(start));
+                imp.elapsed
+                    .set(Duration::from_micros((now - start).max(0) as u64));
+                widget.queue_draw();
+                glib::ControlFlow::Continue
+            });
+            imp.tick.replace(Some(tick));
+        } else {
+            if let Some(tick) = imp.tick.take() {
+                tick.remove();
+            }
+            // Parada, a cena mostra o primeiro quadro.
+            imp.start.set(None);
+            imp.elapsed.set(Duration::ZERO);
+            self.queue_draw();
+        }
+    }
+
+    /// Quadro a desenhar agora.
+    fn current_frame(&self) -> Option<Frame> {
+        let imp = self.imp();
+        if let Some(frame) = imp.frame.borrow().as_ref() {
+            return Some(frame.clone());
+        }
+        let scene = imp.scene.borrow();
+        Some(scene.as_ref()?.frame(self.layout(), imp.elapsed.get()))
+    }
+
+    /// Largura e altura do gabinete, em u.
+    fn total_size(&self) -> (f32, f32) {
+        let case = self.layout().case;
+        (
+            case.width + 2.0 * case.padding,
+            case.height + 2.0 * case.padding,
+        )
+    }
+
+    /// Descrição para leitores de tela.
+    fn describe(&self, frame: Option<&Frame>) {
+        let text = frame.map_or_else(
+            || tr("Lighting not known yet", "Iluminação ainda desconhecida").to_owned(),
+            describe_frame,
+        );
+        self.update_property(&[gtk::accessible::Property::Description(&text)]);
+    }
+
+    fn draw(&self, snapshot: &gtk::Snapshot) {
+        let layout = self.layout();
+        let (total_width, total_height) = self.total_size();
+        let (width, height) = (self.width() as f32, self.height() as f32);
+        if width <= 0.0 || height <= 0.0 {
+            return;
+        }
+        // Mantém a proporção e centraliza.
+        let unit = (width / total_width).min(height / total_height);
+        let origin = graphene::Point::new(
+            (width - total_width * unit) / 2.0,
+            (height - total_height * unit) / 2.0,
+        );
+        let style = adw::StyleManager::default();
+        let palette = Palette::new(style.is_dark());
+        let high_contrast = style.is_high_contrast();
+        let frame = self.current_frame();
+        let leds: Vec<Led> = match &frame {
+            Some(frame) if frame.accuracy != Accuracy::Unknown => frame.leds.clone(),
+            _ => vec![Led::OFF; layout.keys.len()],
+        };
+
+        snapshot.save();
+        snapshot.translate(&origin);
+        let case = layout.case;
+        let body = rounded(
+            graphene::Rect::new(0.0, 0.0, total_width * unit, total_height * unit),
+            case.radius * unit,
+        );
+        snapshot.push_rounded_clip(&body);
+        snapshot.append_color(&palette.case, body.bounds());
+        snapshot.pop();
+        border(
+            snapshot,
+            &body,
+            &palette.case_edge,
+            if high_contrast { 2.0 } else { 1.0 },
+        );
+
+        snapshot.translate(&graphene::Point::new(
+            case.padding * unit,
+            case.padding * unit,
+        ));
+        let caps: Vec<gsk::RoundedRect> = layout
+            .keys
+            .iter()
+            .map(|key| {
+                let gap = KEY_GAP * unit / 2.0;
+                rounded(
+                    graphene::Rect::new(
+                        key.rect.x * unit + gap,
+                        key.rect.y * unit + gap,
+                        key.rect.width * unit - 2.0 * gap,
+                        key.rect.height * unit - 2.0 * gap,
+                    ),
+                    KEY_RADIUS * unit,
+                )
+            })
+            .collect();
+
+        // Primeiro o brilho, que fica por baixo das teclas.
+        for (cap, led) in caps.iter().zip(&leds) {
+            if led.is_lit() {
+                let glow = rgba(led.color, intensity(led.level) * palette.glow);
+                snapshot.append_outset_shadow(
+                    cap,
+                    &glow,
+                    0.0,
+                    0.0,
+                    GLOW_SPREAD * unit,
+                    GLOW_RADIUS * unit,
+                );
+            }
+        }
+
+        let ink = self.color();
+        let legends = unit >= MIN_LEGEND_UNIT;
+        for ((cap, led), key) in caps.iter().zip(&leds).zip(&layout.keys) {
+            let lit = intensity(led.level);
+            let light = rgba(led.color, 1.0);
+            // A tecla é translúcida: a luz passa por ela.
+            let fill = mix(
+                &palette.key,
+                &light,
+                if led.is_lit() { 0.15 + 0.35 * lit } else { 0.0 },
+            );
+            snapshot.push_rounded_clip(cap);
+            snapshot.append_color(&fill, cap.bounds());
+            snapshot.pop();
+            border(
+                snapshot,
+                cap,
+                &palette.key_edge,
+                if high_contrast { 1.5 } else { 1.0 },
+            );
+
+            if legends && !key.label.is_empty() {
+                let color = if led.is_lit() && !high_contrast {
+                    mix(&ink, &light, 0.5 * lit)
+                } else {
+                    ink
+                };
+                self.legend(snapshot, cap.bounds(), &key.label, unit, &color);
+            }
+        }
+
+        for knob in &layout.knobs {
+            let size = knob.diameter * unit;
+            let bounds = graphene::Rect::new(
+                knob.x * unit - size / 2.0,
+                knob.y * unit - size / 2.0,
+                size,
+                size,
+            );
+            let outline = rounded(bounds, size / 2.0);
+            snapshot.push_rounded_clip(&outline);
+            // Metal escovado: um pouco mais claro em cima.
+            snapshot.append_linear_gradient(
+                &bounds,
+                &graphene::Point::new(bounds.x(), bounds.y()),
+                &graphene::Point::new(bounds.x(), bounds.y() + size),
+                &[
+                    gsk::ColorStop::new(0.0, mix(&palette.knob, &gray_white(), 0.25)),
+                    gsk::ColorStop::new(1.0, palette.knob),
+                ],
+            );
+            snapshot.pop();
+            border(
+                snapshot,
+                &outline,
+                &palette.knob_edge,
+                if high_contrast { 2.0 } else { 1.0 },
+            );
+        }
+        snapshot.restore();
+    }
+
+    fn legend(
+        &self,
+        snapshot: &gtk::Snapshot,
+        cap: &graphene::Rect,
+        text: &str,
+        unit: f32,
+        color: &gdk::RGBA,
+    ) {
+        let inset = 0.1 * unit;
+        let layout = self.create_pango_layout(Some(text));
+        let mut font = layout.context().font_description().unwrap_or_default();
+        font.set_absolute_size(f64::from(0.25 * unit) * f64::from(pango::SCALE));
+        layout.set_font_description(Some(&font));
+        layout.set_width(((cap.width() - 2.0 * inset).max(0.0) * pango::SCALE as f32) as i32);
+        layout.set_ellipsize(pango::EllipsizeMode::End);
+        snapshot.save();
+        snapshot.translate(&graphene::Point::new(
+            cap.x() + inset,
+            cap.y() + inset * 0.6,
+        ));
+        snapshot.append_layout(&layout, color);
+        snapshot.restore();
+    }
+}
+
+/// Brilho percebido: o olho distingue melhor os níveis baixos.
+fn intensity(level: f32) -> f32 {
+    level.clamp(0.0, 1.0).powf(0.6)
+}
+
+fn rgba(color: Rgb, alpha: f32) -> gdk::RGBA {
+    let [r, g, b] = [color.r, color.g, color.b].map(|channel| f32::from(channel) / 255.0);
+    gdk::RGBA::new(r, g, b, alpha.clamp(0.0, 1.0))
+}
+
+fn gray_white() -> gdk::RGBA {
+    gdk::RGBA::new(1.0, 1.0, 1.0, 1.0)
+}
+
+/// Mistura `amount` de `other` em `base`, mantendo a transparência de `base`.
+fn mix(base: &gdk::RGBA, other: &gdk::RGBA, amount: f32) -> gdk::RGBA {
+    let amount = amount.clamp(0.0, 1.0);
+    let blend = |a: f32, b: f32| a + (b - a) * amount;
+    gdk::RGBA::new(
+        blend(base.red(), other.red()),
+        blend(base.green(), other.green()),
+        blend(base.blue(), other.blue()),
+        base.alpha(),
+    )
+}
+
+fn rounded(bounds: graphene::Rect, radius: f32) -> gsk::RoundedRect {
+    gsk::RoundedRect::from_rect(bounds, radius.max(0.0))
+}
+
+fn border(snapshot: &gtk::Snapshot, outline: &gsk::RoundedRect, color: &gdk::RGBA, width: f32) {
+    snapshot.append_border(outline, &[width; 4], &[*color; 4]);
+}
+
+/// Texto para leitores de tela, como "Todas as teclas em azul, brilho 100%". Uma
+/// cor fora das predefinidas aparece em hexadecimal.
+fn describe_frame(frame: &Frame) -> String {
+    if frame.accuracy == Accuracy::Unknown {
+        return tr(
+            "The keyboard is in a mode GF75 does not show",
+            "O teclado está em um modo que o GF75 não mostra",
+        )
+        .to_owned();
+    }
+    let lit: Vec<&Led> = frame.leds.iter().filter(|led| led.is_lit()).collect();
+    let Some(first) = lit.first() else {
+        return tr("Lighting off", "Iluminação desligada").to_owned();
+    };
+    let percent = (lit.iter().map(|led| led.level).fold(0.0, f32::max) * 100.0).round();
+    let same = lit.iter().all(|led| led.color == first.color);
+    let mut text = if same {
+        format!(
+            "{} {}, {} {percent}%",
+            tr("All keys in", "Todas as teclas em"),
+            crate::controls::color_name(first.color)
+                .map_or_else(|| first.color.to_string(), str::to_lowercase),
+            tr("brightness", "brilho"),
+        )
+    } else {
+        format!(
+            "{}, {} {percent}%",
+            tr("Keys in many colors", "Teclas em várias cores"),
+            tr("brightness", "brilho"),
+        )
+    };
+    if frame.accuracy == Accuracy::Approximate {
+        text.push_str(tr(
+            ". The effect is shown still",
+            ". O efeito aparece parado",
+        ));
+    }
+    text
+}
+
+#[cfg(test)]
+pub mod tests {
+    use std::rc::Rc;
+
+    use gf75_core::{Effect, Lighting, Mode, Settings, StaticScene};
+
+    use super::*;
+
+    const BLUE: Rgb = Rgb::new(0x35, 0x84, 0xe4);
+
+    pub fn lighting(mode: Mode, color: Option<Rgb>, brightness: u8) -> Lighting {
+        Lighting {
+            mode,
+            color,
+            brightness,
+            custom_slot: BLUE,
+            effects: [Settings {
+                color: None,
+                brightness: 9,
+                speed: 2,
+            }; 17],
+        }
+    }
+
+    #[test]
+    fn brilho_percebido_cresce_sem_passar_do_maximo() {
+        assert_eq!(intensity(0.0), 0.0);
+        assert_eq!(intensity(1.0), 1.0);
+        assert_eq!(intensity(2.0), 1.0);
+        assert!(
+            intensity(1.0 / 9.0) > 1.0 / 9.0,
+            "níveis baixos aparecem mais"
+        );
+        let levels: Vec<f32> = (0..=9).map(|level| intensity(level as f32 / 9.0)).collect();
+        assert!(levels.windows(2).all(|pair| pair[0] < pair[1]));
+    }
+
+    #[test]
+    fn mistura_mantem_a_transparencia() {
+        let base = gdk::RGBA::new(0.0, 0.0, 0.0, 0.5);
+        let white = gdk::RGBA::new(1.0, 1.0, 1.0, 1.0);
+        let half = mix(&base, &white, 0.5);
+        assert_eq!((half.red(), half.alpha()), (0.5, 0.5));
+        assert_eq!(mix(&base, &white, 3.0).red(), 1.0);
+    }
+
+    /// Cena que muda com o tempo, só para conferir a animação.
+    struct Blink(Rc<Cell<u32>>);
+
+    impl Scene for Blink {
+        fn frame(&self, layout: &Layout, time: Duration) -> Frame {
+            self.0.set(self.0.get() + 1);
+            let mut frame = Frame::off(layout, Accuracy::Approximate);
+            if time.as_millis() % 1000 < 500 {
+                frame.leds.fill(Led {
+                    color: BLUE,
+                    level: 1.0,
+                });
+            }
+            frame
+        }
+
+        fn is_animated(&self) -> bool {
+            true
+        }
+    }
+
+    fn description(widget: &KeyboardPreview) -> String {
+        // A descrição não pode ser lida pela API pública do GTK; é recalculada.
+        widget
+            .current_frame()
+            .map_or_else(String::new, |frame| describe_frame(&frame))
+    }
+
+    /// Chamado pelo teste com sessão gráfica, em `window`.
+    pub fn check_preview() {
+        let widget = KeyboardPreview::new(Layout::f75());
+        assert_eq!(widget.accessible_role(), gtk::AccessibleRole::Img);
+        assert!(widget.current_frame().is_none());
+
+        // Mantém a proporção do gabinete.
+        let (width, height) = widget.total_size();
+        let (minimum, natural, _, _) = widget.measure(gtk::Orientation::Vertical, 800);
+        assert_eq!(natural, (800.0 * height / width).ceil() as i32);
+        assert_eq!(minimum, natural, "na página rolável vale a mínima");
+        let (minimum, natural, _, _) = widget.measure(gtk::Orientation::Vertical, -1);
+        assert!(minimum > 0 && minimum < natural);
+        assert_eq!(widget.request_mode(), gtk::SizeRequestMode::HeightForWidth);
+
+        // Cena parada: um quadro só, sem animação.
+        widget.set_scene(StaticScene::new(lighting(Mode::Fixed, Some(BLUE), 9)));
+        assert!(!widget.is_animating());
+        assert!(description(&widget).contains("#3584E4"));
+        widget.set_scene(StaticScene::new(lighting(
+            Mode::Fixed,
+            Some(Rgb::new(0xff, 0, 0)),
+            9,
+        )));
+        assert!(description(&widget).contains(&tr("Red", "Vermelho").to_lowercase()));
+        widget.set_scene(StaticScene::new(lighting(Mode::Off, Some(BLUE), 9)));
+        assert_eq!(
+            description(&widget),
+            tr("Lighting off", "Iluminação desligada")
+        );
+        widget.set_scene(StaticScene::new(lighting(
+            Mode::Effect(Effect::new(3).unwrap()),
+            None,
+            9,
+        )));
+        assert!(
+            description(&widget).starts_with(tr("Keys in many colors", "Teclas em várias cores"))
+        );
+
+        // Cena animada: só com as animações do sistema ligadas.
+        let settings = gtk::Settings::default().unwrap();
+        let previous = settings.is_gtk_enable_animations();
+        let calls = Rc::new(Cell::new(0));
+        settings.set_gtk_enable_animations(true);
+        widget.set_scene(Blink(calls.clone()));
+        let window = gtk::Window::builder()
+            .child(&widget)
+            .default_width(640)
+            .build();
+        window.present();
+        assert!(widget.is_animating());
+        settings.set_gtk_enable_animations(false);
+        assert!(!widget.is_animating(), "respeita a preferência do sistema");
+        settings.set_gtk_enable_animations(true);
+        assert!(widget.is_animating());
+        widget.set_scene(StaticScene::new(lighting(Mode::Fixed, Some(BLUE), 9)));
+        assert!(!widget.is_animating(), "cena parada desliga a animação");
+        settings.set_gtk_enable_animations(previous);
+        window.close();
+    }
+}

@@ -87,6 +87,27 @@ pub struct Lighting {
 }
 
 impl Lighting {
+    /// Estado a mostrar quando o teclado nunca foi lido: cor fixa branca no
+    /// brilho máximo, e os efeitos também em branco.
+    pub fn fallback() -> Self {
+        const WHITE: Rgb = Rgb::new(0xff, 0xff, 0xff);
+        let mut effects = [Settings::default(); 17];
+        for (effect, settings) in Effect::all().zip(&mut effects) {
+            *settings = Settings {
+                color: effect.accepts_color().then_some(WHITE),
+                brightness: 9,
+                speed: 2,
+            };
+        }
+        Self {
+            mode: Mode::Fixed,
+            color: Some(WHITE),
+            brightness: 9,
+            custom_slot: WHITE,
+            effects,
+        }
+    }
+
     pub fn settings(&self, style: Style) -> Settings {
         match style {
             Style::Fixed => Settings {
@@ -477,6 +498,20 @@ mod tests {
 
     use super::*;
     use crate::Effect;
+
+    #[test]
+    fn o_padrao_e_branco_no_brilho_maximo() {
+        let fallback = Lighting::fallback();
+        let white = Some(Rgb::new(0xff, 0xff, 0xff));
+        assert_eq!(fallback.style(), Some(Style::Fixed));
+        assert_eq!((fallback.color, fallback.brightness), (white, 9));
+        for effect in Effect::all() {
+            let settings = fallback.settings(Style::Effect(effect));
+            assert_eq!(settings.brightness, 9);
+            let expected = if effect.accepts_color() { white } else { None };
+            assert_eq!(settings.color, expected, "{}", effect.number());
+        }
+    }
 
     /// Teclado simulado: entrega as respostas na ordem e registra os pedidos.
     struct Simulated {
