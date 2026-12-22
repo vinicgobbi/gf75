@@ -71,6 +71,19 @@
       <summary>Fonte de cor da reação ao áudio</summary>
       <description>system: a cor de destaque do sistema. custom: a cor de audio-color. colors: o gradiente de audio-colors, da esquerda para a direita.</description>
     </key>
+    <key name="audio-effect" type="s">
+      <choices>
+        <choice value="pulse"/>
+        <choice value="spectrum"/>
+        <choice value="center"/>
+        <choice value="meter"/>
+        <choice value="waves"/>
+        <choice value="sparks"/>
+      </choices>
+      <default>'pulse'</default>
+      <summary>Efeito da reação ao áudio</summary>
+      <description>pulse: o teclado todo pulsa. spectrum: barras por frequência, com os graves à esquerda. center: o espectro a partir do meio. meter: uma barra de volume que sobe de baixo. waves: cada batida solta uma onda que sobe. sparks: os agudos acendem teclas ao acaso.</description>
+    </key>
     <key name="audio-color" type="s">
       <default>''</default>
       <summary>Cor da reação ao áudio</summary>
