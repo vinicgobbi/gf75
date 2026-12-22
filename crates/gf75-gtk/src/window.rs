@@ -265,8 +265,8 @@ impl Content {
         let (title, button) = match status {
             Status::Disconnected => (
                 tr(
-                    "Connect the keyboard with the USB cable, switch in wired mode, to apply",
-                    "Conecte o teclado pelo cabo USB, com a chave no modo com fio, para aplicar",
+                    "Connect the keyboard by USB cable, in wired mode, to apply",
+                    "Conecte o teclado pelo cabo USB, no modo com fio, para aplicar",
                 )
                 .to_owned(),
                 None,
