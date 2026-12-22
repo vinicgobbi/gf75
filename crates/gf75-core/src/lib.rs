@@ -7,6 +7,7 @@
 
 mod color;
 mod detect;
+mod draft;
 mod effect;
 mod error;
 mod keyboard;
@@ -15,6 +16,7 @@ mod transport;
 
 pub use color::Rgb;
 pub use detect::{Connection, Watcher};
+pub use draft::Draft;
 pub use effect::Effect;
 pub use error::Error;
 pub use keyboard::{Change, Keyboard, Lighting, Mode, Settings, Snapshot, Style};
