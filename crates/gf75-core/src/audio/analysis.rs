@@ -28,6 +28,10 @@ const REFERENCE_RELEASE: Duration = Duration::from_secs(4);
 /// piscar.
 const ATTACK: Duration = Duration::from_millis(20);
 const DECAY: Duration = Duration::from_millis(250);
+/// Sem amostras novas por esse tempo, o áudio conta como silêncio. Quando nada
+/// toca, o PipeWire para de entregar amostras, e a janela ficaria com o fim do
+/// último som. Os pacotes chegam a cada ~20 ms, então isso não ocorre com som.
+const STARVED: Duration = Duration::from_millis(200);
 /// Graves, médios e agudos, em Hz.
 const BAND_LIMITS: [(f32, f32); BANDS] = [(20.0, 250.0), (250.0, 4000.0), (4000.0, 16000.0)];
 pub const BANDS: usize = 3;
@@ -84,6 +88,8 @@ pub struct Analyzer {
     spectrum_db: [f32; SPECTRUM],
     /// Faixa mais forte do som recente, em dB, para o [`Levels::spectrum`].
     spectrum_reference_db: Option<f32>,
+    /// Tempo desde as últimas amostras recebidas.
+    starved: Duration,
 }
 
 impl Default for Analyzer {
@@ -116,6 +122,7 @@ impl Analyzer {
             reference_db: None,
             spectrum_db: [f32::NEG_INFINITY; SPECTRUM],
             spectrum_reference_db: None,
+            starved: Duration::ZERO,
         }
     }
 
@@ -130,6 +137,14 @@ impl Analyzer {
         }
         self.incoming.clear();
         source.drain(&mut self.incoming);
+        if self.incoming.is_empty() {
+            self.starved += elapsed;
+            if self.starved >= STARVED {
+                self.samples.iter_mut().for_each(|sample| *sample = 0.0);
+            }
+        } else {
+            self.starved = Duration::ZERO;
+        }
         let keep = self.incoming.len().min(WINDOW);
         self.samples.drain(..keep);
         self.samples
@@ -480,6 +495,36 @@ mod tests {
         assert!(levels.silent);
         assert_eq!(levels.bands, [0.0; BANDS]);
         assert_eq!(levels.spectrum, [0.0; SPECTRUM]);
+    }
+
+    #[test]
+    fn sem_amostras_novas_conta_como_silencio() {
+        let mut analyzer = Analyzer::new();
+        let step = Duration::from_millis(66);
+        analyzer.update(&mut sine(1000.0, 0.5), SETTLED);
+        let mut idle = Synthetic {
+            rate: Some(RATE),
+            samples: Vec::new(),
+        };
+        // Um quadro sem amostras ainda é o som de antes: os pacotes podem atrasar.
+        let late = analyzer.update(&mut idle, step);
+        assert!(!late.silent);
+        // Depois de um tempo, é silêncio, e o espectro não fica parado no fim do som.
+        let mut levels = late;
+        for _ in 0..4 {
+            levels = analyzer.update(&mut idle, step);
+        }
+        assert!(levels.silent);
+        // Os níveis descem com a suavização, até zerar.
+        let levels = analyzer.update(&mut idle, SETTLED);
+        assert!(levels.silent);
+        assert!(
+            levels.spectrum.iter().all(|band| *band < 0.01),
+            "{levels:?}"
+        );
+        assert!(levels.pulse < 0.01, "{}", levels.pulse);
+        // O som volta assim que as amostras voltam.
+        assert!(!analyzer.update(&mut sine(1000.0, 0.5), step).silent);
     }
 
     #[test]

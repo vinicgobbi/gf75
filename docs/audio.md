@@ -51,7 +51,7 @@ amostras, cerca de 43 ms a 48 kHz.
 | Agudos | De 4000 a 16000 Hz |
 | Pulso | RMS em relação ao som recente: 1 no nível das partes mais altas, 0 a 12 dB abaixo delas |
 | Espectro | 16 faixas de 40 Hz a 16 kHz, espaçadas por igual na escala logarítmica, em relação à faixa mais forte do som recente: 1 nela, 0 a 30 dB abaixo dela |
-| Silêncio | RMS abaixo de -50 dBFS, para o detector de reprodução ([#41](https://github.com/vinicgobbi/gf75/issues/41)) |
+| Silêncio | RMS abaixo de -50 dBFS, para o detector de reprodução ([#41](https://github.com/vinicgobbi/gf75/issues/41)), ou 200 ms sem amostras novas |
 
 A intensidade e as bandas vão de 0, em -60 dBFS ou menos, a 1, em 0 dBFS. Elas
 sobem em ~20 ms, para acompanhar as batidas, e descem em ~250 ms, para não piscar.
@@ -68,6 +68,10 @@ uma referência só, a da faixa mais forte, com os mesmos tempos da do pulso. Po
 ser uma referência para todas as faixas, o formato do som se mantém: com graves
 fortes, as barras da esquerda ficam mais altas. As faixas mais graves são mais
 estreitas que a resolução da FFT (~23 Hz) e usam pelo menos uma frequência dela.
+
+Quando nada toca, o PipeWire para de entregar amostras à captura. Sem o limite de
+200 ms, a janela ficaria com o fim do último som, e os níveis ficariam parados
+nele, como se o som continuasse. Com som, os pacotes chegam a cada ~20 ms.
 
 ## Consumo de CPU
 
