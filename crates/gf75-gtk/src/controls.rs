@@ -43,19 +43,19 @@ const RAINBOW: [Rgb; 6] = [
 /// Nomes dos efeitos nativos validados, pelo número.
 const EFFECTS: [(u8, (&str, &str)); 14] = [
     (2, ("Breathing", "Respiração")),
-    (3, ("Color Cycle", "Ciclo de Cores")),
-    (4, ("Row Trail", "Rastro na Linha")),
+    (3, ("Color Cycle", "Ciclo de cores")),
+    (4, ("Row Trail", "Rastro na linha")),
     (5, ("Rain", "Chuva")),
     (6, ("Swirl", "Redemoinho")),
     (7, ("Ripple", "Ondulação")),
-    (8, ("Twinkle", "Pisca-Pisca")),
+    (8, ("Twinkle", "Pisca-pisca")),
     (10, ("Back and Forth", "Vaivém")),
     (11, ("Neon", "Neon")),
-    (12, ("Key Reaction", "Reação às Teclas")),
-    (13, ("Center Wave", "Onda Central")),
-    (15, ("Color Wheel", "Roda de Cores")),
+    (12, ("Key Reaction", "Reação às teclas")),
+    (13, ("Center Wave", "Onda central")),
+    (15, ("Color Wheel", "Roda de cores")),
     (16, ("Waterfall", "Cachoeira")),
-    (17, ("Color Circles", "Círculos de Cores")),
+    (17, ("Color Circles", "Círculos de cores")),
 ];
 
 pub struct Controls {
@@ -111,7 +111,7 @@ impl Controls {
                     .filter_map(|(number, _)| Effect::new(*number).map(Style::Effect)),
             )
             .collect();
-        let names: Vec<&str> = std::iter::once(tr("Solid Color", "Cor Fixa"))
+        let names: Vec<&str> = std::iter::once(tr("Solid Color", "Cor fixa"))
             .chain(
                 EFFECTS
                     .iter()
@@ -125,7 +125,7 @@ impl Controls {
             .build();
 
         let sync = adw::SwitchRow::builder()
-            .title(tr("Use System Color", "Usar Cor do Sistema"))
+            .title(tr("Use System Color", "Usar cor do sistema"))
             .build();
 
         let grid = gtk::FlowBox::builder()
@@ -171,14 +171,14 @@ impl Controls {
         let custom = gtk::ColorDialogButton::builder()
             .dialog(
                 &gtk::ColorDialog::builder()
-                    .title(tr("Choose Color", "Escolher Cor"))
+                    .title(tr("Choose Color", "Escolher cor"))
                     .with_alpha(false)
                     .build(),
             )
             .valign(gtk::Align::Center)
             .build();
         let custom_row = adw::ActionRow::builder()
-            .title(tr("Other Color", "Outra Cor"))
+            .title(tr("Other Color", "Outra cor"))
             .activatable_widget(&custom)
             .build();
         custom_row.add_suffix(&custom);
@@ -581,7 +581,7 @@ impl Controls {
         let has_unknown = self.effect_names.n_items() > unknown;
         if saved.mode == Mode::Other && !has_unknown {
             self.effect_names
-                .append(tr("Other Keyboard Mode", "Outro Modo do Teclado"));
+                .append(tr("Other Keyboard Mode", "Outro modo do teclado"));
         }
         self.effect.set_selected(
             style
@@ -627,10 +627,16 @@ impl Controls {
     }
 }
 
+/// Controle com uma marca em cada posição possível, do menor ao maior.
 fn scale_row(title: &str, max: f64) -> (adw::ActionRow, gtk::Scale) {
     let scale = gtk::Scale::with_range(gtk::Orientation::Horizontal, 1.0, max, 1.0);
-    scale.set_draw_value(true);
-    scale.set_value_pos(gtk::PositionType::Left);
+    scale.set_draw_value(false);
+    scale.set_round_digits(0);
+    let mut value = 1.0;
+    while value <= max {
+        scale.add_mark(value, gtk::PositionType::Bottom, None);
+        value += 1.0;
+    }
     scale.set_width_request(200);
     scale.set_hexpand(true);
     scale.update_property(&[gtk::accessible::Property::Label(title)]);
