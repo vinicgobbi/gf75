@@ -5,7 +5,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use adw::prelude::*;
-use gf75_core::{Change, Lighting};
+use gf75_core::Change;
 use gtk::{gio, glib};
 
 use crate::accent::Accent;
@@ -37,6 +37,8 @@ struct Content {
     offered: Cell<bool>,
     /// Aparece enquanto a última escolha está pronta para aplicar.
     offer: adw::Banner,
+    /// Explica por que não dá para aplicar, enquanto o teclado não está no cabo.
+    connection: adw::Banner,
     /// A cor do sistema mudou ou o cabo foi reconectado, e falta acompanhar.
     sync_due: Cell<bool>,
     accent_known: Cell<bool>,
@@ -68,17 +70,16 @@ impl Content {
                 ))
                 .button_label(tr("Keep Current", "Manter atual"))
                 .build(),
+            connection: adw::Banner::builder().use_markup(false).build(),
             sync_due: Cell::default(),
             accent_known: Cell::default(),
             sync_timer: RefCell::default(),
             apply,
         });
-        content.controls.set_known(
-            content
-                .preferences
-                .last_lighting()
-                .unwrap_or_else(Lighting::fallback),
-        );
+        content
+            .controls
+            .set_known(content.preferences.last_lighting());
+        content.set_child(content.controls.page.upcast_ref());
         // Descartar a última escolha oferecida é o mesmo que ficar com a atual.
         let weak = Rc::downgrade(&content);
         content.controls.discard.connect_clicked(move |_| {
@@ -96,8 +97,7 @@ impl Content {
         match status {
             Status::Ready(lighting) => {
                 self.controls.update(lighting);
-                self.set_child(self.controls.page.upcast_ref());
-                self.controls.apply.set_visible(true);
+                self.connection.set_revealed(false);
                 self.preferences
                     .remember_original_slot(lighting.custom_slot);
                 self.preferences.save_lighting(lighting);
@@ -128,10 +128,9 @@ impl Content {
                 ) {
                     self.sync_due.set(true);
                 }
-                self.controls.reset();
+                self.controls.disconnect();
                 self.dismiss_offer();
-                self.controls.apply.set_visible(false);
-                self.set_child(message_page(other).upcast_ref());
+                self.show_connection(other);
             }
         }
     }
@@ -173,8 +172,11 @@ impl Content {
 
     /// Se o teclado mudou desde a última escolha, deixa-a pronta para aplicar.
     fn offer_last_choice(self: &Rc<Self>) {
-        self.controls.offer(self.preferences.choice());
-        if !self.controls.has_edits() {
+        // Ajustes feitos antes da leitura, sem o teclado, valem sobre a última escolha.
+        let edits = self.controls.edits();
+        self.controls.offer(self.preferences.choice().then(edits));
+        // O aviso fala da última escolha, não dos ajustes que o usuário já fez.
+        if !self.controls.has_edits() || !edits.is_empty() {
             return;
         }
         let weak = Rc::downgrade(self);
@@ -252,8 +254,76 @@ impl Content {
         header.pack_end(&self.controls.apply);
         let view = adw::ToolbarView::builder().content(&self.toasts).build();
         view.add_top_bar(&header);
+        view.add_top_bar(&self.connection);
         view.add_top_bar(&self.offer);
         view
+    }
+
+    /// Explica por que os ajustes não podem ser aplicados agora.
+    fn show_connection(&self, status: &Status) {
+        let use_cable = tr("Use the USB cable to apply", "Use o cabo USB para aplicar");
+        let (title, button) = match status {
+            Status::Disconnected => (
+                tr(
+                    "Connect the keyboard with the USB cable, switch in wired mode, to apply",
+                    "Conecte o teclado pelo cabo USB, com a chave no modo com fio, para aplicar",
+                )
+                .to_owned(),
+                None,
+            ),
+            Status::Receiver => (
+                format!(
+                    "{}. {use_cable}",
+                    tr(
+                        "Connected by the 2.4 GHz receiver",
+                        "Conectado pelo receptor 2.4 GHz"
+                    )
+                ),
+                None,
+            ),
+            Status::Bluetooth => (
+                format!(
+                    "{}. {use_cable}",
+                    tr("Connected by Bluetooth", "Conectado por Bluetooth")
+                ),
+                None,
+            ),
+            Status::Reading => (
+                tr("Reading the keyboard…", "Lendo o teclado…").to_owned(),
+                None,
+            ),
+            Status::NoPermission => (
+                tr(
+                    "No access to the keyboard: the system rule is missing",
+                    "Sem acesso ao teclado: falta a regra do sistema",
+                )
+                .to_owned(),
+                Some((
+                    tr("See Instructions", "Ver instruções"),
+                    "win.permission-help",
+                )),
+            ),
+            Status::Failed(error) => (
+                format!(
+                    "{}: {error}",
+                    tr(
+                        "Could not read the keyboard",
+                        "Não foi possível ler o teclado"
+                    )
+                ),
+                Some((tr("Try Again", "Tentar novamente"), "win.retry")),
+            ),
+            Status::Ready(_) | Status::ApplyFailed(_) => {
+                self.connection.set_revealed(false);
+                return;
+            }
+        };
+        self.connection.set_title(&title);
+        self.connection
+            .set_button_label(button.map(|(label, _)| label));
+        self.connection
+            .set_action_name(button.map(|(_, action)| action));
+        self.connection.set_revealed(true);
     }
 
     /// Em janelas estreitas, o título sai da barra para caberem Descartar e
@@ -475,121 +545,6 @@ fn shortcuts_window(parent: &impl IsA<gtk::Window>) -> gtk::ShortcutsWindow {
 }
 
 /// Telas sem controles, para quando o teclado não está pronto.
-fn message_page(status: &Status) -> adw::StatusPage {
-    let use_cable = tr(
-        "Lighting can only be controlled over the USB cable. \
-         Connect the cable and set the switch on the side of the keyboard to wired mode.",
-        "A iluminação só pode ser controlada pelo cabo USB. \
-         Conecte o cabo e coloque a chave lateral do teclado no modo com fio.",
-    );
-    match status {
-        Status::Disconnected => message(
-            "input-keyboard-symbolic",
-            tr("No Keyboard Found", "Nenhum teclado encontrado"),
-            tr(
-                "Connect the Aula F75 with the USB cable and set the switch on its side to wired mode.",
-                "Conecte o Aula F75 pelo cabo USB, com a chave lateral no modo com fio.",
-            ),
-        ),
-        Status::Receiver => message(
-            "network-wireless-symbolic",
-            tr("2.4 GHz Receiver Connected", "Receptor 2.4 GHz conectado"),
-            use_cable,
-        ),
-        Status::Bluetooth => message(
-            "bluetooth-active-symbolic",
-            tr("Connected by Bluetooth", "Conectado por Bluetooth"),
-            use_cable,
-        ),
-        Status::Reading => {
-            let page = message("", tr("Reading the Keyboard…", "Lendo o teclado…"), "");
-            let spinner = gtk::Spinner::builder()
-                .spinning(true)
-                .width_request(32)
-                .height_request(32)
-                .halign(gtk::Align::Center)
-                .build();
-            page.set_child(Some(&spinner));
-            page
-        }
-        Status::NoPermission => {
-            let page = message(
-                "dialog-password-symbolic",
-                tr("No Access to the Keyboard", "Sem acesso ao teclado"),
-                if ashpd::is_sandboxed() {
-                    tr(
-                        "The keyboard is connected, but the system rule that grants access is missing. \
-                         Flatpak cannot install it: follow the instructions, then reconnect the cable.",
-                        "O teclado está conectado, mas falta a regra do sistema que libera o acesso. \
-                         O Flatpak não pode instalá-la: siga as instruções e depois reconecte o cabo.",
-                    )
-                } else {
-                    tr(
-                        "The keyboard is connected, but the system rule that grants access is missing. \
-                         After installing it, disconnect and reconnect the cable.",
-                        "O teclado está conectado, mas falta a regra do sistema que libera o acesso. \
-                         Depois de instalá-la, desconecte e reconecte o cabo.",
-                    )
-                },
-            );
-            page.set_child(Some(&buttons(&[
-                (
-                    tr("See Instructions", "Ver instruções"),
-                    "win.permission-help",
-                    true,
-                ),
-                (tr("Try Again", "Tentar novamente"), "win.retry", false),
-            ])));
-            page
-        }
-        Status::Failed(error) => {
-            let page = message(
-                "dialog-warning-symbolic",
-                tr(
-                    "Could Not Read the Keyboard",
-                    "Não foi possível ler o teclado",
-                ),
-                &glib::markup_escape_text(error),
-            );
-            page.set_child(Some(&buttons(&[(
-                tr("Try Again", "Tentar novamente"),
-                "win.retry",
-                true,
-            )])));
-            page
-        }
-        Status::Ready(_) | Status::ApplyFailed(_) => unreachable!("mostrados com os controles"),
-    }
-}
-
-fn message(icon: &str, title: &str, description: &str) -> adw::StatusPage {
-    adw::StatusPage::builder()
-        .icon_name(icon)
-        .title(title)
-        .description(description)
-        .build()
-}
-
-fn buttons(items: &[(&str, &str, bool)]) -> gtk::Box {
-    let container = gtk::Box::builder()
-        .orientation(gtk::Orientation::Vertical)
-        .spacing(12)
-        .halign(gtk::Align::Center)
-        .build();
-    for &(label, action, suggested) in items {
-        let button = gtk::Button::builder()
-            .label(label)
-            .action_name(action)
-            .css_classes(["pill"])
-            .build();
-        if suggested {
-            button.add_css_class("suggested-action");
-        }
-        container.append(&button);
-    }
-    container
-}
-
 #[cfg(test)]
 mod tests {
     use std::time::Instant;
@@ -682,6 +637,80 @@ mod tests {
         assert!(!content.controls.has_edits());
         assert!(!content.offer.is_revealed());
         assert!(content.preferences.sync());
+    }
+
+    fn check_offline() {
+        let blue = Rgb::new(0x35, 0x84, 0xe4);
+        let lighting = Lighting {
+            mode: Mode::Fixed,
+            color: Some(blue),
+            brightness: 9,
+            custom_slot: blue,
+            effects: Default::default(),
+        };
+        let open = |preferences: crate::preferences::Preferences| {
+            let sent = Rc::new(Cell::new(0));
+            let record = sent.clone();
+            let content = Content::new(preferences, move |_| record.set(record.get() + 1));
+            (content, sent)
+        };
+
+        // Sem o teclado, os controles e a prévia aparecem no lugar de uma página.
+        let (preferences, _) = crate::preferences::tests::in_memory();
+        let (content, sent) = open(preferences.clone());
+        let page = content.controls.page.clone().upcast::<gtk::Widget>();
+        for status in [
+            Status::Reading,
+            Status::Disconnected,
+            Status::Receiver,
+            Status::Bluetooth,
+            Status::NoPermission,
+            Status::Failed("falha".into()),
+        ] {
+            content.show(&status);
+            assert_eq!(content.toasts.child(), Some(page.clone()), "{status:?}");
+            assert!(content.connection.is_revealed(), "{status:?}");
+            assert!(!content.connection.title().is_empty());
+            assert!(content.controls.apply.is_visible());
+        }
+        let action = |status| {
+            content.show(&status);
+            content
+                .connection
+                .action_name()
+                .map(|name| name.to_string())
+        };
+        assert_eq!(
+            action(Status::NoPermission).as_deref(),
+            Some("win.permission-help")
+        );
+        assert_eq!(
+            action(Status::Failed("x".into())).as_deref(),
+            Some("win.retry")
+        );
+        assert_eq!(action(Status::Bluetooth), None);
+
+        // Ajustes feitos sem o teclado esperam o cabo para serem aplicados.
+        content.show(&Status::Disconnected);
+        content.controls.offer(Change {
+            brightness: Some(3),
+            ..Change::default()
+        });
+        assert!(content.controls.has_edits());
+        assert!(!content.controls.apply.is_sensitive());
+        content.controls.apply.emit_clicked();
+        assert_eq!(sent.get(), 0, "nada é enviado sem o cabo");
+        content.show(&Status::Ready(lighting));
+        assert!(!content.connection.is_revealed());
+        assert!(!content.offer.is_revealed(), "não são da última escolha");
+        assert!(content.controls.has_edits() && content.controls.apply.is_sensitive());
+        assert_eq!(content.preferences.last_lighting(), Some(lighting));
+
+        // Abrir de novo mostra o último estado lido, sem o teclado.
+        let (content, _) = open(preferences);
+        content.show(&Status::Disconnected);
+        assert!(!content.controls.has_edits());
+        assert_eq!(content.controls.preview_lighting(), Some(lighting));
     }
 
     /// O portal desta sessão precisa responder pelo laço principal do GTK.
@@ -875,6 +904,7 @@ mod tests {
         crate::controls::tests::check_controls();
         crate::preview::tests::check_preview();
         check_last_choice();
+        check_offline();
         check_portal();
         check_sync();
         check_background();
@@ -946,7 +976,6 @@ mod tests {
             ("tema-claro", Status::Ready(lighting)),
             ("tema-claro-arco-iris", effect(15)),
         ];
-        let theme = gtk::IconTheme::for_display(&gtk::gdk::Display::default().unwrap());
         for (name, status) in screens {
             let (preferences, _) = crate::preferences::tests::in_memory();
             if ["ultima-escolha", "estreita-pendente"].contains(&name) {
@@ -967,11 +996,6 @@ mod tests {
                 _ => Accent::Color(Rgb::new(0x35, 0x84, 0xe4)),
             });
             content.show(&status);
-            if let Some(page) = content.toasts.child().and_downcast::<adw::StatusPage>()
-                && let Some(icon) = page.icon_name().filter(|icon| !icon.is_empty())
-            {
-                assert!(theme.has_icon(&icon), "ícone ausente: {icon}");
-            }
             let window = adw::Window::builder()
                 .title("GF75")
                 .default_width(if name.starts_with("estreita") {
