@@ -68,11 +68,12 @@ iluminação documentados e validados são usados, sem necessidade de root. Veja
 
 ## Compilar e executar
 
-É preciso ter o Rust 1.92 ou mais recente e os pacotes de desenvolvimento do GTK4 e
-da libadwaita 1.5 ou mais recente. No Ubuntu 24.04 e posteriores:
+É preciso ter o Rust 1.92 ou mais recente, os pacotes de desenvolvimento do GTK4,
+da libadwaita 1.5 ou mais recente e do PipeWire, e a libclang, usada para gerar as
+ligações com o PipeWire. No Ubuntu 24.04 e posteriores:
 
 ```sh
-sudo apt install libgtk-4-dev libadwaita-1-dev
+sudo apt install libgtk-4-dev libadwaita-1-dev libpipewire-0.3-dev libclang-dev
 cargo run -p gf75-gtk
 ```
 

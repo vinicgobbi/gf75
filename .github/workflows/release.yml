@@ -94,7 +94,7 @@ jobs:
       - name: Instalar dependências
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libgtk-4-dev libadwaita-1-dev dpkg-dev file rpm
+          sudo apt-get install -y --no-install-recommends libgtk-4-dev libadwaita-1-dev libpipewire-0.3-dev libclang-dev dpkg-dev file rpm
           rustup toolchain install stable --profile minimal && rustup default stable
       - run: make build
       - run: packaging/build.sh
