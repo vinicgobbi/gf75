@@ -89,3 +89,68 @@ O brilho vai de 0,15 a 1, proporcional à intensidade. Em silêncio ele fica em 
 o mesmo piso, e o quadro não muda com o ruído. Assim o teclado não pisca e o modo
 direto só reenvia o quadro parado a cada 500 ms. O brilho é aplicado às cores do
 `DirectFrame`; na prévia, ele vai no `level` de cada LED.
+
+## Modos de ativação
+
+O `ReactionEngine` junta a captura, a análise, a detecção de mídia
+([midia.md](midia.md)) e os quadros. A `ReactionPolicy` decide o que fica ativo:
+
+| Modo | Quadros | Captura | MPRIS |
+|---|---|---|---|
+| Desligada | Nunca | Fechada | Fechado |
+| Sempre ativo | O tempo todo | Aberta | Fechado |
+| Por mídia | Só com mídia tocando | Enquanto o detector pede (`needs_audio`) | Aberto |
+
+Em qualquer modo, sem o cabo USB ou durante a suspensão nada fica aberto e nenhum
+quadro é enviado.
+
+### Devolver o efeito nativo
+
+O modo direto é volátil: cerca de 2 s depois do último quadro, o teclado volta
+sozinho ao efeito nativo ([protocolo.md](protocolo.md#modo-direto)). Por isso
+devolver o efeito é só parar de enviar:
+
+- **Ao fechar o app**, ou se ele travar, os quadros param.
+- **Ao suspender**, o `PrepareForSleep(true)` do logind para os quadros e fecha a
+  captura. Não é preciso atrasar a suspensão: se o teclado continuar ligado, ele
+  volta sozinho; se for desligado, inicia no efeito nativo. Com o
+  `PrepareForSleep(false)`, a reação retoma.
+- **Ao desconectar o cabo**, não há para onde enviar. Ao reconectar, o teclado é
+  lido de novo e a reação retoma em seguida.
+
+### Envio e gravações
+
+Os quadros saem pela thread do worker, a mesma das leituras e gravações, para que
+um quadro nunca se misture com uma leitura do teclado. Com a reação ativa:
+
+- uma gravação pedida enquanto os quadros são enviados é recusada com aviso;
+- uma gravação pedida nos 3 s depois do último quadro espera o teclado soltar os
+  LEDs e então é aplicada;
+- o estado do teclado só é lido quando o modo direto não está segurando os LEDs.
+  Ao conectar o cabo, a leitura vem antes do primeiro quadro.
+
+### Cor de destaque
+
+Com a reação ligada (sempre ativo ou por mídia), a sincronização com a cor de
+destaque não grava a paleta: a cor vai só para o `Reaction`, como a fonte de cor
+"sistema". Ao desligar a reação, a sincronização volta a gravar, se estiver ligada.
+
+### Escolhas guardadas
+
+Até a interface da [#43](https://github.com/vinicgobbi/gf75/issues/43), as escolhas
+são mudadas pelo `gsettings`, e o app aberto acompanha na hora:
+
+| Chave | Valores |
+|---|---|
+| `audio-reaction` | `off` (padrão), `always` ou `media` |
+| `audio-color-source` | `system` (padrão), `custom` ou `colors` |
+| `audio-color` | Cor da fonte `custom`, como `'#ff0000'` |
+| `audio-colors` | Cores do gradiente, como `"['#ff0000', '#0000ff']"` |
+| `audio-silence-timeout` | Segundos de silêncio que encerram a reação por mídia, de 1 a 120 (padrão 10) |
+
+```sh
+gsettings set br.dev.vinicgobbi.gf75 audio-reaction always
+```
+
+Em desenvolvimento, o app usa o esquema compilado no build. Para o `gsettings`
+enxergá-lo, aponte para a pasta dele com `GSETTINGS_SCHEMA_DIR`.
