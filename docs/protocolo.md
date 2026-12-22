@@ -189,6 +189,19 @@ As gravações só podem mudar os bytes 9, 10, 58 e 59 da configuração, 21 a 2
 paleta, e os ajustes e a primeira cor dos [efeitos nativos](#efeitos-nativos)
 validados. O `gf75-core` recusa qualquer outra diferença antes de enviar.
 
+### Em validação
+
+Só a ferramenta de validação pode enviar este comando, e o app não o usa até a
+validação terminar:
+
+| Função | Comando | Subcomando | Tamanho | Confiança |
+|---|---|---|---|---|
+| Quadro do [modo direto](#modo-direto) | `0x08` | `0x00` | 378 | Médio |
+
+```
+Quadro do modo direto 06 08 00 00 01 00 7a 01
+```
+
 ## Bloco de configuração (128 bytes)
 
 As posições são relativas ao início dos dados, sem o cabeçalho de 8 bytes.
@@ -458,6 +471,65 @@ Um efeito que não acender é registrado como não suportado, sem tentar outros
 valores nele. Os critérios de [quando interromper](#quando-interromper) também
 valem aqui.
 
+## Modo direto
+
+> **Situação:** em validação na issue [#36](https://github.com/vinicgobbi/gf75/issues/36).
+> Nada desta seção foi observado no teclado de referência.
+
+O comando `0x08` envia uma cor por LED, em tempo real. Segundo as fontes, ele não
+grava na memória do teclado. É a base da reação ao áudio, na issue
+[#22](https://github.com/vinicgobbi/gf75/issues/22).
+
+| Item | Valor | Fonte |
+|---|---|---|
+| Dados | 126 posições de 3 bytes, RGB intercalado, sem lacunas | keylux, cloudglides |
+| Uso no software oficial | Modos que reagem à música, a ~21,5 quadros por segundo | keylux |
+| Espera entre pacotes no software oficial | 7 ms | f75-studio |
+| Persistência | Só enquanto chegam quadros; sem eles, o firmware volta ao efeito configurado | cloudglides |
+| Limite de taxa | A 25 quadros por segundo, teclas perdidas ou repetidas; mais rápido, o teclado para de digitar até ser reconectado | keylux |
+
+### Divergências sobre o modo direto
+
+| Assunto | Divergência | Decisão |
+|---|---|---|
+| Ativação | O keylux diz que as cores só aparecem no modo por tecla (byte 9 = `1`, byte 10 = `0x15`), o que exigiria gravar a configuração. O cloudglides envia três feature reports antes dos quadros | A validar. Se o modo por tecla for necessário, a reação ao áudio é reavaliada |
+| Reports `0x39` e `0x3c` | Usados pelo cloudglides para ativar e desativar. Não existem no descritor do teclado de referência, e o próprio cloudglides diz que o software oficial não os usa | **Proibidos** |
+| Quadro no modo de cor fixa | O keylux relata que um arco-íris saiu como uma cor única | A validar |
+
+### Regras do envio
+
+- O `gf75-core` nunca envia mais de 20 quadros por segundo, nem a pedido.
+- O envio fica bloqueado até ser liberado pela ferramenta de validação.
+- Nenhuma gravação de configuração ou paleta durante o envio. O keylux relata que
+  a gravação faz o firmware repintar os LEDs centenas de milissegundos depois.
+
+### Como validar
+
+Exige autorização do mantenedor, backup recente e outro teclado à mão. O teclado
+precisa estar com a cor fixa e no estado do backup. A ferramenta `direto` nunca
+grava a configuração nem a paleta. Depois de cada passo, ela espera o teclado
+voltar ao efeito nativo, relê os dois blocos e para se algum diferir do backup.
+
+| Passo | O que faz |
+|---|---|
+| `quadro` | Um quadro de uma cor; depois, metade das posições em vermelho e metade em verde |
+| `sequencia` | 5 s a 10 quadros por segundo, e para. Mede o tempo até voltar ao efeito nativo |
+| `heartbeat` | Intervalos de 100 a 1600 ms entre quadros, até a cor não se manter |
+| `digitacao` | Cores em movimento a 10, 15 e 20 quadros por segundo, por 60 s cada, conferindo frases digitadas no próprio F75 |
+| `cabo` | Envio contínuo enquanto o cabo é desconectado; depois da reconexão, confere o estado |
+
+Sem `--executar`, ela só mostra o que seria enviado:
+
+```sh
+cargo run -p gf75-core --example direto -- backups/ARQUIVO.txt todos
+cargo run -p gf75-core --example direto -- backups/ARQUIVO.txt quadro --executar
+```
+
+As respostas ficam em `backups/`. Se a cor não aparecer no passo `sequencia`, a
+ferramenta para: o comando não age sem o modo por tecla. Ela também para diante de
+qualquer falha na digitação, antes de aumentar a taxa. Os critérios de
+[quando interromper](#quando-interromper) também valem aqui.
+
 ## Divergências entre as fontes
 
 | Assunto | Divergência | Decisão |
@@ -485,7 +557,7 @@ O GF75 não deve enviar nem solicitar esse report em nenhuma circunstância.
 | `0x03` | Gravar mapa de teclas | Pode deixar o teclado sem digitar corretamente |
 | `0x05` | Gravar macros | Fora do escopo |
 | `0x06` | Gravar cores por tecla | Fora do MVP |
-| `0x08` | Cores em tempo real | Fora do MVP. Envio rápido demais causa perda de teclas |
+| `0x08` | Cores em tempo real | Em validação no [modo direto](#modo-direto). Envio rápido demais causa perda de teclas |
 | `0x0b`, `0x0d` | Tela e animações | Não se aplicam ao F75 |
 | `0x11` | Reiniciar | Efeito não avaliado |
 | Demais valores | Desconhecida | O keylux relata que alguns comandos de leitura devolvem partes do firmware, e os de gravação correspondentes poderiam alterá-lo |
