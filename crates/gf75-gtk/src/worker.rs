@@ -1,14 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Comunicação com o teclado em uma thread própria, para não travar a interface.
+//!
+//! A mesma thread envia os quadros da reação ao áudio, para que um quadro nunca
+//! se misture com uma leitura ou gravação.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use gf75_core::{Change, Connection, DeviceNode, Error, Keyboard, Lighting};
+use gf75_core::{
+    Change, Connection, DEFAULT_FRAME_RATE, DIRECT_RELEASE_TIME, DeviceNode, DirectFrame, Error,
+    Keyboard, Layout, Lighting, ReactionEngine, ReactionSettings, Rgb, SleepWatcher,
+};
 
 use crate::i18n::describe;
 
@@ -17,6 +23,16 @@ const OPEN_ATTEMPTS: u32 = 5;
 const OPEN_INTERVAL: Duration = Duration::from_millis(300);
 /// Limite para terminar uma gravação ao encerrar o app.
 const FINISH_TIMEOUT: Duration = Duration::from_secs(5);
+/// Intervalo entre os ticks da reação ao áudio.
+const FRAME_INTERVAL: Duration = Duration::from_millis(1000 / DEFAULT_FRAME_RATE as u64);
+/// Com uma gravação esperando o modo direto soltar os LEDs, de quanto em quanto
+/// conferir.
+const RELEASE_POLL: Duration = Duration::from_millis(100);
+/// Depois de uma falha ao enviar um quadro, espera antes de tentar de novo.
+const FRAME_RETRY: Duration = Duration::from_secs(1);
+
+/// Cor de destaque usada até o portal responder.
+const DEFAULT_ACCENT: Rgb = Rgb::new(0x35, 0x84, 0xe4);
 
 /// Situação do teclado, como mostrada na janela.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -42,6 +58,10 @@ enum Event {
     Apply(Change),
     /// Termina o que já foi pedido, avisa e para.
     Finish(Sender<()>),
+    Reaction(ReactionSettings),
+    Accent(Rgb),
+    /// `true` antes de suspender, `false` ao voltar.
+    Sleep(bool),
 }
 
 /// Envia pedidos à thread do teclado.
@@ -54,16 +74,26 @@ pub struct Worker {
 
 impl Worker {
     /// `on_status` é chamada na thread do teclado.
-    pub fn start(on_status: impl Fn(Status) + Send + 'static) -> Self {
+    pub fn start(settings: ReactionSettings, on_status: impl Fn(Status) + Send + 'static) -> Self {
         let (sender, events) = mpsc::channel();
-        let connections = sender.clone();
+        let (connections, sleeps) = (sender.clone(), sender.clone());
         let writes = Arc::new(AtomicUsize::new(0));
         let pending = writes.clone();
         thread::spawn(move || {
             let _watcher = Connection::watch(move |connection| {
                 let _ = connections.send(Event::Connection(connection));
             });
-            serve(&events, &mut Cable, &pending, on_status);
+            let _sleep = SleepWatcher::start(move |asleep| {
+                let _ = sleeps.send(Event::Sleep(asleep));
+            });
+            let mut engine = ReactionEngine::new(&Layout::f75(), settings, DEFAULT_ACCENT);
+            serve(
+                &events,
+                &mut Cable::default(),
+                &mut engine,
+                &pending,
+                on_status,
+            );
         });
         Self {
             events: sender,
@@ -89,6 +119,16 @@ impl Worker {
         }
     }
 
+    /// Troca as escolhas da reação ao áudio.
+    pub fn configure(&self, settings: ReactionSettings) {
+        let _ = self.events.send(Event::Reaction(settings));
+    }
+
+    /// Cor de destaque do sistema, uma das fontes de cor da reação.
+    pub fn set_accent(&self, accent: Rgb) {
+        let _ = self.events.send(Event::Accent(accent));
+    }
+
     /// Se há uma gravação pedida que ainda não terminou.
     pub fn is_writing(&self) -> bool {
         self.writes.load(Ordering::SeqCst) > 0
@@ -98,7 +138,8 @@ impl Worker {
     ///
     /// Uma leitura em andamento não segura o encerramento: interrompê-la não
     /// altera o teclado, e esperar por ela atrasa a saída do processo, que
-    /// recusaria quem tentasse abrir o app de novo nesse meio-tempo.
+    /// recusaria quem tentasse abrir o app de novo nesse meio-tempo. Os quadros
+    /// da reação também não: sem eles, o teclado volta sozinho ao efeito nativo.
     pub fn finish(&self) {
         if self.writes.load(Ordering::SeqCst) == 0 {
             return;
@@ -114,10 +155,58 @@ impl Worker {
 trait Device {
     fn read(&mut self) -> Result<Lighting, Error>;
     fn apply(&mut self, change: &Change) -> Result<(), Error>;
+    fn send_frame(&mut self, frame: &DirectFrame) -> Result<(), Error>;
+    /// Para os quadros. O teclado volta sozinho ao efeito nativo.
+    fn stop_frames(&mut self);
+    /// Se o modo direto ainda pode estar segurando os LEDs. Enquanto isso, nada
+    /// é lido nem gravado.
+    fn holds_leds(&mut self) -> bool;
+}
+
+/// A reação ao áudio, substituível nos testes.
+trait Reactor {
+    fn configure(&mut self, settings: ReactionSettings);
+    fn set_accent(&mut self, accent: Rgb);
+    fn set_cable(&mut self, cable: bool);
+    fn set_asleep(&mut self, asleep: bool);
+    fn is_running(&self) -> bool;
+    fn tick(&mut self, now: Instant) -> Option<DirectFrame>;
+}
+
+impl Reactor for ReactionEngine {
+    fn configure(&mut self, settings: ReactionSettings) {
+        ReactionEngine::configure(self, settings);
+    }
+
+    fn set_accent(&mut self, accent: Rgb) {
+        ReactionEngine::set_accent(self, accent);
+    }
+
+    fn set_cable(&mut self, cable: bool) {
+        ReactionEngine::set_cable(self, cable);
+    }
+
+    fn set_asleep(&mut self, asleep: bool) {
+        ReactionEngine::set_asleep(self, asleep);
+    }
+
+    fn is_running(&self) -> bool {
+        ReactionEngine::is_running(self)
+    }
+
+    fn tick(&mut self, now: Instant) -> Option<DirectFrame> {
+        ReactionEngine::tick(self, now).map(|frame| frame.direct())
+    }
 }
 
 /// Abre o teclado a cada operação: ele pode ser reconectado a qualquer momento.
-struct Cable;
+/// Só os quadros usam o teclado aberto, enquanto o modo direto segura os LEDs.
+#[derive(Default)]
+struct Cable {
+    streaming: Option<Keyboard>,
+    /// Último quadro tentado, mesmo que tenha falhado.
+    last_frame: Option<Instant>,
+}
 
 impl Cable {
     fn open() -> Result<Keyboard, Error> {
@@ -133,29 +222,95 @@ impl Device for Cable {
     fn apply(&mut self, change: &Change) -> Result<(), Error> {
         Self::open()?.change(change)
     }
+
+    fn send_frame(&mut self, frame: &DirectFrame) -> Result<(), Error> {
+        self.last_frame = Some(Instant::now());
+        let keyboard = match &mut self.streaming {
+            Some(keyboard) => keyboard,
+            None => self.streaming.insert(Self::open()?),
+        };
+        let result = keyboard.send_frame(frame);
+        if result.is_err() {
+            // Talvez o cabo tenha saído: o próximo quadro abre de novo.
+            self.streaming = None;
+        }
+        result.map(|_| ())
+    }
+
+    fn stop_frames(&mut self) {
+        if let Some(keyboard) = &mut self.streaming {
+            keyboard.stop_frames();
+        }
+    }
+
+    fn holds_leds(&mut self) -> bool {
+        let holds = self
+            .last_frame
+            .is_some_and(|at| at.elapsed() < DIRECT_RELEASE_TIME);
+        if !holds {
+            self.streaming = None;
+        }
+        holds
+    }
 }
 
 /// Atende os eventos até que todos os remetentes sejam descartados.
 fn serve(
     events: &Receiver<Event>,
     device: &mut impl Device,
+    reactor: &mut impl Reactor,
     writes: &AtomicUsize,
     on_status: impl Fn(Status),
 ) {
     let mut connection = Connection::Disconnected;
-    let mut next = events.recv().ok();
-    while let Some(first) = next.take() {
+    // Gravação esperando o modo direto soltar os LEDs, e quantos pedidos ela junta.
+    let mut deferred: Option<(Change, usize)> = None;
+    let mut sending = false;
+    let mut next_tick = Instant::now();
+    let mut frame_retry: Option<Instant> = None;
+    let mut queued: Option<Event> = None;
+    loop {
+        let first = match queued.take() {
+            Some(event) => Some(event),
+            None => {
+                let wait = if reactor.is_running() {
+                    Some(next_tick.saturating_duration_since(Instant::now()))
+                } else if deferred.is_some() || sending {
+                    Some(RELEASE_POLL)
+                } else {
+                    None
+                };
+                match wait {
+                    None => match events.recv() {
+                        Ok(event) => Some(event),
+                        Err(_) => return,
+                    },
+                    Some(wait) => match events.recv_timeout(wait) {
+                        Ok(event) => Some(event),
+                        Err(RecvTimeoutError::Timeout) => None,
+                        Err(RecvTimeoutError::Disconnected) => return,
+                    },
+                }
+            }
+        };
+        let had_events = first.is_some();
+
         // Junta o que se acumulou enquanto o teclado estava ocupado.
         let mut announce = false;
         let mut change: Option<Change> = None;
         let mut finished = None;
         let mut requests = 0;
-        for event in std::iter::once(first).chain(events.try_iter()) {
+        for event in first.into_iter().chain(events.try_iter()) {
             match event {
                 Event::Connection(new) => {
                     connection = new;
                     announce = true;
                     change = None;
+                    // Ajustes pedidos antes da reconexão eram para o estado anterior.
+                    if let Some((_, count)) = deferred.take() {
+                        writes.fetch_sub(count, Ordering::SeqCst);
+                    }
+                    reactor.set_cable(connection == Connection::Cable);
                 }
                 Event::Retry => announce = true,
                 Event::Refresh => {}
@@ -164,6 +319,9 @@ fn serve(
                     change = Some(change.unwrap_or_default().then(new));
                 }
                 Event::Finish(done) => finished = Some(done),
+                Event::Reaction(settings) => reactor.configure(settings),
+                Event::Accent(accent) => reactor.set_accent(accent),
+                Event::Sleep(asleep) => reactor.set_asleep(asleep),
             }
         }
 
@@ -171,27 +329,107 @@ fn serve(
             if announce {
                 on_status(Status::Reading);
             }
-            if let Some(change) = change
-                && let Err(error) = device.apply(&change)
-            {
-                on_status(Status::ApplyFailed(describe(&error)));
+            if let Some(change) = change {
+                if sending {
+                    // A reação está com os LEDs: nada é gravado. O pedido deixa de
+                    // estar pendente antes do aviso.
+                    writes.fetch_sub(requests, Ordering::SeqCst);
+                    requests = 0;
+                    on_status(Status::ApplyFailed(describe(&Error::DirectModeActive)));
+                } else {
+                    let (earlier, count) = deferred.take().unwrap_or_default();
+                    deferred = Some((earlier.then(change), count + requests));
+                    requests = 0;
+                }
             }
         }
-        // Gravados ou descartados, esses pedidos já não estão pendentes.
+        // Gravados, recusados ou descartados, esses pedidos já não estão pendentes.
         writes.fetch_sub(requests, Ordering::SeqCst);
 
         if let Some(done) = finished {
+            device.stop_frames();
+            finish_deferred(device, &mut deferred, connection, writes, &on_status);
             let _ = done.send(());
             return;
         }
+        if connection != Connection::Cable
+            && let Some((_, count)) = deferred.take()
+        {
+            writes.fetch_sub(count, Ordering::SeqCst);
+        }
+        if !sending && deferred.is_some() && !device.holds_leds() {
+            apply_deferred(device, &mut deferred, writes, &on_status);
+        }
 
         // Com mais pedidos na fila, o estado de agora já estaria desatualizado.
-        next = events.try_recv().ok();
-        if next.is_none() {
+        queued = events.try_recv().ok();
+        if queued.is_none() && had_events && !device.holds_leds() {
             on_status(status(connection, || device.read()));
-            next = events.recv().ok();
+        }
+
+        // A leitura ao conectar vem antes do primeiro quadro.
+        let now = Instant::now();
+        if reactor.is_running() && now >= next_tick && queued.is_none() {
+            next_tick = now + FRAME_INTERVAL;
+            let frame = reactor
+                .tick(now)
+                .filter(|_| connection == Connection::Cable);
+            match frame {
+                Some(frame) if frame_retry.is_none_or(|at| now >= at) => {
+                    sending = true;
+                    frame_retry = device.send_frame(&frame).err().map(|_| now + FRAME_RETRY);
+                }
+                Some(_) => {}
+                None => {
+                    if sending {
+                        device.stop_frames();
+                    }
+                    sending = false;
+                }
+            }
+        } else if !reactor.is_running() && sending {
+            device.stop_frames();
+            sending = false;
         }
     }
+}
+
+/// Aplica a gravação adiada, agora que os LEDs foram soltos.
+fn apply_deferred(
+    device: &mut impl Device,
+    deferred: &mut Option<(Change, usize)>,
+    writes: &AtomicUsize,
+    on_status: &impl Fn(Status),
+) {
+    if let Some((change, count)) = deferred.take() {
+        if let Err(error) = device.apply(&change) {
+            on_status(Status::ApplyFailed(describe(&error)));
+        }
+        writes.fetch_sub(count, Ordering::SeqCst);
+    }
+}
+
+/// Ao encerrar, espera o modo direto soltar os LEDs para gravar o que ficou.
+fn finish_deferred(
+    device: &mut impl Device,
+    deferred: &mut Option<(Change, usize)>,
+    connection: Connection,
+    writes: &AtomicUsize,
+    on_status: &impl Fn(Status),
+) {
+    let Some((_, count)) = deferred else {
+        return;
+    };
+    if connection != Connection::Cable {
+        writes.fetch_sub(*count, Ordering::SeqCst);
+        *deferred = None;
+        return;
+    }
+    let deadline = Instant::now() + FINISH_TIMEOUT;
+    while device.holds_leds() && Instant::now() < deadline {
+        thread::sleep(RELEASE_POLL);
+    }
+    apply_deferred(device, deferred, writes, on_status);
 }
 
 /// Só usa `read` no cabo; nos outros modos nada é enviado.
@@ -224,7 +462,9 @@ fn retry<T>(interval: Duration, mut action: impl FnMut() -> Result<T, Error>) ->
 mod tests {
     use std::cell::RefCell;
 
-    use gf75_core::{Mode, Rgb, Settings};
+    use std::sync::atomic::AtomicBool;
+
+    use gf75_core::{Activation, Mode, Settings};
 
     use super::*;
 
@@ -264,25 +504,106 @@ mod tests {
         reads: usize,
         applied: Vec<Change>,
         fail: bool,
+        /// Ordem das operações no teclado.
+        log: Vec<&'static str>,
+        frames: usize,
+        /// Se o modo direto ainda segura os LEDs, controlado pelo teste.
+        holding: Arc<AtomicBool>,
+        /// Avisa o teste de cada operação, para ele esperar sem pausas fixas.
+        signal: Option<Sender<&'static str>>,
+    }
+
+    impl Fake {
+        fn note(&mut self, operation: &'static str) {
+            self.log.push(operation);
+            if let Some(signal) = &self.signal {
+                let _ = signal.send(operation);
+            }
+        }
     }
 
     impl Device for Fake {
         fn read(&mut self) -> Result<Lighting, Error> {
             self.reads += 1;
+            self.note("read");
             Ok(LIGHTING)
         }
 
         fn apply(&mut self, change: &Change) -> Result<(), Error> {
             self.applied.push(*change);
+            self.note("apply");
             if self.fail {
                 return Err(Error::Hid("falha".into()));
             }
             Ok(())
         }
+
+        fn send_frame(&mut self, _: &DirectFrame) -> Result<(), Error> {
+            self.frames += 1;
+            self.note("frame");
+            Ok(())
+        }
+
+        fn stop_frames(&mut self) {
+            self.note("stop");
+        }
+
+        fn holds_leds(&mut self) -> bool {
+            self.holding.load(Ordering::SeqCst)
+        }
+    }
+
+    /// Reação que envia quadros sempre que ligada, com o cabo e acordada.
+    #[derive(Default)]
+    struct FakeReactor {
+        on: bool,
+        cable: bool,
+        asleep: bool,
+        accent: Option<Rgb>,
+    }
+
+    impl FakeReactor {
+        fn on() -> Self {
+            Self {
+                on: true,
+                ..Self::default()
+            }
+        }
+    }
+
+    impl Reactor for FakeReactor {
+        fn configure(&mut self, settings: ReactionSettings) {
+            self.on = settings.activation.is_enabled();
+        }
+
+        fn set_accent(&mut self, accent: Rgb) {
+            self.accent = Some(accent);
+        }
+
+        fn set_cable(&mut self, cable: bool) {
+            self.cable = cable;
+        }
+
+        fn set_asleep(&mut self, asleep: bool) {
+            self.asleep = asleep;
+        }
+
+        fn is_running(&self) -> bool {
+            self.on && self.cable && !self.asleep
+        }
+
+        fn tick(&mut self, _: Instant) -> Option<DirectFrame> {
+            self.is_running()
+                .then(|| DirectFrame::solid(self.accent.unwrap_or(BLUE)))
+        }
     }
 
     /// Entrega todos os eventos de uma vez, como se tivessem se acumulado.
     fn run(device: &mut Fake, batch: Vec<Event>) -> Vec<Status> {
+        run_with(device, &mut FakeReactor::default(), batch)
+    }
+
+    fn run_with(device: &mut Fake, reactor: &mut FakeReactor, batch: Vec<Event>) -> Vec<Status> {
         let (sender, events) = mpsc::channel();
         // Conta como `Worker::apply`, antes de enviar.
         let writes = AtomicUsize::new(
@@ -296,11 +617,90 @@ mod tests {
         }
         drop(sender);
         let statuses = RefCell::new(Vec::new());
-        serve(&events, device, &writes, |status| {
+        serve(&events, device, reactor, &writes, |status| {
             statuses.borrow_mut().push(status)
         });
         assert_eq!(writes.into_inner(), 0, "pedido de gravação ainda pendente");
         statuses.into_inner()
+    }
+
+    /// Worker numa thread, para conversar com ele passo a passo.
+    struct Live {
+        worker: Worker,
+        operations: Receiver<&'static str>,
+        statuses: Receiver<Status>,
+        holding: Arc<AtomicBool>,
+        serving: thread::JoinHandle<Fake>,
+    }
+
+    impl Live {
+        fn start(mut reactor: FakeReactor) -> Self {
+            let (events, received) = mpsc::channel();
+            let (signal, operations) = mpsc::channel();
+            let (report, statuses) = mpsc::channel();
+            let holding = Arc::new(AtomicBool::new(false));
+            let writes = Arc::new(AtomicUsize::new(0));
+            let mut device = Fake {
+                holding: holding.clone(),
+                signal: Some(signal),
+                ..Fake::default()
+            };
+            let pending = writes.clone();
+            let serving = thread::spawn(move || {
+                serve(&received, &mut device, &mut reactor, &pending, |status| {
+                    let _ = report.send(status);
+                });
+                device
+            });
+            Self {
+                worker: Worker { events, writes },
+                operations,
+                statuses,
+                holding,
+                serving,
+            }
+        }
+
+        fn send(&self, event: Event) {
+            self.worker.events.send(event).unwrap();
+        }
+
+        /// Espera a operação, ignorando as outras.
+        fn expect(&self, operation: &str) {
+            loop {
+                let seen = self
+                    .operations
+                    .recv_timeout(Duration::from_secs(5))
+                    .unwrap_or_else(|_| panic!("sem a operação {operation}"));
+                if seen == operation {
+                    return;
+                }
+            }
+        }
+
+        fn expect_status(&self, expected: &Status) {
+            loop {
+                let seen = self
+                    .statuses
+                    .recv_timeout(Duration::from_secs(5))
+                    .unwrap_or_else(|_| panic!("sem o status {expected:?}"));
+                if &seen == expected {
+                    return;
+                }
+            }
+        }
+
+        fn stop(self) -> Fake {
+            drop(self.worker);
+            self.serving.join().unwrap()
+        }
+    }
+
+    fn reaction(activation: Activation) -> Event {
+        Event::Reaction(ReactionSettings {
+            activation,
+            ..ReactionSettings::default()
+        })
     }
 
     #[test]
@@ -324,7 +724,13 @@ mod tests {
         assert!(worker.is_writing());
         let writes = worker.writes.clone();
         let serving = thread::spawn(move || {
-            serve(&received, &mut Fake::default(), &writes, |_| {});
+            serve(
+                &received,
+                &mut Fake::default(),
+                &mut FakeReactor::default(),
+                &writes,
+                |_| {},
+            );
         });
         worker.finish();
         assert!(!worker.is_writing());
@@ -484,5 +890,131 @@ mod tests {
             Err::<(), _>(Error::NotFound)
         });
         assert_eq!((result, calls), (Err(Error::NotFound), 1));
+    }
+
+    #[test]
+    fn reacao_le_o_teclado_antes_do_primeiro_quadro() {
+        let mut device = Fake::default();
+        let statuses = run_with(
+            &mut device,
+            &mut FakeReactor::on(),
+            vec![Event::Connection(Connection::Cable)],
+        );
+        assert_eq!(statuses, [Status::Reading, Status::Ready(LIGHTING)]);
+        assert_eq!(device.log, ["read", "frame"]);
+    }
+
+    #[test]
+    fn reacao_so_envia_pelo_cabo_e_acordado() {
+        for connection in [
+            Connection::Disconnected,
+            Connection::Receiver,
+            Connection::Bluetooth,
+        ] {
+            let mut device = Fake::default();
+            run_with(
+                &mut device,
+                &mut FakeReactor::on(),
+                vec![Event::Connection(connection)],
+            );
+            assert_eq!(device.frames, 0, "{connection:?}");
+        }
+
+        let mut device = Fake::default();
+        run_with(
+            &mut device,
+            &mut FakeReactor::on(),
+            vec![Event::Connection(Connection::Cable), Event::Sleep(true)],
+        );
+        assert_eq!(device.frames, 0, "suspendendo");
+    }
+
+    #[test]
+    fn recusa_gravar_enquanto_a_reacao_envia_quadros() {
+        let live = Live::start(FakeReactor::on());
+        live.send(Event::Connection(Connection::Cable));
+        live.expect("frame");
+        live.holding.store(true, Ordering::SeqCst);
+
+        live.worker.apply(COLOR);
+        live.expect_status(&Status::ApplyFailed(describe(&Error::DirectModeActive)));
+        assert!(!live.worker.is_writing());
+        let device = live.stop();
+        assert_eq!(device.applied, []);
+    }
+
+    #[test]
+    fn grava_depois_que_o_modo_direto_solta_os_leds() {
+        let live = Live::start(FakeReactor::on());
+        live.send(Event::Connection(Connection::Cable));
+        live.expect("frame");
+        live.holding.store(true, Ordering::SeqCst);
+
+        // A reação foi desligada, mas o teclado ainda está no modo direto.
+        live.send(reaction(Activation::Off));
+        live.expect("stop");
+        live.worker.apply(COLOR);
+        assert!(live.worker.is_writing(), "a gravação espera");
+
+        live.holding.store(false, Ordering::SeqCst);
+        live.expect("apply");
+        let writes = live.worker.writes.clone();
+        let device = live.stop();
+        assert_eq!(device.applied, [COLOR]);
+        assert_eq!(writes.load(Ordering::SeqCst), 0);
+        assert!(
+            device.log.iter().rposition(|op| *op == "frame")
+                < device.log.iter().position(|op| *op == "apply")
+        );
+    }
+
+    #[test]
+    fn suspender_para_os_quadros_e_voltar_retoma() {
+        let live = Live::start(FakeReactor::on());
+        live.send(Event::Connection(Connection::Cable));
+        live.expect("frame");
+
+        live.send(Event::Sleep(true));
+        live.expect("stop");
+        live.send(Event::Sleep(false));
+        live.expect("frame");
+
+        // Desconectar também para; reconectar retoma, com uma nova leitura antes.
+        live.send(Event::Connection(Connection::Disconnected));
+        live.expect("stop");
+        live.send(Event::Connection(Connection::Cable));
+        live.expect("read");
+        live.expect("frame");
+        live.stop();
+    }
+
+    #[test]
+    fn cor_de_destaque_vai_para_a_reacao() {
+        let mut device = Fake::default();
+        let mut reactor = FakeReactor::default();
+        run_with(
+            &mut device,
+            &mut reactor,
+            vec![
+                Event::Accent(Rgb::new(1, 2, 3)),
+                reaction(Activation::Always),
+            ],
+        );
+        assert_eq!(reactor.accent, Some(Rgb::new(1, 2, 3)));
+        assert!(reactor.on);
+        assert_eq!(device.applied, [], "a cor não é gravada");
+    }
+
+    #[test]
+    fn encerrar_para_os_quadros_sem_esperar() {
+        let (done, finished) = mpsc::channel();
+        let mut device = Fake::default();
+        run_with(
+            &mut device,
+            &mut FakeReactor::on(),
+            vec![Event::Connection(Connection::Cable), Event::Finish(done)],
+        );
+        assert_eq!(device.log, ["stop"]);
+        assert_eq!(finished.try_recv(), Ok(()));
     }
 }

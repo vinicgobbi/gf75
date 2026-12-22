@@ -51,5 +51,41 @@
       <default>false</default>
       <summary>Iniciar com a sessão</summary>
     </key>
+    <key name="audio-reaction" type="s">
+      <choices>
+        <choice value="off"/>
+        <choice value="always"/>
+        <choice value="media"/>
+      </choices>
+      <default>'off'</default>
+      <summary>Reação dos LEDs ao áudio do computador</summary>
+      <description>off: desligada. always: os LEDs reagem ao áudio o tempo todo, com o app aberto. media: só enquanto há mídia tocando. Nada é gravado no teclado.</description>
+    </key>
+    <key name="audio-color-source" type="s">
+      <choices>
+        <choice value="system"/>
+        <choice value="custom"/>
+        <choice value="colors"/>
+      </choices>
+      <default>'system'</default>
+      <summary>Fonte de cor da reação ao áudio</summary>
+      <description>system: a cor de destaque do sistema. custom: a cor de audio-color. colors: o gradiente de audio-colors, da esquerda para a direita.</description>
+    </key>
+    <key name="audio-color" type="s">
+      <default>''</default>
+      <summary>Cor da reação ao áudio</summary>
+      <description>No formato #RRGGBB. Vazia ou inválida, vale a cor do sistema.</description>
+    </key>
+    <key name="audio-colors" type="as">
+      <default>[]</default>
+      <summary>Cores do gradiente da reação ao áudio</summary>
+      <description>No formato #RRGGBB, da esquerda para a direita. Cores inválidas são ignoradas; sem nenhuma, vale a cor do sistema.</description>
+    </key>
+    <key name="audio-silence-timeout" type="i">
+      <range min="1" max="120"/>
+      <default>10</default>
+      <summary>Silêncio que encerra a reação por mídia</summary>
+      <description>Em segundos. Com a mídia em silêncio por esse tempo, o teclado volta ao efeito nativo.</description>
+    </key>
   </schema>
 </schemalist>

@@ -10,22 +10,18 @@
 
 use std::collections::HashMap;
 use std::fmt;
-use std::future::poll_fn;
-use std::pin::Pin;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender};
-use std::sync::{Arc, Mutex};
-use std::task::{Poll, Waker};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-use futures_core::Stream;
 use zbus::fdo::{DBusProxy, PropertiesProxy};
 use zbus::message::Type;
 use zbus::names::{BusName, InterfaceName};
 use zbus::{Connection, MatchRule, Message, MessageStream, OwnedVariant};
 
 use super::{MediaEvent, PlaybackStatus};
+use crate::bus::{self, Stop};
 
 /// Namespace dos nomes MPRIS no barramento.
 const NAMESPACE: &str = "org.mpris.MediaPlayer2";
@@ -59,22 +55,6 @@ impl From<zbus::Error> for MediaError {
 impl From<zbus::fdo::Error> for MediaError {
     fn from(error: zbus::fdo::Error) -> Self {
         Self::Unavailable(error.to_string())
-    }
-}
-
-/// Pedido de parada para a thread dos sinais, que dorme dentro do `block_on`.
-#[derive(Default)]
-struct Stop {
-    requested: AtomicBool,
-    waker: Mutex<Option<Waker>>,
-}
-
-impl Stop {
-    fn request(&self) {
-        self.requested.store(true, Ordering::Release);
-        if let Some(waker) = self.waker.lock().unwrap_or_else(|e| e.into_inner()).take() {
-            waker.wake();
-        }
     }
 }
 
@@ -267,7 +247,7 @@ impl Players {
 
     async fn serve(&mut self, events: &Sender<MediaEvent>, stop: &Stop) -> Result<(), MediaError> {
         loop {
-            let Some(message) = self.next(stop).await else {
+            let Some(message) = bus::next(&mut self.streams, stop).await else {
                 return Ok(());
             };
             let message = message?;
@@ -276,25 +256,6 @@ impl Players {
                 return Ok(());
             }
         }
-    }
-
-    /// Próxima mensagem de qualquer um dos streams. `None` ao pedir a parada ou
-    /// quando a conexão terminou.
-    async fn next(&mut self, stop: &Stop) -> Option<zbus::Result<Message>> {
-        poll_fn(|cx| {
-            *stop.waker.lock().unwrap_or_else(|e| e.into_inner()) = Some(cx.waker().clone());
-            if stop.requested.load(Ordering::Acquire) {
-                return Poll::Ready(None);
-            }
-            for stream in &mut self.streams {
-                match Pin::new(stream).poll_next(cx) {
-                    Poll::Ready(item) => return Poll::Ready(item),
-                    Poll::Pending => {}
-                }
-            }
-            Poll::Pending
-        })
-        .await
     }
 
     /// Trata um sinal. Devolve `false` quando o receptor dos eventos sumiu.
