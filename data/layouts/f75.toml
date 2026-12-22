@@ -2,6 +2,8 @@
 #
 # Layout do Epomaker x Aula F75 (ANSI, 75%, 80 teclas e knob).
 # Formato descrito em docs/layout.md. Medidas em u: 1u = 19,05 mm.
+# Teclas conforme o mapa do OpenRGB. Posições conferidas por comparação com o
+# teclado de referência, sem medição com régua. O knob não tem LED.
 #
 # Sem `led` nas teclas: o mapa de LEDs ainda não foi validado (issue #21).
 
@@ -118,9 +120,9 @@ keys = [
   { id = "left_super", label = "Win", w = 1.25 },
   { id = "left_alt", label = "Alt", w = 1.25 },
   { id = "space", label = "", w = 6.25 },
-  { id = "fn", label = "Fn", w = 1.5 },
-  { id = "right_ctrl", label = "Ctrl", w = 1.5 },
-  { id = "left", label = "←" },
+  { id = "fn", label = "Fn", w = 1.25 },
+  { id = "right_ctrl", label = "Ctrl", w = 1.25 },
+  { id = "left", label = "←", gap = 0.5 },
   { id = "down", label = "↓" },
   { id = "right", label = "→" },
 ]

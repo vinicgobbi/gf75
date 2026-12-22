@@ -5,8 +5,8 @@ na interface. Ele fica em `data/layouts/`, em TOML, e é embutido no programa.
 Nada do layout é enviado ao teclado.
 
 O do F75 está em [`data/layouts/f75.toml`](../data/layouts/f75.toml). As teclas
-seguem o mapa do OpenRGB (`aula_f75_layout`). As medidas e o knob devem ser
-conferidos no teclado de referência.
+seguem o mapa do OpenRGB (`aula_f75_layout`). As posições e o knob foram
+conferidos por comparação com o teclado de referência, sem medição com régua.
 
 ## Unidade
 

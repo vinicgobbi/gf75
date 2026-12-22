@@ -369,6 +369,8 @@ mod tests {
         }
         assert_eq!(layout.key("up").unwrap().rect.x, 14.0);
         assert_eq!(layout.key("left").unwrap().rect.x, 13.0);
+        let ctrl = layout.key("right_ctrl").unwrap().rect;
+        assert_eq!(ctrl.x + ctrl.width, 12.5, "meia tecla antes das setas");
     }
 
     #[test]
