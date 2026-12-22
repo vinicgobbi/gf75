@@ -11,6 +11,7 @@ mod draft;
 mod effect;
 mod error;
 mod keyboard;
+mod layout;
 mod protocol;
 mod transport;
 
@@ -20,5 +21,6 @@ pub use draft::Draft;
 pub use effect::Effect;
 pub use error::Error;
 pub use keyboard::{Change, Keyboard, Lighting, Mode, Settings, Snapshot, Style};
+pub use layout::{Case, Key, Knob, Layout, LayoutError, Rect};
 pub use protocol::{Config, Palette, ReadCommand, Signature, WriteCommand};
 pub use transport::DeviceNode;
