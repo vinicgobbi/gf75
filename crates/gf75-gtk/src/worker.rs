@@ -608,13 +608,13 @@ mod tests {
         }
 
         fn tick(&mut self, _: Instant) -> Option<ReactionFrame> {
-            let reaction = gf75_core::Reaction::new(
+            let mut reaction = gf75_core::Reaction::new(
                 &Layout::f75(),
                 gf75_core::ColorSource::System,
                 self.accent.unwrap_or(BLUE),
             );
             self.is_running()
-                .then(|| reaction.frame(&gf75_core::Levels::default()))
+                .then(|| reaction.frame(&gf75_core::Levels::default(), Duration::ZERO))
         }
     }
 

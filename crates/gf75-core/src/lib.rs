@@ -41,6 +41,6 @@ pub use media::{
 pub use policy::{Activation, ReactionPolicy};
 pub use preview::{Accuracy, Frame, Led, Scene, StaticScene};
 pub use protocol::{Config, DirectFrame, Palette, ReadCommand, Signature, WriteCommand};
-pub use reaction::{ColorSource, IDLE_LEVEL, Reaction, ReactionFrame};
+pub use reaction::{ColorSource, IDLE_LEVEL, Reaction, ReactionEffect, ReactionFrame};
 pub use sleep::SleepWatcher;
 pub use transport::DeviceNode;

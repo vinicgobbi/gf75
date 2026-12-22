@@ -1217,7 +1217,7 @@ mod tests {
                 content.stack.set_visible_child_name("reaction");
             }
             if name == "reacao-ativa" {
-                let reaction = gf75_core::Reaction::new(
+                let mut reaction = gf75_core::Reaction::new(
                     &gf75_core::Layout::f75(),
                     content.preferences.reaction().source,
                     Rgb::new(0x35, 0x84, 0xe4),
@@ -1227,7 +1227,8 @@ mod tests {
                     pulse: 0.7,
                     ..gf75_core::Levels::default()
                 };
-                content.show_live(Some(reaction.frame(&levels).preview()));
+                let frame = reaction.frame(&levels, std::time::Duration::ZERO);
+                content.show_live(Some(frame.preview()));
             }
             if name == "pendente" {
                 content.controls.offer(Change {

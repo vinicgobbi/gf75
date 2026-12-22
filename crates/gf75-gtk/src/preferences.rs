@@ -215,6 +215,7 @@ impl Preferences {
         ReactionSettings {
             activation: settings.string(REACTION).parse().unwrap_or(Activation::Off),
             source,
+            effect: gf75_core::ReactionEffect::default(),
             silence_timeout: Duration::from_secs(seconds),
         }
     }
