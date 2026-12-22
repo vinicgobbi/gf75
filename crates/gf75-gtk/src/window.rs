@@ -17,6 +17,9 @@ use crate::worker::{Status, Worker};
 
 const HELP: &str = "https://github.com/vinicgobbi/gf75";
 
+/// Abaixo desta largura, a barra de título não comporta o título com os botões.
+const NARROW: &str = "max-width: 420sp";
+
 /// Trocas seguidas da cor do sistema viram uma gravação só.
 const SYNC_DELAY: Duration = Duration::from_millis(500);
 
@@ -49,7 +52,7 @@ impl Content {
             on_apply(change);
         });
         let on_click = apply.clone();
-        Rc::new(Self {
+        let content = Rc::new(Self {
             toasts: adw::ToastOverlay::new(),
             controls: Controls::new(
                 preferences.sync(),
@@ -69,7 +72,18 @@ impl Content {
             accent_known: Cell::default(),
             sync_timer: RefCell::default(),
             apply,
-        })
+        });
+        // Descartar a última escolha oferecida é o mesmo que ficar com a atual.
+        let weak = Rc::downgrade(&content);
+        content.controls.discard.connect_clicked(move |_| {
+            if let Some(content) = weak.upgrade()
+                && content.offer.is_revealed()
+            {
+                content.preferences.forget_choice();
+                content.dismiss_offer();
+            }
+        });
+        content
     }
 
     fn show(self: &Rc<Self>, status: &Status) {
@@ -226,11 +240,22 @@ impl Content {
                 .primary(true)
                 .build(),
         );
+        header.set_title_widget(Some(&self.controls.title));
+        header.pack_start(&self.controls.discard);
         header.pack_end(&self.controls.apply);
         let view = adw::ToolbarView::builder().content(&self.toasts).build();
         view.add_top_bar(&header);
         view.add_top_bar(&self.offer);
         view
+    }
+
+    /// Em janelas estreitas, o título sai da barra para caberem Descartar e
+    /// Aplicar. Os ajustes pendentes continuam visíveis pelos dois botões.
+    fn narrow(&self) -> adw::Breakpoint {
+        let condition = adw::BreakpointCondition::parse(NARROW).expect("condição válida");
+        let breakpoint = adw::Breakpoint::new(condition);
+        breakpoint.add_setter(&self.controls.title, "visible", Some(&false.to_value()));
+        breakpoint
     }
 
     /// Mantém os controles no lugar, para não perder o foco a cada atualização.
@@ -280,6 +305,7 @@ pub fn build(app: &adw::Application, hidden: bool) -> adw::ApplicationWindow {
         .height_request(360)
         .content(&view)
         .build();
+    window.add_breakpoint(content.narrow());
     CONTENT.with(|slot| {
         let _ = slot.set(content);
     });
@@ -629,6 +655,15 @@ mod tests {
         assert_eq!(content.preferences.choice(), Change::default());
         assert_eq!(applied.get(), None);
 
+        // "Descartar" também volta ao teclado e esquece a última escolha.
+        let (content, applied) = open();
+        content.show(&ready(yellow));
+        content.controls.discard.emit_clicked();
+        assert!(!content.controls.has_edits());
+        assert!(!content.offer.is_revealed());
+        assert_eq!(content.preferences.choice(), Change::default());
+        assert_eq!(applied.get(), None);
+
         // Com a cor do sistema ligada, ela vale no lugar da última cor.
         let (preferences, _) = crate::preferences::tests::in_memory();
         preferences.save_choice(&choice);
@@ -745,6 +780,33 @@ mod tests {
         content.show(&ready(blue));
         assert_eq!(applied.take(), []);
         assert!(!content.controls.has_edits());
+
+        // A cor do sistema vai sozinha, sem levar os ajustes pendentes.
+        let (preferences, _) = crate::preferences::tests::in_memory();
+        preferences.set_sync(true);
+        let sent = Rc::new(RefCell::new(Vec::new()));
+        let record = sent.clone();
+        let content = Content::new(preferences, move |change: Change| {
+            record.borrow_mut().push(change);
+        });
+        content.show(&ready(blue));
+        content.set_accent(Accent::Color(blue));
+        content.controls.offer(Change {
+            brightness: Some(2),
+            ..Change::default()
+        });
+        content.set_accent(Accent::Color(green));
+        wait(SYNC_DELAY * 2);
+        assert_eq!(
+            sent.take(),
+            [Change {
+                style: Some(Style::Fixed),
+                color: Some(green),
+                ..Change::default()
+            }]
+        );
+        content.show(&ready(green));
+        assert!(content.controls.has_edits(), "o ajuste continua pendente");
     }
 
     fn check_background() {
@@ -873,13 +935,14 @@ mod tests {
             ("efeito", effect(6)),
             ("efeito-reativo", effect(4)),
             ("efeito-cores-proprias", effect(15)),
+            ("estreita-pendente", Status::Ready(lighting)),
             ("tema-claro", Status::Ready(lighting)),
             ("tema-claro-arco-iris", effect(15)),
         ];
         let theme = gtk::IconTheme::for_display(&gtk::gdk::Display::default().unwrap());
         for (name, status) in screens {
             let (preferences, _) = crate::preferences::tests::in_memory();
-            if name == "ultima-escolha" {
+            if ["ultima-escolha", "estreita-pendente"].contains(&name) {
                 preferences.save_choice(&Change {
                     color: Some(Rgb::new(0, 0, 0xff)),
                     brightness: Some(5),
@@ -904,10 +967,19 @@ mod tests {
             }
             let window = adw::Window::builder()
                 .title("GF75")
-                .default_width(if name == "estreita" { 360 } else { 480 })
-                .default_height(if name == "estreita" { 360 } else { 700 })
+                .default_width(if name.starts_with("estreita") {
+                    360
+                } else {
+                    480
+                })
+                .default_height(if name.starts_with("estreita") {
+                    360
+                } else {
+                    700
+                })
                 .content(&content.view())
                 .build();
+            window.add_breakpoint(content.narrow());
             window.present();
             if name == "preferencias" {
                 let (preferences, _) = crate::preferences::tests::in_memory();
