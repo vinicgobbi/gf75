@@ -21,6 +21,9 @@ As amostras ficam num buffer de no máximo 48 000 posições, cerca de 1 s a 48 
 Se ninguém as ler, as mais antigas são descartadas. Descartar o `Capture`
 desconecta o stream, então a captura só existe enquanto a reação precisar dela.
 
+Conferido em 2026-12-22 com a ferramenta `audio`: ao trocar a saída de som com
+música tocando, os níveis continuaram acompanhando o áudio na saída nova.
+
 ### Indicador de microfone
 
 Enquanto a captura está aberta, o GNOME mostra o ícone de microfone em uso. O
