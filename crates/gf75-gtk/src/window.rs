@@ -973,6 +973,19 @@ mod tests {
             ("efeito-reativo", effect(4)),
             ("efeito-cores-proprias", effect(15)),
             ("estreita-pendente", Status::Ready(lighting)),
+            ("pendente", Status::Ready(lighting)),
+            (
+                "claro",
+                Status::Ready(Lighting {
+                    mode: Mode::Effect(Effect::new(6).unwrap()),
+                    effects: [Settings {
+                        color: Some(Rgb::new(0, 0xff, 0xff)),
+                        brightness: 9,
+                        speed: 2,
+                    }; 17],
+                    ..lighting
+                }),
+            ),
             ("tema-claro", Status::Ready(lighting)),
             ("tema-claro-arco-iris", effect(15)),
         ];
@@ -985,17 +998,26 @@ mod tests {
                     ..Change::default()
                 });
             }
-            adw::StyleManager::default().set_color_scheme(if name.starts_with("tema-claro") {
-                adw::ColorScheme::ForceLight
-            } else {
-                adw::ColorScheme::Default
-            });
+            adw::StyleManager::default().set_color_scheme(
+                if name.starts_with("tema-claro") || name == "claro" {
+                    adw::ColorScheme::ForceLight
+                } else {
+                    adw::ColorScheme::Default
+                },
+            );
             let content = Content::new(preferences, |_| {});
             content.set_accent(match name {
                 "modo-desconhecido" => Accent::Unavailable,
                 _ => Accent::Color(Rgb::new(0x35, 0x84, 0xe4)),
             });
             content.show(&status);
+            if name == "pendente" {
+                content.controls.offer(Change {
+                    color: Some(Rgb::new(0xff, 0x40, 0x80)),
+                    brightness: Some(6),
+                    ..Change::default()
+                });
+            }
             let window = adw::Window::builder()
                 .title("GF75")
                 .default_width(if name.starts_with("estreita") {

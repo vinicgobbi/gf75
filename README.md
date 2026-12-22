@@ -6,10 +6,12 @@ Aplicativo nativo para Linux que controla a iluminação RGB do teclado
 **Epomaker x Aula F75**, com sincronização com a cor de destaque (accent color)
 do GNOME. Escrito em Rust com GTK4 e libadwaita.
 
-![Janela principal do GF75, com as opções de efeito, cor, brilho e velocidade](data/screenshots/principal.png)
+![Janela principal do GF75, com a prévia do teclado e as opções de efeito, cor, brilho e velocidade](data/screenshots/principal.png)
 
 ## Recursos
 
+- Prévia do teclado, que mostra os ajustes antes de aplicá-los, mesmo sem o teclado
+  conectado
 - Detecção do teclado e do modo de conexão
 - Cor fixa e 14 efeitos do próprio teclado, com brilho e velocidade
 - Cores predefinidas, seletor de cor livre e modo multicolorido nos efeitos
@@ -18,13 +20,26 @@ do GNOME. Escrito em Rust com GTK4 e libadwaita.
 - Liga/desliga dos LEDs
 - Interface em português e em inglês, conforme o idioma do sistema
 
+## Prévia e ajustes
+
+Os ajustes aparecem primeiro na prévia, no topo da janela. Nada é enviado ao teclado
+até você clicar em **Aplicar**. Enquanto houver ajustes pendentes, o subtítulo da janela
+avisa e o botão **Descartar** volta a prévia e os controles ao que está no teclado.
+
+![Ajustes pendentes, com a prévia em rosa e os botões Descartar e Aplicar](data/screenshots/pendente.png)
+
+Sem o teclado no cabo, a prévia e os controles continuam disponíveis, com o último
+estado lido pelo app. Um aviso no topo explica por que não dá para aplicar. Os ajustes
+ficam guardados até o teclado ser conectado pelo cabo.
+
 ## Conexões
 
 | Modo | Suporte |
 |---|---|
 | Cabo USB | Controle da iluminação |
-| Dongle 2.4 GHz | Apenas detecção |
-| Bluetooth | Apenas detecção |
+| Dongle 2.4 GHz | Apenas detecção; a prévia funciona |
+| Bluetooth | Apenas detecção; a prévia funciona |
+| Sem teclado | A prévia funciona |
 
 ## Limitações
 
@@ -40,6 +55,10 @@ do GNOME. Escrito em Rust com GTK4 e libadwaita.
   daquele efeito. Para devolvê-lo, aplique **Vermelho** no mesmo efeito.
 - A sincronização não altera o teclado se a iluminação estiver desligada ou se o
   efeito em uso tiver cores próprias.
+- A prévia mostra os efeitos parados, como uma aproximação. Nos efeitos que só acendem
+  enquanto você digita, ela mostra a cor escolhida acesa.
+- Sem o teclado, a prévia mostra o último estado que o app leu. Se ele foi alterado
+  por outro programa depois disso, a diferença só aparece ao conectar o cabo.
 
 ## Segurança
 
@@ -122,7 +141,7 @@ sudo udevadm control --reload
 
 ## Solução de problemas
 
-**Nenhum teclado encontrado:** use o cabo USB e coloque a chave lateral do teclado no
+**Nenhum teclado encontrado:** o aviso no topo da janela pede o cabo. Use o cabo USB e coloque a chave lateral do teclado no
 modo com fio. Confira se ele aparece em `lsusb` como `258a:010c`.
 
 **Sem acesso ao teclado:** instale a [regra udev](#acesso-ao-teclado) e reconecte o
@@ -187,6 +206,12 @@ in English and Brazilian Portuguese.
 It offers a solid color and 14 of the keyboard's own effects, with brightness and speed.
 Ten of them accept any color. The other four use their own colors, which GF75 never
 changes.
+
+Changes show up first in a preview of the keyboard, and nothing is sent to it until you
+click **Apply**. **Discard** goes back to what is on the keyboard. The preview also works
+without the keyboard, showing the last state the app read.
+
+![GF75 main window, with the keyboard preview and the effect, color, brightness and speed options](data/screenshots/main.png)
 
 Lighting can only be changed over the USB cable. The 2.4 GHz receiver and Bluetooth are
 detected, but not controlled. The app never touches the firmware.
