@@ -282,14 +282,14 @@ dependencies = [
 
 [[package]]
 name = "gf75-core"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "hidapi",
 ]
 
 [[package]]
 name = "gf75-gtk"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "ashpd",
  "gf75-core",

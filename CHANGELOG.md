@@ -1,3 +1,13 @@
+## v0.3.0 (2026-12-22)
+
+### Novidades
+
+- **gtk**: adequa a interface às diretrizes do GNOME
+
+### Correções
+
+- **gtk**: corrige o início automático quando o app muda de lugar
+
 ## v0.2.1 (2026-12-21)
 
 ### Correções
