@@ -61,8 +61,11 @@ const EFFECTS: [(u8, (&str, &str)); 14] = [
 
 pub struct Controls {
     pub page: adw::PreferencesPage,
-    /// Fica na barra de título.
+    /// Ficam na barra de título.
     pub apply: gtk::Button,
+    pub discard: gtk::Button,
+    /// Avisa no subtítulo quando há ajustes não aplicados.
+    pub title: adw::WindowTitle,
     /// Mostra o teclado com os ajustes ainda não aplicados.
     preview: KeyboardPreview,
     power: adw::SwitchRow,
@@ -232,9 +235,21 @@ impl Controls {
             .sensitive(false)
             .build();
 
+        let discard = gtk::Button::builder()
+            .label(tr("Discard", "Descartar"))
+            .tooltip_text(tr(
+                "Go back to what is on the keyboard",
+                "Voltar ao que está no teclado",
+            ))
+            .visible(false)
+            .build();
+        let title = adw::WindowTitle::new("GF75", "");
+
         let controls = Rc::new(Self {
             page,
             apply,
+            discard,
+            title,
             preview,
             power,
             effect,
@@ -352,10 +367,18 @@ impl Controls {
         });
 
         let weak = Rc::downgrade(self);
+        self.discard.connect_clicked(move |_| {
+            if let Some(controls) = weak.upgrade() {
+                controls.discard_edits();
+            }
+        });
+
+        let weak = Rc::downgrade(self);
         self.apply.connect_clicked(move |button| {
             if let Some(controls) = weak.upgrade() {
                 // Voltam a responder quando o teclado for relido.
                 button.set_sensitive(false);
+                controls.discard.set_sensitive(false);
                 controls.page.set_sensitive(false);
                 on_apply(controls.request());
             }
@@ -454,12 +477,28 @@ impl Controls {
     pub fn update(&self, lighting: &Lighting) {
         self.draft.borrow_mut().set_applied(*lighting);
         self.page.set_sensitive(true);
+        self.discard.set_sensitive(true);
         self.render();
     }
 
     /// Oferece ajustes para aplicar, sem gravar. Só valem os que diferem do teclado.
     pub fn offer(&self, change: Change) {
         self.draft.borrow_mut().set_edits(change);
+        self.render();
+    }
+
+    /// Volta os controles e a prévia ao que está no teclado. Se a cor do sistema
+    /// ainda estiver diferente, deixa de segui-la, como ao escolher outra cor.
+    pub fn discard_edits(&self) {
+        let following = {
+            let mut draft = self.draft.borrow_mut();
+            draft.discard();
+            draft.is_dirty()
+        };
+        if following {
+            self.set_synced(false);
+            self.draft.borrow_mut().discard();
+        }
         self.render();
     }
 
@@ -471,6 +510,7 @@ impl Controls {
     pub fn reset(&self) {
         self.draft.borrow_mut().clear();
         self.apply.set_sensitive(false);
+        self.show_dirty(false);
     }
 
     /// Mostra nos controles o estado lido com os ajustes por cima.
@@ -548,7 +588,17 @@ impl Controls {
         self.brightness.set_value(f64::from(shown.brightness));
         self.speed.set_value(f64::from(shown.speed) + 1.0);
         self.apply.set_sensitive(dirty);
+        self.show_dirty(dirty);
         self.updating.set(false);
+    }
+
+    fn show_dirty(&self, dirty: bool) {
+        self.discard.set_visible(dirty);
+        self.title.set_subtitle(if dirty {
+            tr("Pending Changes", "Ajustes pendentes")
+        } else {
+            ""
+        });
     }
 }
 
@@ -834,6 +884,43 @@ pub mod tests {
         assert!(!controls.has_edits());
         assert_eq!(controls.sync_change(), None);
         assert_eq!(sent.take(), []);
+
+        // Descartar volta ao que está no teclado, e o aviso some.
+        controls.update(&lighting(Mode::Fixed, Some(PRESETS[2].1), 9));
+        assert!(!controls.discard.is_visible());
+        assert_eq!(controls.title.subtitle(), "");
+        controls.presets[5].0.emit_clicked();
+        move_to(3.0);
+        assert!(controls.discard.is_visible() && controls.apply.is_sensitive());
+        assert!(!controls.title.subtitle().is_empty());
+        controls.discard.emit_clicked();
+        assert!(!controls.has_edits());
+        assert!(!controls.discard.is_visible() && !controls.apply.is_sensitive());
+        assert_eq!(controls.title.subtitle(), "");
+        assert!(controls.presets[2].0.is_active());
+        assert_eq!(controls.brightness.value(), 9.0);
+
+        // Com a cor do sistema diferente, descartar deixa de segui-la.
+        controls.sync.set_active(true);
+        assert_eq!(synced.take(), Some(true));
+        assert!(controls.has_edits());
+        controls.discard.emit_clicked();
+        assert!(!controls.has_edits() && !controls.sync.is_active());
+        assert_eq!(synced.take(), Some(false));
+
+        // Durante a gravação, não dá para descartar.
+        controls.presets[5].0.emit_clicked();
+        controls.apply.emit_clicked();
+        assert!(!controls.discard.is_sensitive());
+        assert_eq!(sent.take().len(), 1);
+        controls.update(&lighting(Mode::Fixed, Some(PRESETS[5].1), 9));
+        assert!(controls.discard.is_sensitive() && !controls.discard.is_visible());
+
+        // Desconectar esconde o botão e o aviso.
+        controls.presets[0].0.emit_clicked();
+        controls.reset();
+        assert!(!controls.discard.is_visible());
+        assert_eq!(controls.title.subtitle(), "");
         check_effects(&controls, &sent);
     }
 
