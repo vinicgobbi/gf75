@@ -1,0 +1,132 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Layout do Epomaker x Aula F75 (ANSI, 75%, 80 teclas e knob).
+# Formato descrito em docs/layout.md. Medidas em u: 1u = 19,05 mm.
+#
+# Sem `led` nas teclas: o mapa de LEDs ainda não foi validado (issue #21).
+
+format = 1
+id = "aula-f75"
+name = "Epomaker x Aula F75"
+
+[case]
+width = 16.0
+height = 6.25
+padding = 0.5
+radius = 0.4
+
+[[row]]
+y = 0.0
+keys = [
+  { id = "esc", label = "Esc" },
+  { id = "f1", label = "F1", gap = 0.5 },
+  { id = "f2", label = "F2" },
+  { id = "f3", label = "F3" },
+  { id = "f4", label = "F4" },
+  { id = "f5", label = "F5", gap = 0.5 },
+  { id = "f6", label = "F6" },
+  { id = "f7", label = "F7" },
+  { id = "f8", label = "F8" },
+  { id = "f9", label = "F9", gap = 0.5 },
+  { id = "f10", label = "F10" },
+  { id = "f11", label = "F11" },
+  { id = "f12", label = "F12" },
+]
+
+[[row]]
+y = 1.25
+keys = [
+  { id = "grave", label = "`" },
+  { id = "1", label = "1" },
+  { id = "2", label = "2" },
+  { id = "3", label = "3" },
+  { id = "4", label = "4" },
+  { id = "5", label = "5" },
+  { id = "6", label = "6" },
+  { id = "7", label = "7" },
+  { id = "8", label = "8" },
+  { id = "9", label = "9" },
+  { id = "0", label = "0" },
+  { id = "minus", label = "-" },
+  { id = "equal", label = "=" },
+  { id = "backspace", label = "Backspace", w = 2.0 },
+  { id = "delete", label = "Del" },
+]
+
+[[row]]
+y = 2.25
+keys = [
+  { id = "tab", label = "Tab", w = 1.5 },
+  { id = "q", label = "Q" },
+  { id = "w", label = "W" },
+  { id = "e", label = "E" },
+  { id = "r", label = "R" },
+  { id = "t", label = "T" },
+  { id = "y", label = "Y" },
+  { id = "u", label = "U" },
+  { id = "i", label = "I" },
+  { id = "o", label = "O" },
+  { id = "p", label = "P" },
+  { id = "left_bracket", label = "[" },
+  { id = "right_bracket", label = "]" },
+  { id = "backslash", label = "\\", w = 1.5 },
+  { id = "page_up", label = "PgUp" },
+]
+
+[[row]]
+y = 3.25
+keys = [
+  { id = "caps_lock", label = "Caps", w = 1.75 },
+  { id = "a", label = "A" },
+  { id = "s", label = "S" },
+  { id = "d", label = "D" },
+  { id = "f", label = "F" },
+  { id = "g", label = "G" },
+  { id = "h", label = "H" },
+  { id = "j", label = "J" },
+  { id = "k", label = "K" },
+  { id = "l", label = "L" },
+  { id = "semicolon", label = ";" },
+  { id = "quote", label = "'" },
+  { id = "enter", label = "Enter", w = 2.25 },
+  { id = "page_down", label = "PgDn" },
+]
+
+[[row]]
+y = 4.25
+keys = [
+  { id = "left_shift", label = "Shift", w = 2.25 },
+  { id = "z", label = "Z" },
+  { id = "x", label = "X" },
+  { id = "c", label = "C" },
+  { id = "v", label = "V" },
+  { id = "b", label = "B" },
+  { id = "n", label = "N" },
+  { id = "m", label = "M" },
+  { id = "comma", label = "," },
+  { id = "period", label = "." },
+  { id = "slash", label = "/" },
+  { id = "right_shift", label = "Shift", w = 1.75 },
+  { id = "up", label = "↑" },
+  { id = "end", label = "End" },
+]
+
+[[row]]
+y = 5.25
+keys = [
+  { id = "left_ctrl", label = "Ctrl", w = 1.25 },
+  { id = "left_super", label = "Win", w = 1.25 },
+  { id = "left_alt", label = "Alt", w = 1.25 },
+  { id = "space", label = "", w = 6.25 },
+  { id = "fn", label = "Fn", w = 1.5 },
+  { id = "right_ctrl", label = "Ctrl", w = 1.5 },
+  { id = "left", label = "←" },
+  { id = "down", label = "↓" },
+  { id = "right", label = "→" },
+]
+
+[[knob]]
+id = "knob"
+x = 15.25
+y = 0.5
+diameter = 1.0
