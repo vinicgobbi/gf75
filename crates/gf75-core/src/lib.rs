@@ -7,6 +7,7 @@
 
 mod color;
 mod detect;
+mod direct;
 mod draft;
 mod effect;
 mod error;
@@ -18,6 +19,7 @@ mod transport;
 
 pub use color::Rgb;
 pub use detect::{Connection, Watcher};
+pub use direct::{DEFAULT_FRAME_RATE, MAX_FRAME_RATE};
 pub use draft::Draft;
 pub use effect::Effect;
 pub use error::Error;

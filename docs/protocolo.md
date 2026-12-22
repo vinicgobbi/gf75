@@ -192,9 +192,8 @@ As gravações só podem mudar os bytes 9, 10, 58 e 59 da configuração, 21 a 2
 paleta, e os ajustes e a primeira cor dos [efeitos nativos](#efeitos-nativos)
 validados. O `gf75-core` recusa qualquer outra diferença antes de enviar.
 
-O quadro do modo direto não grava nada. Até a issue
-[#37](https://github.com/vinicgobbi/gf75/issues/37), só a ferramenta de validação
-pode enviá-lo.
+O quadro do modo direto não grava nada e segue as
+[regras do envio](#regras-do-envio).
 
 ## Bloco de configuração (128 bytes)
 
@@ -500,13 +499,22 @@ inclusive. Isso combina com a ordem por colunas relatada pelo keylux.
 
 ### Regras do envio
 
-- O `gf75-core` nunca envia mais de 20 quadros por segundo, nem a pedido. O
-  padrão da reação ao áudio é 15.
-- Com o quadro parado, reenviar a cada 500 ms, bem abaixo dos cerca de 2 s em que
-  o teclado volta ao efeito nativo.
+O `gf75-core` impõe estas regras, sem forma de contorná-las:
+
+- Nunca mais de 20 quadros por segundo. O padrão é 15. Um quadro pedido antes da
+  hora espera o intervalo.
+- Um quadro igual ao anterior não é reenviado, exceto a cada 500 ms, bem abaixo
+  dos cerca de 2 s em que o teclado volta ao efeito nativo.
 - Para devolver o efeito nativo, basta parar de enviar. Nada precisa ser gravado.
-- Nenhuma gravação de configuração ou paleta durante o envio. O keylux relata que
-  a gravação faz o firmware repintar os LEDs centenas de milissegundos depois.
+- Depois de uma falha de comunicação, nada é gravado, e o próximo quadro é
+  enviado mesmo que igual ao anterior.
+- Nenhuma gravação de configuração ou paleta durante o envio, nem nos 3 s depois
+  do último quadro, enquanto o teclado pode não ter voltado ao efeito nativo. O
+  keylux relata que a gravação faz o firmware repintar os LEDs centenas de
+  milissegundos depois.
+
+A ferramenta `direto` alterna entre duas cores quase iguais nos passos de uma cor
+só, para que cada quadro seja enviado no ritmo do teste.
 
 ### Como validar
 

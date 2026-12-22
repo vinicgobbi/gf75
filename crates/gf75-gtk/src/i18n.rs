@@ -64,7 +64,12 @@ fn describe_in_english(error: &Error) -> String {
             format!("effect {effect} does not accept color index {index}")
         }
         Error::InvalidColor(text) => format!("invalid color: {text}; use #RRGGBB"),
-        Error::DirectModeLocked => "direct mode is not validated yet; nothing was sent".into(),
+        Error::DirectModeActive => {
+            "the keyboard is still in direct mode; nothing was written".into()
+        }
+        Error::InvalidFrameRate(rate) => {
+            format!("{rate} frames per second is not between 1 and 20")
+        }
         Error::Hid(message) => format!("HID communication failed: {message}"),
     }
 }
