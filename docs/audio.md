@@ -152,20 +152,20 @@ desenvolvimento:
 
 ### Escolhas guardadas
 
-Até a interface da [#43](https://github.com/vinicgobbi/gf75/issues/43), as escolhas
-são mudadas pelo `gsettings`, e o app aberto acompanha na hora:
+As escolhas ficam na aba "Reação ao áudio" da janela e valem na hora, sem o botão
+"Aplicar": nada é gravado no teclado. A aba mostra a prévia com a reação em tempo
+real, o aviso de que ela só funciona pelo cabo USB e, com a reação ligada, o aviso
+do ícone de microfone. Enquanto a reação envia quadros, uma faixa avisa que ela está
+com os LEDs, e o "Aplicar" da iluminação fica desativado.
 
-| Chave | Valores |
-|---|---|
-| `audio-reaction` | `off` (padrão), `always` ou `media` |
-| `audio-color-source` | `system` (padrão), `custom` ou `colors` |
-| `audio-color` | Cor da fonte `custom`, como `'#ff0000'` |
-| `audio-colors` | Cores do gradiente, como `"['#ff0000', '#0000ff']"` |
-| `audio-silence-timeout` | Segundos de silêncio que encerram a reação por mídia, de 1 a 120 (padrão 10) |
+| Controle | Chave | Valores |
+|---|---|---|
+| Reagir ao áudio | `audio-reaction` | `off` (padrão), `always` ou `media` |
+| Silêncio para parar, só com mídia | `audio-silence-timeout` | De 1 a 120 s (padrão 10) |
+| Cores | `audio-color-source` | `system` (padrão), `custom` ou `colors` |
+| Cor | `audio-color` | Cor da fonte `custom`, como `'#ff0000'` |
+| Cor 1, Cor 2… | `audio-colors` | De 2 a 8 cores do gradiente, como `"['#ff0000', '#0000ff']"` |
 
-```sh
-gsettings set br.dev.vinicgobbi.gf75 audio-reaction always
-```
-
-Em desenvolvimento, o app usa o esquema compilado no build. Para o `gsettings`
+Mudanças feitas por fora, pelo `gsettings`, também aparecem na aba e valem na hora.
+Em desenvolvimento, o app usa o esquema compilado no build; para o `gsettings`
 enxergá-lo, aponte para a pasta dele com `GSETTINGS_SCHEMA_DIR`.
