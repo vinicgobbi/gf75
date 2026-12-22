@@ -37,6 +37,37 @@ const REACTION_KEYS: [&str; 5] = [
     SILENCE_TIMEOUT,
 ];
 
+/// De onde vem a cor da reação, sem as cores em si.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum SourceKind {
+    #[default]
+    System,
+    Custom,
+    Gradient,
+}
+
+/// Escolhas da reação como guardadas.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReactionChoices {
+    pub activation: Activation,
+    pub source: SourceKind,
+    pub color: Option<Rgb>,
+    pub colors: Vec<Rgb>,
+    pub silence_seconds: u32,
+}
+
+impl Default for ReactionChoices {
+    fn default() -> Self {
+        Self {
+            activation: Activation::Off,
+            source: SourceKind::System,
+            color: None,
+            colors: Vec::new(),
+            silence_seconds: 10,
+        }
+    }
+}
+
 /// Sem o esquema instalado, o app funciona, mas não guarda nada.
 #[derive(Clone, Default)]
 pub struct Preferences(Option<gio::Settings>);
@@ -186,6 +217,61 @@ impl Preferences {
             source,
             silence_timeout: Duration::from_secs(seconds),
         }
+    }
+
+    /// Escolhas da reação como guardadas, para mostrar nos controles. Ao
+    /// contrário de [`Self::reaction`], mantém a cor definida e as cores do
+    /// gradiente mesmo quando a fonte em uso é outra.
+    pub fn reaction_choices(&self) -> ReactionChoices {
+        let Some(settings) = &self.0 else {
+            return ReactionChoices::default();
+        };
+        ReactionChoices {
+            activation: settings.string(REACTION).parse().unwrap_or_default(),
+            source: match settings.string(REACTION_SOURCE).as_str() {
+                "custom" => SourceKind::Custom,
+                "colors" => SourceKind::Gradient,
+                _ => SourceKind::System,
+            },
+            color: self.color(REACTION_COLOR),
+            colors: settings
+                .strv(REACTION_COLORS)
+                .iter()
+                .filter_map(|color| color.parse().ok())
+                .collect(),
+            silence_seconds: u32::try_from(settings.int(SILENCE_TIMEOUT)).unwrap_or(10),
+        }
+    }
+
+    pub fn set_activation(&self, activation: Activation) {
+        self.set(REACTION, activation.to_string());
+    }
+
+    pub fn set_source_kind(&self, source: SourceKind) {
+        self.set(
+            REACTION_SOURCE,
+            match source {
+                SourceKind::System => "system",
+                SourceKind::Custom => "custom",
+                SourceKind::Gradient => "colors",
+            },
+        );
+    }
+
+    pub fn set_reaction_color(&self, color: Rgb) {
+        self.set(REACTION_COLOR, color.to_string());
+    }
+
+    pub fn set_reaction_colors(&self, colors: &[Rgb]) {
+        let colors: Vec<String> = colors.iter().map(Rgb::to_string).collect();
+        self.set(REACTION_COLORS, colors);
+    }
+
+    pub fn set_silence_seconds(&self, seconds: u32) {
+        self.set(
+            SILENCE_TIMEOUT,
+            i32::try_from(seconds.clamp(1, 120)).unwrap_or(10),
+        );
     }
 
     /// Chama `on_change` com as escolhas da reação sempre que alguma mudar, pela
@@ -536,6 +622,36 @@ pub mod tests {
             preferences.reaction().source,
             ColorSource::Gradient(vec![RED, BLUE])
         );
+    }
+
+    #[test]
+    fn guarda_as_escolhas_da_reacao() {
+        let (preferences, _) = in_memory();
+        assert_eq!(preferences.reaction_choices(), ReactionChoices::default());
+
+        preferences.set_activation(Activation::Always);
+        preferences.set_source_kind(SourceKind::Gradient);
+        preferences.set_reaction_color(RED);
+        preferences.set_reaction_colors(&[RED, BLUE]);
+        preferences.set_silence_seconds(500);
+        let choices = preferences.reaction_choices();
+        assert_eq!(
+            choices,
+            ReactionChoices {
+                activation: Activation::Always,
+                source: SourceKind::Gradient,
+                color: Some(RED),
+                colors: vec![RED, BLUE],
+                silence_seconds: 120,
+            }
+        );
+        // A cor definida continua guardada com o gradiente em uso.
+        assert_eq!(
+            preferences.reaction().source,
+            ColorSource::Gradient(vec![RED, BLUE])
+        );
+        preferences.set_source_kind(SourceKind::Custom);
+        assert_eq!(preferences.reaction().source, ColorSource::Custom(RED));
     }
 
     #[test]

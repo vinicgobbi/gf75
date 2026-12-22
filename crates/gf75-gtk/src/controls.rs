@@ -9,12 +9,12 @@ use std::f64::consts::TAU;
 use std::rc::Rc;
 
 use adw::prelude::*;
-use gf75_core::{Change, Draft, Effect, Layout, Lighting, Mode, Rgb, StaticScene, Style};
+use gf75_core::{Change, Draft, Effect, Frame, Layout, Lighting, Mode, Rgb, StaticScene, Style};
 use gtk::{gdk, glib};
 
 use crate::accent::Accent;
 use crate::i18n::tr;
-use crate::preview::KeyboardPreview;
+use crate::preview::{FrameScene, KeyboardPreview};
 
 /// Cores puras, que ficam mais fiéis nos LEDs. Com exceção de laranja, roxo e
 /// rosa, todas já existem na paleta de fábrica do teclado.
@@ -67,13 +67,14 @@ const EFFECTS: [(u8, (&str, &str)); 14] = [
     (17, ("Color Circles", "Círculos de cores")),
 ];
 
+/// Quem acompanha uma mudança, registrado depois da criação.
+type Listener<T> = RefCell<Option<Box<dyn Fn(T)>>>;
+
 pub struct Controls {
     pub page: adw::PreferencesPage,
     /// Ficam na barra de título.
     pub apply: gtk::Button,
     pub discard: gtk::Button,
-    /// Avisa no subtítulo quando há ajustes não aplicados.
-    pub title: adw::WindowTitle,
     /// Mostra o teclado com os ajustes ainda não aplicados.
     preview: KeyboardPreview,
     /// Diz de onde vem o estado mostrado.
@@ -105,6 +106,14 @@ pub struct Controls {
     /// Ignora os avisos dos controles enquanto o estado é mostrado neles.
     updating: Cell<bool>,
     on_sync: Box<dyn Fn(bool)>,
+    /// Avisa quando os ajustes pendentes aparecem ou somem.
+    on_dirty: Listener<bool>,
+    /// Avisa o estado mostrado sem a reação ao áudio, para a outra aba.
+    on_still: Listener<Lighting>,
+    /// Último estado mostrado sem a reação.
+    still: Cell<Option<Lighting>>,
+    /// A reação ao áudio está enviando quadros: nada pode ser aplicado.
+    reacting: Cell<bool>,
 }
 
 impl Controls {
@@ -251,13 +260,11 @@ impl Controls {
             ))
             .visible(false)
             .build();
-        let title = adw::WindowTitle::new("GF75", "");
 
         let controls = Rc::new(Self {
             page,
             apply,
             discard,
-            title,
             preview,
             keyboard_row,
             remembered: Cell::default(),
@@ -281,6 +288,10 @@ impl Controls {
             accent: Cell::default(),
             updating: Cell::default(),
             on_sync: Box::new(on_sync),
+            on_dirty: RefCell::default(),
+            on_still: RefCell::default(),
+            still: Cell::default(),
+            reacting: Cell::default(),
         });
         controls.connect(on_apply);
         controls.set_accent(Accent::Loading);
@@ -388,6 +399,7 @@ impl Controls {
             // Sem o teclado no cabo, nada é enviado, mesmo que o clique chegue.
             if let Some(controls) = weak.upgrade()
                 && controls.draft.borrow().is_connected()
+                && !controls.reacting.get()
             {
                 // Voltam a responder quando o teclado for relido.
                 button.set_sensitive(false);
@@ -564,7 +576,7 @@ impl Controls {
                 draft.is_connected(),
             )
         };
-        self.preview.set_scene(StaticScene::new(preview));
+        self.show_still(preview);
         let on = preview.mode != Mode::Off;
         let accepts_color = style.is_none_or(Style::accepts_color);
         let is_effect = matches!(style, Some(Style::Effect(_)));
@@ -625,8 +637,14 @@ impl Controls {
         self.speed_row.set_visible(is_effect);
         self.brightness.set_value(f64::from(shown.brightness));
         self.speed.set_value(f64::from(shown.speed) + 1.0);
-        self.apply.set_sensitive(dirty && connected);
-        self.apply.set_tooltip_text(Some(if connected {
+        let reacting = self.reacting.get();
+        self.apply.set_sensitive(dirty && connected && !reacting);
+        self.apply.set_tooltip_text(Some(if reacting {
+            tr(
+                "The audio reaction is controlling the LEDs",
+                "A reação ao áudio está controlando os LEDs",
+            )
+        } else if connected {
             tr(
                 "Write the changes to the keyboard",
                 "Gravar os ajustes no teclado",
@@ -653,11 +671,55 @@ impl Controls {
 
     fn show_dirty(&self, dirty: bool) {
         self.discard.set_visible(dirty);
-        self.title.set_subtitle(if dirty {
-            tr("Pending Changes", "Ajustes pendentes")
-        } else {
-            ""
-        });
+        if let Some(on_dirty) = self.on_dirty.borrow().as_ref() {
+            on_dirty(dirty);
+        }
+    }
+
+    /// `on_dirty` recebe se há ajustes não aplicados, a cada mudança.
+    pub fn connect_dirty(&self, on_dirty: impl Fn(bool) + 'static) {
+        self.on_dirty.replace(Some(Box::new(on_dirty)));
+    }
+
+    /// `on_still` recebe o estado mostrado na prévia sem a reação ao áudio.
+    pub fn connect_still(&self, on_still: impl Fn(Lighting) + 'static) {
+        if let Some(lighting) = self.still.get() {
+            on_still(lighting);
+        }
+        self.on_still.replace(Some(Box::new(on_still)));
+    }
+
+    fn show_still(&self, lighting: Lighting) {
+        self.still.set(Some(lighting));
+        if !self.reacting.get() {
+            self.preview.set_scene(StaticScene::new(lighting));
+        }
+        if let Some(on_still) = self.on_still.borrow().as_ref() {
+            on_still(lighting);
+        }
+    }
+
+    /// Quadro da reação ao áudio no teclado agora, ou `None` quando ela parou.
+    /// Enquanto ela envia, a prévia mostra o quadro e nada pode ser aplicado.
+    pub fn show_live(&self, frame: Option<Frame>) {
+        let reacting = frame.is_some();
+        let changed = self.reacting.replace(reacting) != reacting;
+        match frame {
+            Some(frame) => self.preview.set_scene(FrameScene(frame)),
+            None => {
+                if let Some(lighting) = self.still.get() {
+                    self.preview.set_scene(StaticScene::new(lighting));
+                }
+            }
+        }
+        if changed {
+            self.render();
+        }
+    }
+
+    #[cfg(test)]
+    pub fn is_reacting(&self) -> bool {
+        self.reacting.get()
     }
 }
 
@@ -967,16 +1029,32 @@ pub mod tests {
 
         // Descartar volta ao que está no teclado, e o aviso some.
         controls.update(&lighting(Mode::Fixed, Some(PRESETS[2].1), 9));
+        let dirty = Rc::new(Cell::new(None));
+        let record = dirty.clone();
+        controls.connect_dirty(move |on| record.set(Some(on)));
         assert!(!controls.discard.is_visible());
-        assert_eq!(controls.title.subtitle(), "");
         controls.presets[5].0.emit_clicked();
         move_to(3.0);
         assert!(controls.discard.is_visible() && controls.apply.is_sensitive());
-        assert!(!controls.title.subtitle().is_empty());
+        assert_eq!(dirty.take(), Some(true));
+
+        // Com a reação ao áudio enviando quadros, nada pode ser aplicado.
+        let live = Frame::off(&Layout::f75(), gf75_core::Accuracy::Exact);
+        controls.show_live(Some(live.clone()));
+        assert!(controls.is_reacting());
+        assert!(!controls.apply.is_sensitive());
+        assert_eq!(controls.preview.current_frame(), Some(live));
+        controls.show_live(None);
+        assert!(controls.apply.is_sensitive());
+        assert_ne!(
+            controls.preview.current_frame(),
+            Some(Frame::off(&Layout::f75(), gf75_core::Accuracy::Exact))
+        );
+
         controls.discard.emit_clicked();
         assert!(!controls.has_edits());
         assert!(!controls.discard.is_visible() && !controls.apply.is_sensitive());
-        assert_eq!(controls.title.subtitle(), "");
+        assert_eq!(dirty.take(), Some(false));
         assert!(controls.presets[2].0.is_active());
         assert_eq!(controls.brightness.value(), 9.0);
 
