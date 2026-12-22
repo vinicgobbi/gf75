@@ -14,7 +14,7 @@ pub const DEFAULT_FRAME_RATE: u8 = 15;
 pub(crate) const KEEP_ALIVE: Duration = Duration::from_millis(500);
 /// Depois do último quadro, prazo com folga para o teclado ter voltado ao efeito
 /// nativo. Até lá, nenhuma gravação.
-pub(crate) const RELEASE_TIME: Duration = Duration::from_secs(3);
+pub const RELEASE_TIME: Duration = Duration::from_secs(3);
 
 /// O que fazer com um quadro pedido agora.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
