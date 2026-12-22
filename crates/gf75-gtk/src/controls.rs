@@ -4,12 +4,12 @@
 //!
 //! Os ajustes ficam só na janela até o usuário clicar em tr("Apply", "Aplicar").
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::f64::consts::TAU;
 use std::rc::Rc;
 
 use adw::prelude::*;
-use gf75_core::{Change, Effect, Lighting, Mode, Rgb, Style};
+use gf75_core::{Change, Draft, Effect, Lighting, Mode, Rgb, Style};
 use gtk::{gdk, glib};
 
 use crate::accent::Accent;
@@ -79,12 +79,8 @@ pub struct Controls {
     speed_row: adw::ActionRow,
     /// De 1 a 5, um a mais que no teclado.
     speed: gtk::Scale,
-    /// Último estado lido do teclado.
-    saved: Cell<Option<Lighting>>,
-    /// Ajustes ainda não gravados.
-    edits: Cell<Change>,
-    /// Efeito a mostrar, e a ligar, enquanto os LEDs estão desligados.
-    last_style: Cell<Style>,
+    /// Estado lido do teclado e ajustes ainda não gravados.
+    draft: RefCell<Draft>,
     /// Se a cor deve seguir a do sistema. Vale só quando há uma cor em `accent`.
     synced: Cell<bool>,
     accent: Cell<Accent>,
@@ -246,9 +242,7 @@ impl Controls {
             brightness,
             speed_row,
             speed,
-            saved: Cell::default(),
-            edits: Cell::default(),
-            last_style: Cell::new(Style::Fixed),
+            draft: RefCell::default(),
             synced: Cell::new(synced),
             accent: Cell::default(),
             updating: Cell::default(),
@@ -361,9 +355,7 @@ impl Controls {
 
     fn edit(&self, change: impl FnOnce(&mut Change)) {
         if !self.updating.get() {
-            let mut edits = self.edits.get();
-            change(&mut edits);
-            self.edits.set(edits);
+            self.draft.borrow_mut().edit(change);
             self.render();
         }
     }
@@ -385,48 +377,26 @@ impl Controls {
         });
     }
 
-    /// Efeito aceso no teclado ou, com os LEDs desligados, o que será ligado.
-    /// `None` em um modo que o app não controla.
-    fn saved_style(&self) -> Option<Style> {
-        let saved = self.saved.get()?;
-        match saved.mode {
-            Mode::Off => Some(self.last_style.get()),
-            _ => saved.style(),
-        }
-    }
-
-    /// Efeito mostrado nos controles, com os ajustes por cima.
-    fn style(&self) -> Option<Style> {
-        let edits = self.edits.get();
-        edits
-            .style
-            .or_else(|| self.saved_style())
-            .or(edits.color.map(|_| Style::Fixed))
-    }
-
     /// Ajustes a enviar, dizendo sempre a que efeito se referem.
     fn request(&self) -> Change {
-        let edits = self.edits.get();
-        let only_off = edits
-            == Change {
-                power: Some(false),
-                ..Change::default()
-            };
-        Change {
-            style: self.style().filter(|_| !only_off),
-            ..edits
-        }
+        self.draft.borrow().pending()
+    }
+
+    /// Cor que deve prevalecer sobre a escolhida: a do sistema, se a opção estiver ligada.
+    fn follow(&self) -> Option<Rgb> {
+        self.accent.get().color().filter(|_| self.synced.get())
     }
 
     fn set_synced(&self, on: bool) {
         if self.synced.replace(on) != on {
             (self.on_sync)(on);
         }
+        self.draft.borrow_mut().set_follow(self.follow());
     }
 
     /// Se o teclado e a cor do sistema já são conhecidos e nada está sendo gravado.
     pub fn is_ready(&self) -> bool {
-        self.saved.get().is_some()
+        self.draft.borrow().applied().is_some()
             && self.accent.get() != Accent::Loading
             && self.page.is_sensitive()
     }
@@ -436,19 +406,13 @@ impl Controls {
     /// Com os LEDs desligados ou em um efeito com cores próprias, não há nada a
     /// acompanhar.
     pub fn sync_change(&self) -> Option<Change> {
-        let color = self.accent.get().color().filter(|_| self.synced.get())?;
-        let saved = self.saved.get()?;
-        let style = saved.style().filter(|style| style.accepts_color())?;
-        (saved.settings(style).color != Some(color)).then(|| Change {
-            style: Some(style),
-            color: Some(color),
-            ..Change::default()
-        })
+        self.draft.borrow().follow_change()
     }
 
     /// Sem uma cor do sistema, a opção fica desativada e explica o motivo.
     pub fn set_accent(&self, accent: Accent) {
         self.accent.set(accent);
+        self.draft.borrow_mut().set_follow(self.follow());
         self.sync.set_sensitive(accent.color().is_some());
         self.sync.set_subtitle(match accent {
             Accent::Color(_) => tr(
@@ -479,91 +443,46 @@ impl Controls {
 
     /// Recebe o estado lido do teclado, mantendo os ajustes ainda não gravados.
     pub fn update(&self, lighting: &Lighting) {
-        if let Some(style) = lighting.style() {
-            self.last_style.set(style);
-        }
-        self.saved.set(Some(*lighting));
+        self.draft.borrow_mut().set_applied(*lighting);
         self.page.set_sensitive(true);
         self.render();
     }
 
     /// Oferece ajustes para aplicar, sem gravar. Só valem os que diferem do teclado.
     pub fn offer(&self, change: Change) {
-        self.edits.set(change);
+        self.draft.borrow_mut().set_edits(change);
         self.render();
     }
 
     pub fn has_edits(&self) -> bool {
-        !self.edits.get().is_empty()
+        self.draft.borrow().is_dirty()
     }
 
     /// Descarta os ajustes não gravados, por exemplo ao desconectar.
     pub fn reset(&self) {
-        self.saved.set(None);
-        self.edits.set(Change::default());
+        self.draft.borrow_mut().clear();
         self.apply.set_sensitive(false);
     }
 
     /// Mostra nos controles o estado lido com os ajustes por cima.
     fn render(&self) {
-        let accent = self.accent.get().color().filter(|_| self.synced.get());
         self.updating.set(true);
-        self.sync.set_active(accent.is_some());
+        self.sync.set_active(self.follow().is_some());
         self.updating.set(false);
-        let Some(saved) = self.saved.get() else {
-            return;
-        };
-        let saved_on = saved.mode != Mode::Off;
-        let mut edits = self.edits.get();
-        let on = edits.power.unwrap_or(saved_on);
-
-        if !saved_on {
-            // O teclado não guarda qual efeito estava em uso ao desligar.
-            if let Some(style) = edits.style.take() {
-                self.last_style.set(style);
-            }
-            edits.style = Some(self.last_style.get()).filter(|style| on && *style != Style::Fixed);
-        } else if edits.style == saved.style() {
-            edits.style = None;
-        }
-
-        // Um ajuste igual ao que já está no teclado deixa de ser ajuste.
-        self.edits.set(edits);
-        let target = self.style();
-        let accepts_color = target.is_none_or(Style::accepts_color);
-        let is_effect = matches!(target, Some(Style::Effect(_)));
-        let current = target.map(|style| saved.settings(style));
-        // Em um modo desconhecido, a cor guardada não é a que os LEDs mostram.
-        let saved_color = current
-            .filter(|_| saved.mode != Mode::Other || edits.style.is_some())
-            .and_then(|settings| settings.color);
-        edits.color = accent
-            .or(edits.color)
-            .filter(|color| accepts_color && Some(*color) != saved_color);
-        edits.multicolor &=
-            is_effect && accepts_color && edits.color.is_none() && saved_color.is_some();
-        edits.brightness = edits
-            .brightness
-            .filter(|level| current.is_none_or(|settings| settings.brightness != *level));
-        edits.speed = edits
-            .speed
-            .filter(|speed| is_effect && current.is_some_and(|settings| settings.speed != *speed));
-        if !on && is_effect {
-            // Os ajustes de um efeito só podem ser gravados com ele aceso.
-            edits = Change {
-                style: edits.style,
-                ..Change::default()
+        // Copiado antes de mexer nos controles, que avisam quando mudam.
+        let (applied, preview, style, dirty) = {
+            let draft = self.draft.borrow();
+            let (Some(applied), Some(preview)) = (draft.applied().copied(), draft.preview()) else {
+                return;
             };
-        }
-        // Uma cor sozinha ligaria os LEDs, então "desligado" precisa ir junto.
-        let keep_off = !on && edits.color.is_some();
-        edits.power = (on != saved_on || keep_off).then_some(on);
-        self.edits.set(edits);
-
-        let style = self.style();
-        let color = edits
-            .color
-            .or(saved_color.filter(|_| style.is_some() && !edits.multicolor));
+            (applied, preview, draft.style(), draft.is_dirty())
+        };
+        let on = preview.mode != Mode::Off;
+        let accepts_color = style.is_none_or(Style::accepts_color);
+        let is_effect = matches!(style, Some(Style::Effect(_)));
+        // Em um modo desconhecido, sem uma cor escolhida, mostra os da cor fixa.
+        let shown = preview.settings(style.unwrap_or(Style::Fixed));
+        let color = shown.color.filter(|_| style.is_some());
         let multicolor = is_effect && accepts_color && color.is_none();
 
         self.updating.set(true);
@@ -579,7 +498,7 @@ impl Controls {
         // O último item só existe com o teclado em um modo desconhecido.
         let unknown = self.styles.len() as u32;
         let has_unknown = self.effect_names.n_items() > unknown;
-        if saved.mode == Mode::Other && !has_unknown {
+        if applied.mode == Mode::Other && !has_unknown {
             self.effect_names
                 .append(tr("Other Keyboard Mode", "Outro modo do teclado"));
         }
@@ -588,7 +507,7 @@ impl Controls {
                 .and_then(|style| self.styles.iter().position(|item| *item == style))
                 .map_or(unknown, |index| index as u32),
         );
-        if saved.mode != Mode::Other && has_unknown {
+        if applied.mode != Mode::Other && has_unknown {
             self.effect_names.remove(unknown);
         }
         self.effect.set_subtitle(match style {
@@ -616,13 +535,9 @@ impl Controls {
         self.brightness_row.set_sensitive(on && style.is_some());
         self.speed_row.set_sensitive(on);
         self.speed_row.set_visible(is_effect);
-        // Em um modo desconhecido, sem uma cor escolhida, mostra os da cor fixa.
-        let shown = current.unwrap_or_else(|| saved.settings(Style::Fixed));
-        self.brightness
-            .set_value(f64::from(edits.brightness.unwrap_or(shown.brightness)));
-        self.speed
-            .set_value(f64::from(edits.speed.unwrap_or(shown.speed)) + 1.0);
-        self.apply.set_sensitive(!edits.is_empty());
+        self.brightness.set_value(f64::from(shown.brightness));
+        self.speed.set_value(f64::from(shown.speed) + 1.0);
+        self.apply.set_sensitive(dirty);
         self.updating.set(false);
     }
 }
@@ -764,7 +679,7 @@ pub mod tests {
             lighting(Mode::Fixed, Some(PRESETS[2].1), 9),
         ] {
             controls.update(&state);
-            assert!(controls.edits.get().is_empty());
+            assert!(controls.draft.borrow().edits().is_empty());
             assert!(!controls.apply.is_sensitive());
         }
         assert!(controls.presets[2].0.is_active());
@@ -795,7 +710,7 @@ pub mod tests {
         assert!(controls.apply.is_sensitive() && controls.page.is_sensitive());
 
         controls.update(&lighting(Mode::Fixed, Some(blue), 4));
-        assert!(controls.edits.get().is_empty());
+        assert!(controls.draft.borrow().edits().is_empty());
         assert!(!controls.apply.is_sensitive());
 
         // Voltar ao valor do teclado também limpa o ajuste.
@@ -808,22 +723,25 @@ pub mod tests {
         controls.update(&lighting(Mode::Off, Some(blue), 4));
         controls.presets[0].0.emit_clicked();
         assert!(controls.power.is_active());
-        assert_eq!(controls.edits.get().power, Some(true));
+        assert_eq!(controls.draft.borrow().edits().power, Some(true));
         // Desligar de novo mantém a cor escolhida, mas não liga os LEDs.
         controls.power.set_active(false);
-        assert_eq!(controls.edits.get().power, Some(false));
-        assert_eq!(controls.edits.get().color, Some(PRESETS[0].1));
+        assert_eq!(controls.draft.borrow().edits().power, Some(false));
+        assert_eq!(controls.draft.borrow().edits().color, Some(PRESETS[0].1));
         controls.reset();
         controls.update(&lighting(Mode::Other, Some(PRESETS[0].1), 4));
         assert!(!controls.presets[0].0.is_active());
         assert!(!controls.brightness_row.is_sensitive());
         controls.presets[0].0.emit_clicked();
-        assert_eq!(controls.edits.get().color, Some(PRESETS[0].1));
+        assert_eq!(controls.draft.borrow().edits().color, Some(PRESETS[0].1));
         assert!(controls.brightness_row.is_sensitive());
 
         controls.reset();
         controls.update(&lighting(Mode::Fixed, Some(blue), 4));
-        assert!(controls.edits.get().is_empty(), "desconectar descarta");
+        assert!(
+            controls.draft.borrow().edits().is_empty(),
+            "desconectar descarta"
+        );
 
         // A última escolha só é oferecida no que difere do teclado.
         let choice = Change {
@@ -833,13 +751,17 @@ pub mod tests {
         };
         controls.offer(choice);
         assert!(controls.apply.is_sensitive());
-        assert_eq!(controls.edits.get().color, None);
+        assert_eq!(controls.draft.borrow().edits().color, None);
         assert_eq!(controls.brightness.value(), 7.0);
         controls.offer(Change::default());
         assert!(!controls.has_edits());
         controls.update(&lighting(Mode::Off, None, 7));
         controls.offer(choice);
-        assert_eq!(controls.edits.get().power, Some(false), "não liga os LEDs");
+        assert_eq!(
+            controls.draft.borrow().edits().power,
+            Some(false),
+            "não liga os LEDs"
+        );
         controls.reset();
 
         // Sem cor do sistema, a opção não pode ser usada e o resto funciona.
@@ -856,11 +778,11 @@ pub mod tests {
         assert!(controls.sync.is_sensitive() && !controls.has_edits());
         controls.sync.set_active(true);
         assert_eq!(synced.take(), Some(true));
-        assert_eq!(controls.edits.get().color, Some(blue));
+        assert_eq!(controls.draft.borrow().edits().color, Some(blue));
         controls.presets[5].0.emit_clicked();
         assert_eq!(synced.take(), Some(false));
         assert!(!controls.sync.is_active());
-        assert_eq!(controls.edits.get().color, Some(PRESETS[5].1));
+        assert_eq!(controls.draft.borrow().edits().color, Some(PRESETS[5].1));
 
         // Desligar a opção volta à cor do teclado.
         controls.sync.set_active(true);
@@ -986,7 +908,7 @@ pub mod tests {
         assert_eq!(controls.request(), off);
         controls.update(&state(Mode::Off, Some(red)));
         assert!(!controls.has_edits());
-        assert_eq!(controls.style(), style(6));
+        assert_eq!(controls.draft.borrow().style(), style(6));
         controls.power.set_active(true);
         let on = Change {
             power: Some(true),
