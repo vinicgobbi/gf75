@@ -161,7 +161,14 @@ impl Content {
     }
 
     /// Leva a cor do sistema ao teclado sem esperar o clique em "Aplicar".
+    ///
+    /// Com a reação ao áudio ligada, a cor do sistema é só uma fonte de cor dela
+    /// e nada é gravado. A sincronização fica pendente para quando a reação for
+    /// desligada.
     fn sync_if_due(&self) {
+        if self.preferences.reaction().activation.is_enabled() {
+            return;
+        }
         if self.controls.is_ready()
             && self.sync_due.replace(false)
             && let Some(change) = self.controls.sync_change()
@@ -346,7 +353,8 @@ impl Content {
 /// Cria a janela sem mostrá-la. Com `hidden`, a cor do sistema é aplicada na
 /// primeira leitura, porque não há ninguém para clicar em "Aplicar".
 pub fn build(app: &adw::Application, hidden: bool) -> adw::ApplicationWindow {
-    let worker = Worker::start(|status| {
+    let preferences = Preferences::load();
+    let worker = Worker::start(preferences.reaction(), |status| {
         glib::idle_add_once(move || {
             CONTENT.with(|content| {
                 if let Some(content) = content.get() {
@@ -357,19 +365,34 @@ pub fn build(app: &adw::Application, hidden: bool) -> adw::ApplicationWindow {
     });
 
     let changes = worker.clone();
-    let preferences = Preferences::load();
     let content = Content::new(preferences.clone(), move |change| changes.apply(change));
     content.sync_due.set(hidden);
     content.show(&Status::Reading);
 
     let accent = Rc::downgrade(&content);
+    let reaction_accent = worker.clone();
     glib::spawn_future_local(async move {
         Accent::watch(|color| {
+            if let Some(rgb) = color.color() {
+                reaction_accent.set_accent(rgb);
+            }
             if let Some(content) = accent.upgrade() {
                 content.set_accent(color);
             }
         })
         .await;
+    });
+
+    // Escolhas da reação mudadas pela interface ou por fora, como pelo `gsettings`.
+    let reaction = worker.clone();
+    let reacting = Rc::downgrade(&content);
+    preferences.connect_reaction(move |settings| {
+        let enabled = settings.activation.is_enabled();
+        reaction.configure(settings);
+        // Desligada a reação, a cor do sistema volta a ser gravada no teclado.
+        if !enabled && let Some(content) = reacting.upgrade() {
+            content.sync_if_due();
+        }
     });
 
     let view = content.view();
