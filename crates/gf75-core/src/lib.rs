@@ -17,6 +17,7 @@ mod layout;
 mod media;
 mod preview;
 mod protocol;
+mod reaction;
 mod transport;
 
 pub use audio::{Analyzer, AudioError, AudioSource, BANDS, Capture, Levels, SILENCE_DB};
@@ -34,4 +35,5 @@ pub use media::{
 };
 pub use preview::{Accuracy, Frame, Led, Scene, StaticScene};
 pub use protocol::{Config, DirectFrame, Palette, ReadCommand, Signature, WriteCommand};
+pub use reaction::{ColorSource, IDLE_LEVEL, Reaction, ReactionFrame};
 pub use transport::DeviceNode;
