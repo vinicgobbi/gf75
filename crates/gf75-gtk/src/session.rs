@@ -23,12 +23,38 @@ pub enum Request {
 }
 
 /// Se o app inicia com a sessão. Fora do Flatpak vale o arquivo, que também
-/// pode ser removido por outros programas.
+/// pode ser removido por outros programas. Um arquivo que aponta para um
+/// programa que não existe mais é ignorado pela sessão, e aqui também.
 pub fn autostart_enabled(preferences: &Preferences) -> bool {
     if ashpd::is_sandboxed() {
         preferences.autostart()
     } else {
-        autostart_file().exists()
+        registered_program(&autostart_file()).is_some_and(|program| program.exists())
+    }
+}
+
+/// Se o app mudou de lugar (reinstalado em outra pasta, por exemplo), o
+/// arquivo de início automático passa a apontar para o lugar atual. Um
+/// arquivo cujo programa ainda existe fica como está.
+pub fn repair_autostart() {
+    if ashpd::is_sandboxed() {
+        return;
+    }
+    let result = std::env::current_exe()
+        .map_err(|error| error.to_string())
+        .and_then(|current| repair(&autostart_file(), &current));
+    if let Err(error) = result {
+        glib::g_warning!(
+            "gf75",
+            "Não foi possível corrigir o início automático: {error}"
+        );
+    }
+}
+
+fn repair(file: &Path, current: &Path) -> Result<(), String> {
+    match registered_program(file) {
+        Some(program) if !program.exists() => create_autostart(file, current),
+        _ => Ok(()),
     }
 }
 
@@ -112,6 +138,16 @@ fn autostart_file() -> PathBuf {
         .join(format!("{APP_ID}.desktop"))
 }
 
+/// O programa que o arquivo de início automático abre, se o arquivo existe.
+fn registered_program(file: &Path) -> Option<PathBuf> {
+    let entry = glib::KeyFile::new();
+    entry.load_from_file(file, glib::KeyFileFlags::NONE).ok()?;
+    entry
+        .string("Desktop Entry", "TryExec")
+        .ok()
+        .map(|program| PathBuf::from(program.as_str()))
+}
+
 fn create_autostart(file: &Path, program: &Path) -> Result<(), String> {
     let program = program
         .to_str()
@@ -173,10 +209,41 @@ mod tests {
         let get = |key| entry.string("Desktop Entry", key).unwrap();
         assert_eq!(get("Exec"), "\"/opt/meu app/gf75\" --background");
         assert_eq!(get("TryExec"), "/opt/meu app/gf75");
+        assert_eq!(
+            registered_program(&file),
+            Some(PathBuf::from("/opt/meu app/gf75"))
+        );
 
         remove_autostart(&file).unwrap();
         assert!(!file.exists());
         remove_autostart(&file).expect("remover de novo não é erro");
+        assert_eq!(registered_program(&file), None);
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn corrige_o_programa_que_mudou_de_lugar() {
+        let directory = std::env::temp_dir().join(format!("gf75-reparo-{}", std::process::id()));
+        let file = directory.join("autostart/teste.desktop");
+        let current = std::env::current_exe().unwrap();
+
+        repair(&file, &current).unwrap();
+        assert!(!file.exists(), "sem arquivo, nada é criado");
+
+        create_autostart(&file, Path::new("/caminho/que/nao/existe/gf75")).unwrap();
+        repair(&file, &current).unwrap();
+        assert_eq!(registered_program(&file), Some(current.clone()));
+
+        let other = directory.join("outro-gf75");
+        std::fs::write(&other, "").unwrap();
+        create_autostart(&file, &other).unwrap();
+        repair(&file, &current).unwrap();
+        assert_eq!(
+            registered_program(&file),
+            Some(other),
+            "programa existente fica"
+        );
+
         std::fs::remove_dir_all(directory).unwrap();
     }
 
