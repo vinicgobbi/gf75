@@ -13,7 +13,8 @@ use std::time::{Duration, Instant};
 
 use gf75_core::{
     Change, Connection, DEFAULT_FRAME_RATE, DIRECT_RELEASE_TIME, DeviceNode, DirectFrame, Error,
-    Keyboard, Layout, Lighting, ReactionEngine, ReactionSettings, Rgb, SleepWatcher,
+    Frame, Keyboard, Layout, Lighting, ReactionEngine, ReactionFrame, ReactionSettings, Rgb,
+    SleepWatcher,
 };
 
 use crate::i18n::describe;
@@ -73,8 +74,14 @@ pub struct Worker {
 }
 
 impl Worker {
-    /// `on_status` é chamada na thread do teclado.
-    pub fn start(settings: ReactionSettings, on_status: impl Fn(Status) + Send + 'static) -> Self {
+    /// `on_status` e `on_frame` são chamadas na thread do teclado. `on_frame`
+    /// recebe cada quadro da reação enviado ao teclado, para a prévia, e `None`
+    /// quando a reação para de enviar.
+    pub fn start(
+        settings: ReactionSettings,
+        on_status: impl Fn(Status) + Send + 'static,
+        on_frame: impl Fn(Option<Frame>) + Send + 'static,
+    ) -> Self {
         let (sender, events) = mpsc::channel();
         let (connections, sleeps) = (sender.clone(), sender.clone());
         let writes = Arc::new(AtomicUsize::new(0));
@@ -93,6 +100,7 @@ impl Worker {
                 &mut engine,
                 &pending,
                 on_status,
+                on_frame,
             );
         });
         Self {
@@ -170,7 +178,7 @@ trait Reactor {
     fn set_cable(&mut self, cable: bool);
     fn set_asleep(&mut self, asleep: bool);
     fn is_running(&self) -> bool;
-    fn tick(&mut self, now: Instant) -> Option<DirectFrame>;
+    fn tick(&mut self, now: Instant) -> Option<ReactionFrame>;
 }
 
 impl Reactor for ReactionEngine {
@@ -194,8 +202,8 @@ impl Reactor for ReactionEngine {
         ReactionEngine::is_running(self)
     }
 
-    fn tick(&mut self, now: Instant) -> Option<DirectFrame> {
-        ReactionEngine::tick(self, now).map(|frame| frame.direct())
+    fn tick(&mut self, now: Instant) -> Option<ReactionFrame> {
+        ReactionEngine::tick(self, now)
     }
 }
 
@@ -261,6 +269,7 @@ fn serve(
     reactor: &mut impl Reactor,
     writes: &AtomicUsize,
     on_status: impl Fn(Status),
+    on_frame: impl Fn(Option<Frame>),
 ) {
     let mut connection = Connection::Disconnected;
     // Gravação esperando o modo direto soltar os LEDs, e quantos pedidos ela junta.
@@ -377,18 +386,24 @@ fn serve(
             match frame {
                 Some(frame) if frame_retry.is_none_or(|at| now >= at) => {
                     sending = true;
-                    frame_retry = device.send_frame(&frame).err().map(|_| now + FRAME_RETRY);
+                    frame_retry = device
+                        .send_frame(&frame.direct())
+                        .err()
+                        .map(|_| now + FRAME_RETRY);
+                    on_frame(Some(frame.preview()));
                 }
                 Some(_) => {}
                 None => {
                     if sending {
                         device.stop_frames();
+                        on_frame(None);
                     }
                     sending = false;
                 }
             }
         } else if !reactor.is_running() && sending {
             device.stop_frames();
+            on_frame(None);
             sending = false;
         }
     }
@@ -592,9 +607,14 @@ mod tests {
             self.on && self.cable && !self.asleep
         }
 
-        fn tick(&mut self, _: Instant) -> Option<DirectFrame> {
+        fn tick(&mut self, _: Instant) -> Option<ReactionFrame> {
+            let reaction = gf75_core::Reaction::new(
+                &Layout::f75(),
+                gf75_core::ColorSource::System,
+                self.accent.unwrap_or(BLUE),
+            );
             self.is_running()
-                .then(|| DirectFrame::solid(self.accent.unwrap_or(BLUE)))
+                .then(|| reaction.frame(&gf75_core::Levels::default()))
         }
     }
 
@@ -617,9 +637,14 @@ mod tests {
         }
         drop(sender);
         let statuses = RefCell::new(Vec::new());
-        serve(&events, device, reactor, &writes, |status| {
-            statuses.borrow_mut().push(status)
-        });
+        serve(
+            &events,
+            device,
+            reactor,
+            &writes,
+            |status| statuses.borrow_mut().push(status),
+            |_| {},
+        );
         assert_eq!(writes.into_inner(), 0, "pedido de gravação ainda pendente");
         statuses.into_inner()
     }
@@ -629,6 +654,8 @@ mod tests {
         worker: Worker,
         operations: Receiver<&'static str>,
         statuses: Receiver<Status>,
+        /// Se cada aviso à prévia trazia um quadro.
+        previews: Receiver<bool>,
         holding: Arc<AtomicBool>,
         serving: thread::JoinHandle<Fake>,
     }
@@ -638,6 +665,7 @@ mod tests {
             let (events, received) = mpsc::channel();
             let (signal, operations) = mpsc::channel();
             let (report, statuses) = mpsc::channel();
+            let (frames, previews) = mpsc::channel();
             let holding = Arc::new(AtomicBool::new(false));
             let writes = Arc::new(AtomicUsize::new(0));
             let mut device = Fake {
@@ -647,15 +675,25 @@ mod tests {
             };
             let pending = writes.clone();
             let serving = thread::spawn(move || {
-                serve(&received, &mut device, &mut reactor, &pending, |status| {
-                    let _ = report.send(status);
-                });
+                serve(
+                    &received,
+                    &mut device,
+                    &mut reactor,
+                    &pending,
+                    |status| {
+                        let _ = report.send(status);
+                    },
+                    |frame| {
+                        let _ = frames.send(frame.is_some());
+                    },
+                );
                 device
             });
             Self {
                 worker: Worker { events, writes },
                 operations,
                 statuses,
+                previews,
                 holding,
                 serving,
             }
@@ -729,6 +767,7 @@ mod tests {
                 &mut Fake::default(),
                 &mut FakeReactor::default(),
                 &writes,
+                |_| {},
                 |_| {},
             );
         });
@@ -978,6 +1017,11 @@ mod tests {
         live.expect("stop");
         live.send(Event::Sleep(false));
         live.expect("frame");
+
+        // A prévia recebe os quadros e o aviso de que pararam.
+        let previews: Vec<bool> = live.previews.try_iter().collect();
+        assert!(previews.contains(&true));
+        assert!(previews.contains(&false), "{previews:?}");
 
         // Desconectar também para; reconectar retoma, com uma nova leitura antes.
         live.send(Event::Connection(Connection::Disconnected));

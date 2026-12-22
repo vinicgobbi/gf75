@@ -6,6 +6,7 @@ mod dialog;
 mod i18n;
 mod preferences;
 mod preview;
+mod reaction;
 mod session;
 mod window;
 mod worker;

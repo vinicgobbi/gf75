@@ -70,9 +70,10 @@ fn run(seconds: u64) -> Result<()> {
             .collect();
         write!(
             stdout,
-            "\r{rate:>9}  {} {:>6.1} dBFS  {}  {}",
+            "\r{rate:>9}  {} {:>6.1} dBFS  pulso {}  {}  {}",
             bar(levels.intensity, BAR),
             levels.rms_db.max(-99.0),
+            bar(levels.pulse, 10),
             bands.join("  "),
             if levels.silent {
                 "silêncio"

@@ -7,9 +7,11 @@
 
 use crate::{Accuracy, DirectFrame, Frame, Layout, Led, Levels, Rgb};
 
-/// Brilho em silêncio e piso do brilho com som. Mantém o teclado aceso, de leve,
-/// para a reação não parecer o teclado desligado.
-pub const IDLE_LEVEL: f32 = 0.15;
+/// Brilho percebido em silêncio e piso do brilho com som. Mantém o teclado aceso,
+/// de leve, para a reação não parecer o teclado desligado.
+const IDLE_BRIGHTNESS: f32 = 0.4;
+/// Brilho em silêncio, já como luz no [`Led::level`].
+pub const IDLE_LEVEL: f32 = IDLE_BRIGHTNESS * IDLE_BRIGHTNESS;
 
 /// De onde vem a cor da reação.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -120,14 +122,18 @@ impl Reaction {
         }
     }
 
-    /// Quadro para os níveis atuais. Em silêncio, o quadro é sempre o mesmo, no
+    /// Quadro para os níveis atuais. O brilho segue o [`Levels::pulse`], que varia
+    /// com a música em qualquer volume. Em silêncio, o quadro é sempre o mesmo, no
     /// [`IDLE_LEVEL`], para o teclado não piscar com ruído.
     pub fn frame(&self, levels: &Levels) -> ReactionFrame {
-        let level = if levels.silent {
-            IDLE_LEVEL
+        let brightness = if levels.silent {
+            IDLE_BRIGHTNESS
         } else {
-            IDLE_LEVEL + (1.0 - IDLE_LEVEL) * levels.intensity.clamp(0.0, 1.0)
+            IDLE_BRIGHTNESS + (1.0 - IDLE_BRIGHTNESS) * levels.pulse.clamp(0.0, 1.0)
         };
+        // O olho percebe a luz com um expoente perto de 2: sem a curva, metade do
+        // brilho pareceria quase o máximo nos LEDs.
+        let level = brightness * brightness;
         ReactionFrame {
             leds: self
                 .colors
@@ -187,10 +193,11 @@ mod tests {
     const BLUE: Rgb = Rgb::new(0x00, 0x00, 0xff);
     const GREEN: Rgb = Rgb::new(0x00, 0xff, 0x00);
 
-    fn levels(intensity: f32, silent: bool) -> Levels {
+    fn levels(pulse: f32, silent: bool) -> Levels {
         Levels {
-            intensity,
-            bands: [intensity; 3],
+            intensity: pulse,
+            pulse,
+            bands: [pulse; 3],
             rms_db: if silent { -70.0 } else { -10.0 },
             silent,
         }
@@ -266,15 +273,17 @@ mod tests {
     }
 
     #[test]
-    fn brilho_acompanha_a_intensidade() {
+    fn brilho_acompanha_o_pulso() {
         let layout = Layout::f75();
         let reaction = Reaction::new(&layout, ColorSource::Custom(RED), ACCENT);
-        let level = |intensity| reaction.frame(&levels(intensity, false)).leds()[0].level;
+        let level = |pulse| reaction.frame(&levels(pulse, false)).leds()[0].level;
 
         assert_eq!(level(0.0), IDLE_LEVEL);
         assert_eq!(level(1.0), 1.0);
         assert!(level(0.25) < level(0.5) && level(0.5) < level(0.75));
         assert_eq!(level(2.0), 1.0);
+        // Com a curva de percepção, metade do pulso fica bem abaixo da metade da luz.
+        assert!(level(0.5) < 0.5, "{}", level(0.5));
     }
 
     #[test]
@@ -330,7 +339,7 @@ mod tests {
             .key("esc")
             .and_then(|key| key.led)
             .expect("esc tem LED");
-        assert_eq!(direct.colors()[usize::from(led)], Rgb::new(30, 15, 0));
+        assert_eq!(direct.colors()[usize::from(led)], Rgb::new(32, 16, 0));
     }
 
     #[test]
