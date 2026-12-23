@@ -3,7 +3,7 @@
 //! Janela com o teclado reconhecido, a revisão dele e o que está limitado.
 
 use adw::prelude::*;
-use gf75_core::Revision;
+use gf75_core::{KnobMode, Revision, States, System};
 
 use crate::i18n::{describe_mismatch, tr};
 use crate::worker::Status;
@@ -31,6 +31,10 @@ struct Summary {
     model: &'static str,
     connection: &'static str,
     revision: Option<String>,
+    /// Só os conhecidos, e só com o teclado lido.
+    system: Option<&'static str>,
+    win: Option<&'static str>,
+    knob: Option<&'static str>,
     notice: Option<Notice>,
     /// O atalho é do F75: não vale para um teclado de outro modelo.
     reset: bool,
@@ -45,7 +49,7 @@ struct Notice {
 }
 
 impl Summary {
-    fn new(status: &Status, revision: Option<&Revision>) -> Self {
+    fn new(status: &Status, revision: Option<&Revision>, states: States) -> Self {
         let cable = tr("USB cable", "Cabo USB");
         let only_cable = tr(
             "Identified only over the USB cable",
@@ -70,6 +74,9 @@ impl Summary {
                 model,
                 connection,
                 revision: revision.map(usb),
+                system: None,
+                win: None,
+                knob: None,
                 notice: Some(Notice {
                     title: tr("Keyboard Not Recognized", "Teclado não reconhecido"),
                     text: format!(
@@ -86,9 +93,32 @@ impl Summary {
                 reset: false,
             };
         }
+        let states = match status {
+            Status::Ready(_) => states,
+            _ => States::default(),
+        };
         Self {
             model,
             connection,
+            system: states.system.map(|system| match system {
+                System::Windows => "Windows",
+                System::Android => "Android",
+                System::Mac => "Mac",
+            }),
+            win: states.win_locked.map(|locked| {
+                if locked {
+                    tr("Locked", "Travada")
+                } else {
+                    tr("Unlocked", "Livre")
+                }
+            }),
+            knob: states.knob.map(|knob| match knob {
+                KnobMode::Office => tr("Office, changes the volume", "Escritório, muda o volume"),
+                KnobMode::Game => tr(
+                    "Gaming, changes the brightness",
+                    "Jogo, muda o brilho das teclas",
+                ),
+            }),
             revision: revision.map(|revision| {
                 let tested = if revision.known {
                     tr("tested", "testada")
@@ -125,6 +155,11 @@ pub struct Details {
     model: adw::ActionRow,
     connection: adw::ActionRow,
     revision: adw::ActionRow,
+    states: adw::PreferencesGroup,
+    pub system: adw::ActionRow,
+    win: adw::ActionRow,
+    knob: adw::ActionRow,
+    pub refresh: gtk::Button,
     notice: adw::PreferencesGroup,
     text: gtk::Label,
     link: adw::PreferencesGroup,
@@ -148,6 +183,45 @@ impl Details {
         keyboard.add(&model);
         keyboard.add(&connection);
         keyboard.add(&revision);
+
+        let state = |title, shortcut| {
+            let row = row(title);
+            let hint = gtk::Label::builder()
+                .label(shortcut)
+                .css_classes(["dim-label", "caption"])
+                .build();
+            row.add_suffix(&hint);
+            row
+        };
+        let system = state(
+            tr("System", "Sistema"),
+            tr("Fn + W, Q or E", "Fn + W, Q ou E"),
+        );
+        let win = state(tr("Win Key", "Tecla Win"), "Fn + Win");
+        let knob = state(
+            tr("Knob Mode", "Modo do knob"),
+            tr("Hold for 3 to 5 s", "Segurar por 3 a 5 s"),
+        );
+        let refresh = gtk::Button::builder()
+            .icon_name("view-refresh-symbolic")
+            .valign(gtk::Align::Center)
+            .css_classes(["flat"])
+            .build();
+        // Com `action_name`, o GTK reativaria o botão durante a reação ao áudio.
+        refresh.connect_clicked(|button| {
+            let _ = button.activate_action("win.refresh", None);
+        });
+        let states = adw::PreferencesGroup::builder()
+            .title(tr("Keyboard State", "Estado do teclado"))
+            .description(tr(
+                "Can only be changed on the keyboard itself",
+                "Só pode ser mudado no próprio teclado",
+            ))
+            .header_suffix(&refresh)
+            .build();
+        states.add(&system);
+        states.add(&win);
+        states.add(&knob);
 
         // Um rótulo, e não a descrição do grupo, que interpretaria marcação no
         // nome informado pelo teclado.
@@ -173,6 +247,7 @@ impl Details {
 
         let page = adw::PreferencesPage::new();
         page.add(&keyboard);
+        page.add(&states);
         page.add(&notice);
         page.add(&link);
         let reset = adw::PreferencesGroup::builder()
@@ -188,6 +263,11 @@ impl Details {
             model,
             connection,
             revision,
+            states,
+            system,
+            win,
+            knob,
+            refresh,
             notice,
             text,
             link,
@@ -195,8 +275,32 @@ impl Details {
         }
     }
 
-    pub fn show(&self, status: &Status, revision: Option<&Revision>) {
-        let summary = Summary::new(status, revision);
+    /// Com a reação ao áudio nos LEDs, o teclado não é lido.
+    pub fn set_reacting(&self, reacting: bool) {
+        self.refresh.set_sensitive(!reacting);
+        self.refresh.set_tooltip_text(Some(if reacting {
+            tr(
+                "Not updated while the audio reaction controls the LEDs",
+                "Sem atualização enquanto a reação ao áudio controla os LEDs",
+            )
+        } else {
+            tr("Refresh", "Atualizar")
+        }));
+    }
+
+    pub fn show(&self, status: &Status, revision: Option<&Revision>, states: States) {
+        let summary = Summary::new(status, revision, states);
+        let rows = [
+            (&self.system, summary.system),
+            (&self.win, summary.win),
+            (&self.knob, summary.knob),
+        ];
+        self.states
+            .set_visible(rows.iter().any(|(_, value)| value.is_some()));
+        for (row, value) in rows {
+            row.set_visible(value.is_some());
+            row.set_subtitle(value.unwrap_or_default());
+        }
         self.model.set_subtitle(summary.model);
         self.connection.set_subtitle(summary.connection);
         self.revision.set_visible(summary.revision.is_some());
@@ -227,10 +331,33 @@ mod tests {
         }
     }
 
+    const KNOWN: States = States {
+        system: Some(System::Mac),
+        win_locked: Some(true),
+        knob: Some(KnobMode::Game),
+    };
+
+    #[test]
+    fn mostra_so_os_estados_conhecidos() {
+        let ready = Status::Ready(Lighting::fallback());
+        let summary = Summary::new(&ready, None, KNOWN);
+        assert_eq!(summary.system, Some("Mac"));
+        assert!(summary.win.is_some() && summary.knob.is_some());
+        let partial = States {
+            knob: None,
+            ..KNOWN
+        };
+        assert_eq!(Summary::new(&ready, None, partial).knob, None);
+    }
+
     #[test]
     fn so_confirma_o_modelo_depois_da_leitura() {
         let tested = revision(Some("1100"), true);
-        let ready = Summary::new(&Status::Ready(Lighting::fallback()), Some(&tested));
+        let ready = Summary::new(
+            &Status::Ready(Lighting::fallback()),
+            Some(&tested),
+            States::default(),
+        );
         assert_eq!(ready.model, "Epomaker x Aula F75");
         assert!(ready.revision.unwrap().starts_with("1100 ("));
         assert_eq!(ready.notice, None);
@@ -243,10 +370,14 @@ mod tests {
             Status::Bluetooth,
             Status::Disconnected,
         ] {
-            let summary = Summary::new(&status, None);
+            let summary = Summary::new(&status, None, KNOWN);
             assert_ne!(summary.model, ready.model, "{status:?}");
             assert_eq!(summary.revision, None);
             assert_eq!(summary.notice, None);
+            assert_eq!(
+                (summary.system, summary.win, summary.knob),
+                (None, None, None)
+            );
         }
     }
 
@@ -255,7 +386,7 @@ mod tests {
         for usb in [None, Some("1200")] {
             let found = revision(usb, false);
             let status = Status::Ready(Lighting::fallback());
-            let summary = Summary::new(&status, Some(&found));
+            let summary = Summary::new(&status, Some(&found), States::default());
             assert!(summary.revision.is_some());
             assert!(summary.notice.unwrap().report);
         }
@@ -266,7 +397,8 @@ mod tests {
     fn teclado_nao_reconhecido_mostra_o_motivo() {
         let found = revision(Some("1100"), true);
         let mismatch = Mismatch::Product(Some("Outro".into()));
-        let summary = Summary::new(&Status::Unrecognized(mismatch), Some(&found));
+        let summary = Summary::new(&Status::Unrecognized(mismatch), Some(&found), KNOWN);
+        assert_eq!(summary.system, None);
         assert_eq!(summary.revision.as_deref(), Some("1100"));
         assert!(!summary.reset, "o atalho é do F75");
         let notice = summary.notice.unwrap();

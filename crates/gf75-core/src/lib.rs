@@ -24,6 +24,7 @@ mod preview;
 mod protocol;
 mod reaction;
 mod sleep;
+mod states;
 mod transport;
 
 pub use audio::{Analyzer, AudioError, AudioSource, BANDS, Capture, Levels, SILENCE_DB, SPECTRUM};
@@ -47,4 +48,5 @@ pub use preview::{Accuracy, Frame, Led, Scene, StaticScene};
 pub use protocol::{Config, DirectFrame, Palette, ReadCommand, Signature, WriteCommand};
 pub use reaction::{ColorSource, IDLE_LEVEL, Reaction, ReactionEffect, ReactionFrame};
 pub use sleep::SleepWatcher;
+pub use states::{KnobMode, States, System};
 pub use transport::DeviceNode;

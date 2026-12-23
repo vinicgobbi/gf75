@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 use gf75_core::{
     Change, Connection, DEFAULT_FRAME_RATE, DIRECT_RELEASE_TIME, DeviceNode, DirectFrame, Error,
     Frame, Keyboard, Layout, Lighting, Mismatch, ReactionEngine, ReactionFrame, ReactionSettings,
-    Revision, Rgb, SleepWatcher,
+    Revision, Rgb, SleepWatcher, States,
 };
 
 use crate::i18n::describe;
@@ -53,6 +53,9 @@ pub enum Status {
     /// Revisão do teclado no cabo, ou `None` se ele não corresponde ao F75. Vem dos
     /// dados do sistema, antes da leitura, e não substitui a situação atual.
     Revision(Option<Revision>),
+    /// Estados trocados no próprio teclado, quando mudam. Também não substitui a
+    /// situação atual, que vem em seguida.
+    States(States),
 }
 
 enum Event {
@@ -166,7 +169,7 @@ impl Worker {
 
 /// Acesso ao teclado, substituível nos testes.
 trait Device {
-    fn read(&mut self) -> Result<Lighting, Error>;
+    fn read(&mut self) -> Result<(Lighting, States), Error>;
     fn apply(&mut self, change: &Change) -> Result<(), Error>;
     fn send_frame(&mut self, frame: &DirectFrame) -> Result<(), Error>;
     /// Para os quadros. O teclado volta sozinho ao efeito nativo.
@@ -230,8 +233,8 @@ impl Cable {
 }
 
 impl Device for Cable {
-    fn read(&mut self) -> Result<Lighting, Error> {
-        retry(OPEN_INTERVAL, || Self::open()?.lighting())
+    fn read(&mut self) -> Result<(Lighting, States), Error> {
+        retry(OPEN_INTERVAL, || Self::open()?.lighting_and_states())
     }
 
     fn apply(&mut self, change: &Change) -> Result<(), Error> {
@@ -292,6 +295,7 @@ fn serve(
     let mut frame_retry: Option<Instant> = None;
     let mut queued: Option<Event> = None;
     let mut revision: Option<Revision> = None;
+    let mut states = States::default();
     loop {
         let first = match queued.take() {
             Some(event) => Some(event),
@@ -402,7 +406,17 @@ fn serve(
         // Com mais pedidos na fila, o estado de agora já estaria desatualizado.
         queued = events.try_recv().ok();
         if queued.is_none() && had_events && !device.holds_leds() {
-            on_status(status(connection, || device.read()));
+            let mut found = States::default();
+            let current = status(connection, || {
+                let (lighting, states) = device.read()?;
+                found = states;
+                Ok(lighting)
+            });
+            if found != states {
+                states = found;
+                on_status(Status::States(states));
+            }
+            on_status(current);
         }
 
         // A leitura ao conectar vem antes do primeiro quadro.
@@ -576,6 +590,7 @@ mod tests {
         holding: Arc<AtomicBool>,
         /// Revisão em que a reação não foi testada.
         untested: bool,
+        states: States,
         /// Avisa o teste de cada operação, para ele esperar sem pausas fixas.
         signal: Option<Sender<&'static str>>,
     }
@@ -590,10 +605,10 @@ mod tests {
     }
 
     impl Device for Fake {
-        fn read(&mut self) -> Result<Lighting, Error> {
+        fn read(&mut self) -> Result<(Lighting, States), Error> {
             self.reads += 1;
             self.note("read");
-            Ok(LIGHTING)
+            Ok((LIGHTING, self.states))
         }
 
         fn apply(&mut self, change: &Change) -> Result<(), Error> {
@@ -822,6 +837,22 @@ mod tests {
         assert_eq!(device.frames, 0);
         assert_eq!(device.applied, [COLOR]);
         assert_eq!(statuses, connected(false));
+    }
+
+    #[test]
+    fn os_estados_sao_avisados_antes_da_situacao_e_so_ao_mudar() {
+        let states = States {
+            win_locked: Some(true),
+            ..States::default()
+        };
+        let mut device = Fake {
+            states,
+            ..Fake::default()
+        };
+        let [revision, reading, ready] = connected(true);
+        let statuses = run(&mut device, vec![Event::Connection(Connection::Cable)]);
+        assert_eq!(statuses, [revision, reading, Status::States(states), ready]);
+        assert_eq!(device.reads, 1);
     }
 
     #[test]

@@ -375,6 +375,47 @@ Teste no teclado de referência: ao trocar pelo próprio teclado do efeito 6
 O bloco também guarda opções sem relação com o GF75, como suspensão e função do
 botão giratório. **Todos os outros bytes devem ser preservados.**
 
+### Estados do teclado
+
+Teste feito pelo mantenedor em 2026-12-23, no teclado de referência, pelo cabo
+([#55](https://github.com/vinicgobbi/gf75/issues/55)). A troca foi feita no próprio
+teclado, e a configuração foi lida com o `0x84` antes e depois. Cada ida e volta foi
+repetida duas vezes, e só o byte indicado mudou.
+
+| Estado | Como trocar | Posição | Valores | Confiança |
+|---|---|---|---|---|
+| Sistema | `Fn + W`, `Fn + Q` ou `Fn + E` | 27 | `0` Windows, `1` Android, `2` Mac | Observado |
+| Trava da tecla Win | `Fn + Win` | 15 | `0` livre, `1` travada | Observado |
+| Modo do knob | Segurar o knob por 3 a 5 s | 26 | `0` escritório (volume), `1` jogo (brilho) | Observado |
+| Bateria e carga | | | **Não disponível** pelo cabo com os comandos permitidos | |
+
+- O app mostra esses estados nos detalhes do teclado, só na revisão testada e só com um
+  valor desta tabela. Eles vêm da leitura que o app já fazia.
+  O mantenedor conferiu no teclado, em 2026-12-23, que a janela acompanha as trocas e
+  que a digitação e a reação ao áudio continuam normais
+  ([#56](https://github.com/vinicgobbi/gf75/issues/56)).
+- O GF75 só pode ler esses bytes. Nenhuma gravação deles foi testada, e o `gf75-core` a
+  recusa.
+- O [driver online oficial][online] trata o byte 0 como o modo Mac. No teclado de
+  referência, ele não mudou com `Fn + E`. O [daschinmoy21][daschinmoy-fn] relata que o
+  valor `6` ali, por corrupção, desativou os atalhos com `Fn`.
+- O [manual][manual] cita uma luz no knob para indicar o modo. O teclado de referência
+  não tem essa luz.
+- Para a bateria, o driver online oficial usa o comando `0x87`, e só a mostra sem fio.
+  Ele nunca foi testado pelo projeto e **não deve ser enviado**.
+- O byte 18 mudou entre os backups (`01` e `02`), sem ligação com esses estados. A
+  função dele é desconhecida.
+- Depois da restauração com `Fn+Esc`, o knob estava no modo jogo (`1`).
+
+A ferramenta `estados` pede cada troca no próprio teclado e mostra o que mudou nos
+blocos. Ela não grava nada e não lê os reports de entrada, que também levam as teclas.
+Feche o app antes de usá-la:
+
+```sh
+cargo run -p gf75-core --example estados -- backups/ARQUIVO.txt todos
+cargo run -p gf75-core --example estados -- backups/ARQUIVO.txt sistema --executar
+```
+
 ## Paleta (512 bytes)
 
 Guarda as cores usadas pelos efeitos do firmware, não as cores de cada tecla.
@@ -878,6 +919,7 @@ uma máquina virtual, sem aceitar nenhuma atualização de firmware.
 [daschinmoy]: https://github.com/daschinmoy21/aula-f75-linux/blob/45f2b037aa2ac432b1fc0dd2e432112be5d735c6/docs/effect-colours.md
 [nithin]: https://github.com/Nithin1777/aula-f75-linux-control/blob/58215bcebaf82547f145b42c581a3d620234467f/aula_f75/hid_protocol.py
 [rrishi]: https://github.com/rrishi0309/f75-macos-app/blob/c03b8d99a799bee0c55f404d904cb67eec8ac7c1/Sources/F75/LightingHardware.swift
+[daschinmoy-fn]: https://github.com/daschinmoy21/aula-f75-linux/blob/45f2b037aa2ac432b1fc0dd2e432112be5d735c6/docs/fn-layer-fix.md
 [oem]: https://github.com/cloudglides/aula-f75-linux/blob/3387dcc7e3bc76c29b75519e728daadc3cd482a3/docs/PERKEY-AND-DONGLE-NOTES.md
 [aulamanager]: https://github.com/free-soldier28/Aula-Manager/blob/b98c0afad7ae57bbd4f073230c1ee1cb87006318/docs/PROTOCOL.md
 [online]: https://aulaiso.aulastar.com/

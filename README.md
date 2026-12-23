@@ -75,6 +75,9 @@ Detalhes em [audio.md](docs/audio.md).
   fixa, brilho e liga/desliga ficam liberados, até que alguém
   [relate e teste](docs/protocolo.md#relatar-uma-revisão-nova) a revisão. A do seu
   teclado aparece em **Detalhes do teclado**, no menu.
+- Os **Detalhes do teclado** também mostram o sistema escolhido (Windows, Android ou
+  Mac), a trava da tecla Win e o modo do knob. O app só mostra esses estados: a troca
+  é feita no próprio teclado.
 - Quatro efeitos (Ciclo de cores, Roda de cores, Cachoeira e Círculos de cores) usam
   cores próprias, que o app nunca altera. Neles, só há brilho e velocidade.
 - Três efeitos do teclado não acenderam nos testes e não são oferecidos.
@@ -282,7 +285,9 @@ not used.
 Lighting can only be changed over the USB cable. The 2.4 GHz receiver and Bluetooth are
 detected, but not controlled. The app never touches the firmware. Only USB revision
 `1100` of the keyboard has been tested: on any other, only solid color, brightness and
-on/off are available. **Keyboard Details**, in the menu, shows the revision of yours.
+on/off are available. **Keyboard Details**, in the menu, shows the revision of yours,
+along with the selected system (Windows, Android or Mac), the Win key lock and the knob
+mode. Those can only be changed on the keyboard itself.
 
 Download the `.deb` or `.rpm` package from the
 [releases](https://github.com/vinicgobbi/gf75/releases), install it, then reconnect the
