@@ -535,6 +535,35 @@ Ficam fora da lista:
 | 19 e 20 | O Aula-Manager relata que não existem |
 | 21 | Cores por tecla, na issue [#21](https://github.com/vinicgobbi/gf75/issues/21) |
 
+### Nomes no app
+
+O app usa os nomes do Aula-Hub, do fabricante, informados pelo mantenedor em
+2026-12-23, e a tradução deles. O número vem do [driver online oficial][online], que
+tem os mesmos nomes em chinês. A ligação entre as duas listas é uma dedução pela
+tradução, coerente com o que [apareceu no teclado](#resultado-da-validação).
+
+| Nº | Aula-Hub | Nome em português |
+|---|---|---|
+| 1 | Static | Estático |
+| 2 | Breathing | Respiração |
+| 3 | Dream Rainbow | Arco-íris dos sonhos |
+| 4 | Instant Trigger | Disparo instantâneo |
+| 5 | Rain Walk | Passeio na chuva |
+| 6 | Não oferece. O driver online chama de Rainbow wheel | Roda arco-íris |
+| 7 | Ripple Spread | Ondas expansivas |
+| 8 | Starry Sky | Céu estrelado |
+| 10 | Flowing Stream | Correnteza |
+| 11 | Drifting | À deriva |
+| 12 | Shadow Follow | Sombra que segue |
+| 13 | Sine Wave | Onda senoidal |
+| 15 | Rotating Windmill | Moinho giratório |
+| 16 | Colorful Waterfall | Cachoeira colorida |
+| 17 | Flower Bloom | Flor desabrochando |
+
+O Aula-Hub também não oferece o 9, o 14 e o 18, que não acenderam no teclado de
+referência. O item Custom é o de cores por tecla, na issue
+[#21](https://github.com/vinicgobbi/gf75/issues/21).
+
 ### Ajustes de cada efeito
 
 Cada efeito guarda os próprios ajustes, em um par de bytes da configuração:
