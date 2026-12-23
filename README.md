@@ -208,6 +208,25 @@ idiomas. Para testar o outro, encerre o app e execute `LANGUAGE=pt_BR gf75` ou
 versão do app, a distribuição e a mensagem mostrada. Para ver mais detalhes, feche o app
 com **Encerrar** e execute `G_MESSAGES_DEBUG=gf75 gf75` em um terminal.
 
+## Se algo der errado
+
+Se o teclado se comportar de forma estranha, siga esta ordem:
+
+1. Desconecte o cabo, espere alguns segundos e conecte de novo.
+2. Se não resolver, segure **Fn + Esc** por 3 segundos. Segundo o
+   [manual do F75](https://epomaker.com/cdn/shop/files/AULA_F75_Manual_56297d8c-b7f5-4fdf-aa17-c3e997b92a85.pdf),
+   isso volta o teclado à configuração de fábrica.
+
+Quem faz isso é o próprio teclado. O GF75 não participa: o atalho funciona com o app
+fechado, e o app nunca envia um comando de restauração.
+
+> **Atenção:** toda a configuração do teclado é perdida, não só a iluminação. Macros e
+> teclas remapeadas em outro programa podem ser apagadas.
+
+Depois, abra o app e aplique de novo a cor ou o efeito. O atalho foi testado no teclado
+de referência, que não tinha macros. Se 3 segundos não bastarem, segure um pouco mais:
+outro projeto relata 5.
+
 ## Desenvolvimento
 
 O trabalho é organizado em [milestones](https://github.com/vinicgobbi/gf75/milestones)
@@ -297,6 +316,25 @@ sudo udevadm control --reload
 > **Warning:** the keyboard uses the same interface for the lighting and for some of the
 > keys. With the rule installed, programs run by your user can read the keystrokes sent
 > through that channel.
+
+### If something goes wrong
+
+If the keyboard behaves strangely, follow this order:
+
+1. Disconnect the cable, wait a few seconds and connect it again.
+2. If that does not help, hold **Fn + Esc** for 3 seconds. According to the
+   [F75 manual](https://epomaker.com/cdn/shop/files/AULA_F75_Manual_56297d8c-b7f5-4fdf-aa17-c3e997b92a85.pdf),
+   this returns the keyboard to its factory settings.
+
+The keyboard does this by itself. GF75 takes no part in it: the shortcut works with the
+app closed, and the app never sends a reset command.
+
+> **Warning:** all of the keyboard's settings are lost, not only the lighting. Macros and
+> keys remapped in another program may be erased.
+
+Then open the app and apply the color or effect again. The shortcut was tested on the
+reference keyboard, which had no macros. If 3 seconds are not enough, hold it a little
+longer: another project reports 5.
 
 ### Report an untested revision
 

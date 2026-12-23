@@ -822,7 +822,7 @@ Depois de adotado o intervalo entre as mensagens, nenhuma resposta veio malforma
 
 Não foram testados:
 
-- Restauração de fábrica por `Fn+Esc`
+- Efeito da restauração por `Fn+Esc` sobre macros e remapeamentos
 - Gravação da paleta com os LEDs desligados
 - Persistência após um longo período sem energia
 - Outros teclados F75
@@ -836,9 +836,18 @@ Não foram testados:
 
 ### Recuperação
 
-A primeira tentativa deve ser restaurar o backup. O cloudglides relata que
-segurar `Fn+Esc` por cerca de 5 segundos restaura os padrões de fábrica. Isso não
-foi testado pelo projeto e pode apagar remapeamentos e macros.
+A primeira tentativa deve ser restaurar o backup. Se não bastar, segurar `Fn+Esc`
+volta o teclado à configuração de fábrica. Quem faz isso é o próprio teclado, sem
+nenhum comando do computador.
+
+| Ponto | Situação |
+|---|---|
+| O atalho restaura a configuração | **Observado** em 2026-12-23, pelo mantenedor. A cor e o efeito puderam ser aplicados de novo |
+| Tempo | O [manual oficial][manual] indica 3 s. O cloudglides relata 5 s |
+| Macros e remapeamentos | Hipótese: são apagados. O teclado testado não tinha macros |
+
+O GF75 não envia o comando `0x11`, que teria o mesmo efeito segundo o driver online
+oficial. Veja os [comandos fora do escopo](#comandos-fora-do-escopo).
 
 Se restar dúvida após a leitura, a alternativa é capturar o software oficial em
 uma máquina virtual, sem aceitar nenhuma atualização de firmware.
@@ -852,6 +861,7 @@ uma máquina virtual, sem aceitar nenhuma atualização de firmware.
 [oem]: https://github.com/cloudglides/aula-f75-linux/blob/3387dcc7e3bc76c29b75519e728daadc3cd482a3/docs/PERKEY-AND-DONGLE-NOTES.md
 [aulamanager]: https://github.com/free-soldier28/Aula-Manager/blob/b98c0afad7ae57bbd4f073230c1ee1cb87006318/docs/PROTOCOL.md
 [online]: https://aulaiso.aulastar.com/
+[manual]: https://epomaker.com/cdn/shop/files/AULA_F75_Manual_56297d8c-b7f5-4fdf-aa17-c3e997b92a85.pdf
 [mk75]: https://github.com/sazedur-siam/web-driver-mk75/issues/4
 [openrgb]: https://gitlab.com/CalcProgrammer1/OpenRGB/-/blob/a4d6ce27d8c031390cefa133e18d0257e3b898f2/Controllers/SinowealthController/SinowealthKeyboard10cController/SinowealthKeyboard10cDevices.cpp
 [openrgb-f99pro]: https://gitlab.com/CalcProgrammer1/OpenRGB/-/merge_requests/3882
