@@ -1,3 +1,28 @@
+## v0.5.0 (2026-12-23)
+
+### Novidades
+
+- **gtk**: escolhe a cor da reação como na iluminação
+- **core**: adiciona o multicolorido às fontes de cor da reação
+- **gtk**: adiciona a escolha do efeito da reação ao áudio
+- **core**: adiciona efeitos à reação ao áudio
+- **core**: adiciona o espectro em faixas à análise
+- **gtk**: adiciona a aba da reação ao áudio
+- **gtk**: envia os quadros da reação ao áudio pelo worker
+- **core**: adiciona a política e o motor da reação ao áudio
+- **core**: monta os quadros da reação a partir das fontes de cor
+- **core**: adiciona o detector de mídia tocando pelo MPRIS
+- **core**: adiciona captura e análise do áudio de saída
+- **core**: adiciona o mapa de LEDs do F75 ao layout
+- **core**: libera o envio do modo direto com ritmo controlado
+- **core**: adiciona o envio bloqueado de quadros do modo direto
+
+### Correções
+
+- **build**: inclui a licença do cookie-factory nos pacotes
+- **core**: trata a falta de amostras como silêncio na análise
+- **core**: faz o brilho da reação variar com a música
+
 ## v0.4.0 (2026-12-22)
 
 ### Novidades
