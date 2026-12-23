@@ -375,6 +375,32 @@ Teste no teclado de referência: ao trocar pelo próprio teclado do efeito 6
 O bloco também guarda opções sem relação com o GF75, como suspensão e função do
 botão giratório. **Todos os outros bytes devem ser preservados.**
 
+### Estados do teclado
+
+Investigação da issue [#55](https://github.com/vinicgobbi/gf75/issues/55), só com
+leituras já validadas. **São hipóteses, ainda sem teste no teclado de referência:**
+
+| Estado | Atalho no [manual][manual] | Posição | Origem da hipótese |
+|---|---|---|---|
+| Windows ou Mac | `Fn + W` ou `Fn + E` | 0: `1` no modo Mac | [Driver online oficial][online]. O [daschinmoy21][daschinmoy-fn] viu o valor `6`, por corrupção, agir como o modo Mac |
+| Android | `Fn + Q` | Desconhecida | Nenhuma fonte trata desse modo |
+| Trava da tecla Win | `Fn + Win`, só no modo Windows | 15: `1` com a trava | [Driver online oficial][online] |
+| Modo jogo ou escritório do knob | Segurar o knob por 3 a 5 s | 26 | O programa para Windows só grava o byte se a opção `WheelMode` existir, segundo a [análise estática][oem] do cloudglides, e ela não existe no F75 |
+| Bateria e carga | `Fn + B`, só sem fio | Fora do bloco | O driver online oficial usa o comando `0x87`, que **não deve ser enviado** |
+
+**Observado:** nos 19 backups do teclado de referência, os únicos bytes que mudaram
+fora da iluminação foram o 18 (`02` para `01`) e o 26 (`00` para `01`), depois da
+restauração com `Fn+Esc`. A função do 18 é desconhecida.
+
+A ferramenta `estados` pede cada troca no próprio teclado e mostra o que mudou nos
+blocos. Ela não grava nada e não lê os reports de entrada, que também levam as teclas.
+Feche o app antes de usá-la:
+
+```sh
+cargo run -p gf75-core --example estados -- backups/ARQUIVO.txt todos
+cargo run -p gf75-core --example estados -- backups/ARQUIVO.txt sistema --executar
+```
+
 ## Paleta (512 bytes)
 
 Guarda as cores usadas pelos efeitos do firmware, não as cores de cada tecla.
@@ -878,6 +904,7 @@ uma máquina virtual, sem aceitar nenhuma atualização de firmware.
 [daschinmoy]: https://github.com/daschinmoy21/aula-f75-linux/blob/45f2b037aa2ac432b1fc0dd2e432112be5d735c6/docs/effect-colours.md
 [nithin]: https://github.com/Nithin1777/aula-f75-linux-control/blob/58215bcebaf82547f145b42c581a3d620234467f/aula_f75/hid_protocol.py
 [rrishi]: https://github.com/rrishi0309/f75-macos-app/blob/c03b8d99a799bee0c55f404d904cb67eec8ac7c1/Sources/F75/LightingHardware.swift
+[daschinmoy-fn]: https://github.com/daschinmoy21/aula-f75-linux/blob/45f2b037aa2ac432b1fc0dd2e432112be5d735c6/docs/fn-layer-fix.md
 [oem]: https://github.com/cloudglides/aula-f75-linux/blob/3387dcc7e3bc76c29b75519e728daadc3cd482a3/docs/PERKEY-AND-DONGLE-NOTES.md
 [aulamanager]: https://github.com/free-soldier28/Aula-Manager/blob/b98c0afad7ae57bbd4f073230c1ee1cb87006318/docs/PROTOCOL.md
 [online]: https://aulaiso.aulastar.com/
