@@ -28,7 +28,7 @@ enviar ao teclado.
 O projeto ainda não fez capturas próprias do software oficial. As informações vêm
 da documentação e do código dos projetos abaixo, consultados em 2026-12-21, e do
 descritor HID do teclado de referência, lido do sistema sem abrir o dispositivo.
-O OpenRGB foi consultado em 2026-12-23.
+O OpenRGB e o driver online oficial foram consultados em 2026-12-23.
 
 | Fonte | Método declarado | Licença |
 |---|---|---|
@@ -40,6 +40,7 @@ O OpenRGB foi consultado em 2026-12-23.
 | [f75-macos-app][rrishi] | Projetos anteriores e testes no teclado | MIT |
 | [Aula-Manager][aulamanager] | Testes no teclado | MIT |
 | [sinowealth-kb-tool][skt] | Ferramenta de leitura e gravação de firmware | MIT |
+| [Driver online oficial][online] | Leitura do código da página, sem executá-la nem conectar o teclado | Proprietária |
 | [OpenRGB][openrgb] | Tabela de modelos com layout próprio para cada um | GPL-2.0-or-later |
 
 As fontes servem como referência de fatos. Nenhum código foi copiado, inclusive
@@ -78,9 +79,8 @@ O cabo do teclado de referência informa os dados abaixo, lidos do sysfs.
 | Revisão USB (`bcdDevice`) | `1100` |
 | Interfaces HID | 2, com descritores de 67 e 240 bytes |
 
-Os nomes são genéricos e não citam o F75. É **hipótese**, sem confirmação, que o
-`bcdDevice` mude entre versões de firmware
-([#50](https://github.com/vinicgobbi/gf75/issues/50)).
+Os nomes são genéricos e não citam o F75. Sobre o `bcdDevice`, veja a
+[versão de firmware](#versão-de-firmware).
 
 A ferramenta `identidade` mostra esses dados e os descritores completos. Ela lê só o
 sysfs: não abre o dispositivo, não envia nada e dispensa a regra udev.
@@ -102,8 +102,9 @@ O F75 também tem variantes. O keylux recebeu o relato de um "F75 Wired" com
 suportado**.
 
 O que diferencia os modelos é a resposta de 6 bytes ao comando `0x82`. O OpenRGB
-escolhe o modelo pelo último byte dela, e o software oficial compara os 6 bytes,
-segundo a [análise estática][oem] do cloudglides.
+escolhe o modelo pelo último byte dela. O driver online oficial compara os 6 bytes, e
+o programa oficial para Windows também, segundo a [análise estática][oem] do
+cloudglides.
 
 **Confirmado** no teclado de referência:
 
@@ -115,8 +116,10 @@ segundo a [análise estática][oem] do cloudglides.
 
 | Resposta | Modelo | Fonte | Confiança |
 |---|---|---|---|
-| final `a4` | Aula F99 | [OpenRGB][openrgb] | Médio |
-| final `0b` | Aula F87 Pro | [OpenRGB][openrgb] | Médio |
+| `03 00 00 00 03 5c` | Outro F75, com o ícone `AULA_F75_D` | [Driver online oficial][online] | Médio |
+| `03 00 00 00 00 a4` | Aula F99 | [Driver online oficial][online] e [OpenRGB][openrgb] | Médio |
+| `03 00 00 00 01 0b` | Aula F87, chamado de F87 Pro pelo OpenRGB | [Driver online oficial][online] e [OpenRGB][openrgb] | Médio |
+| `03 00 00 00 01 b4`, `b5` ou `97` | GravaStar Mercury K1, K1 LITE e K1 PRO | [Driver online oficial][online] | Médio |
 | final `a3` | Leobog Hi75C Pro | [OpenRGB][openrgb] | Médio |
 | final `20` ou `05` | Redragon K686 Eisa Pro | [OpenRGB][openrgb] | Médio |
 | final `be` | Kreo Swarm | [OpenRGB][openrgb] | Médio |
@@ -128,7 +131,12 @@ segundo a [análise estática][oem] do cloudglides.
 
 O GF75 só aceita a resposta confirmada, com os 6 bytes iguais. Todas as outras são
 recusadas, inclusive as das variantes do F75: nenhuma foi testada, e o layout ou os
-blocos podem ser diferentes.
+blocos podem ser diferentes. O `03 5c` pode ser a versão ISO alemã, que a Epomaker
+atende com o mesmo driver, mas isso é só uma dedução.
+
+Os dados do sysfs, sozinhos, não bastam: o [Lingbao MK75][mk75] informa os mesmos
+nomes, e o trecho publicado do descritor da interface 1 é igual ao do F75. Só o
+`bcdDevice` (`2008`) e a resposta ao `0x82` podem diferenciá-lo.
 
 ### Assinatura conferida pelo GF75
 
@@ -147,6 +155,41 @@ Se um passo falhar, os seguintes não são executados e nenhum outro comando é 
 
 O `bcdDevice` e os descritores completos identificam a **revisão**. Uma revisão fora
 do arquivo é informada como desconhecida, sem recusar o teclado.
+
+### Versão de firmware
+
+Pesquisa feita em 2026-12-23, sem enviar nada ao teclado
+([#50](https://github.com/vinicgobbi/gf75/issues/50)).
+
+**Não há comando confirmado para ler a versão de firmware do F75.** Os candidatos
+encontrados são de outros protocolos e continuam proibidos:
+
+| Candidato | O que se sabe | Decisão |
+|---|---|---|
+| `0x82` com subcomando `0x02` | O [driver online oficial][online] lê a versão com ele só no protocolo `kb_by_v3_wired`. O F75 usa o `kb_by_v2_wired`, cujo código não tem leitura de versão | **Proibido** |
+| `0x81` pelo report `0x05` | É o report do bootloader. Segundo o cloudglides, só outra família de teclados o usa, e no MK75 ele falha | **Proibido** |
+
+O `bcdDevice` é o único dado de versão que o teclado informa sem comandos:
+
+| Teclado | `bcdDevice` | Confiança |
+|---|---|---|
+| F75 de referência | `1100` | Observado |
+| [Lingbao MK75][mk75] | `2008` | Médio |
+| Teclado não identificado com `258a:010c` | `0700` | Baixo |
+
+- **Confirmado:** o valor lido no F75 de referência.
+- **Relatado:** ele muda entre teclados com o mesmo VID:PID.
+- **Hipótese:** ele muda entre versões de firmware do F75. Nenhum relato público com o
+  `bcdDevice` de outro F75 foi encontrado.
+
+Decisões:
+
+- O app mostra o valor como **"Revisão USB"**, nunca como versão de firmware.
+- Como o driver oficial não lê a versão do F75, uma captura do tráfego dele não
+  ajudaria e não será feita.
+- O `bcdDevice` e os descritores identificam a revisão. Se o fabricante mudar o
+  firmware sem mudar nenhum dos dois, o GF75 **não perceberá**. As outras proteções
+  continuam valendo: leitura prévia, trava de bytes e conferência da gravação.
 
 ### Interfaces HID
 
@@ -653,7 +696,8 @@ O GF75 não deve enviar nem solicitar esse report em nenhuma circunstância.
 | `0x05` | Gravar macros | Fora do escopo |
 | `0x06` | Gravar cores por tecla | Fora do MVP |
 | `0x0b`, `0x0d` | Tela e animações | Não se aplicam ao F75 |
-| `0x11` | Reiniciar | Efeito não avaliado |
+| `0x11` | Restaurar os padrões de fábrica, segundo o driver online oficial | Apaga a configuração |
+| `0x82` com subcomando `0x02` | Ler a versão de firmware em outro protocolo | Sem uso conhecido no F75 |
 | Demais valores | Desconhecida | O keylux relata que alguns comandos de leitura devolvem partes do firmware, e os de gravação correspondentes poderiam alterá-lo |
 
 ### Dongle 2.4 GHz
@@ -770,6 +814,8 @@ uma máquina virtual, sem aceitar nenhuma atualização de firmware.
 [rrishi]: https://github.com/rrishi0309/f75-macos-app/blob/c03b8d99a799bee0c55f404d904cb67eec8ac7c1/Sources/F75/LightingHardware.swift
 [oem]: https://github.com/cloudglides/aula-f75-linux/blob/3387dcc7e3bc76c29b75519e728daadc3cd482a3/docs/PERKEY-AND-DONGLE-NOTES.md
 [aulamanager]: https://github.com/free-soldier28/Aula-Manager/blob/b98c0afad7ae57bbd4f073230c1ee1cb87006318/docs/PROTOCOL.md
+[online]: https://aulaiso.aulastar.com/
+[mk75]: https://github.com/sazedur-siam/web-driver-mk75/issues/4
 [openrgb]: https://gitlab.com/CalcProgrammer1/OpenRGB/-/blob/a4d6ce27d8c031390cefa133e18d0257e3b898f2/Controllers/SinowealthController/SinowealthKeyboard10cController/SinowealthKeyboard10cDevices.cpp
 [openrgb-f99pro]: https://gitlab.com/CalcProgrammer1/OpenRGB/-/merge_requests/3882
 [skt]: https://github.com/carlossless/sinowealth-kb-tool/blob/8290646f382900d77cdbecd139e9669f07fd5d96/src/device_spec.rs
