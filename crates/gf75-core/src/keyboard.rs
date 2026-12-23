@@ -11,6 +11,7 @@ use crate::protocol::{
     WriteCommand,
 };
 use crate::protocol::{MULTICOLOR, Report};
+use crate::states::States;
 use crate::transport::{DeviceNode, HidTransport, Transport};
 use crate::{Effect, Error, Rgb};
 
@@ -433,6 +434,18 @@ impl Keyboard {
     pub fn lighting(&mut self) -> Result<Lighting, Error> {
         let snapshot = self.snapshot()?;
         Ok(self.visible(&snapshot))
+    }
+
+    /// A iluminação e os estados trocados no próprio teclado, na mesma leitura. Em
+    /// uma revisão não testada, os estados ficam vazios.
+    pub fn lighting_and_states(&mut self) -> Result<(Lighting, States), Error> {
+        let snapshot = self.snapshot()?;
+        let states = if self.revision.known {
+            States::read(&snapshot.config)
+        } else {
+            States::default()
+        };
+        Ok((self.visible(&snapshot), states))
     }
 
     fn visible(&self, snapshot: &Snapshot) -> Lighting {
@@ -1458,6 +1471,22 @@ mod tests {
         ));
         assert!(!keyboard.direct_mode_active());
         assert_eq!(commands(&sent), [0x82]);
+    }
+
+    #[test]
+    fn estados_vem_da_mesma_leitura_e_so_em_revisao_testada() {
+        let replies = || vec![config(9), config(9), palette(), palette()];
+        let (transport, sent) = simulate([vec![signature(0xcd)], replies(), replies()].concat());
+        let mut keyboard = identify(transport).unwrap();
+        keyboard.revision.known = true;
+        let (lighting, states) = keyboard.lighting_and_states().unwrap();
+        assert_eq!(lighting.mode, Mode::Fixed);
+        assert_eq!(states.win_locked, Some(false));
+        assert_eq!(commands(&sent), [0x82, 0x84, 0x84, 0x8a, 0x8a]);
+
+        keyboard.revision.known = false;
+        let (_, states) = keyboard.lighting_and_states().unwrap();
+        assert_eq!(states, States::default());
     }
 
     #[test]
