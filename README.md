@@ -71,7 +71,9 @@ Detalhes em [audio.md](docs/audio.md).
 
 - Funciona só com o Epomaker x Aula F75 (`258a:010c`). Outros modelos são recusados,
   mesmo os parecidos.
-- Foi testado em um único teclado.
+- Foi testado em um único teclado, de revisão USB `1100`. Em outras revisões, só cor
+  fixa, brilho e liga/desliga ficam liberados, até que alguém
+  [relate e teste](docs/protocolo.md#relatar-uma-revisão-nova) a revisão.
 - Quatro efeitos (Ciclo de cores, Roda de cores, Cachoeira e Círculos de cores) usam
   cores próprias, que o app nunca altera. Neles, só há brilho e velocidade.
 - Três efeitos do teclado não acenderam nos testes e não são oferecidos.
@@ -254,7 +256,9 @@ not used.
 ![Audio Reaction tab, with the Spectrum effect in red, purple and blue on the preview](data/screenshots/reaction.png)
 
 Lighting can only be changed over the USB cable. The 2.4 GHz receiver and Bluetooth are
-detected, but not controlled. The app never touches the firmware.
+detected, but not controlled. The app never touches the firmware. Only USB revision
+`1100` of the keyboard has been tested: on any other, only solid color, brightness and
+on/off are available.
 
 Download the `.deb` or `.rpm` package from the
 [releases](https://github.com/vinicgobbi/gf75/releases), install it, then reconnect the

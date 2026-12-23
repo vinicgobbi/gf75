@@ -154,7 +154,44 @@ programa. O `0x82` só lê, mas o pedido é enviado ao teclado, por isso ele fic
 Se um passo falhar, os seguintes não são executados e nenhum outro comando é enviado.
 
 O `bcdDevice` e os descritores completos identificam a **revisão**. Uma revisão fora
-do arquivo é informada como desconhecida, sem recusar o teclado.
+do arquivo não recusa o teclado, mas [limita os recursos](#revisões-testadas).
+
+### Revisões testadas
+
+| Revisão USB | Cor fixa, brilho e liga/desliga | Efeitos nativos | Modo direto | Testada em |
+|---|---|---|---|---|
+| `1100`, com os descritores do teclado de referência | Sim | [14 efeitos](#resultado-da-validação) | Sim | 2026-12-21 e 2026-12-22 |
+| Qualquer outra | Sim, sem teste | Não | Não | |
+
+O `gf75-core` impõe os limites, e não só a interface. Em uma revisão não testada:
+
+- Só podem mudar os bytes 9, 10, 58 e 59 da configuração e 21 a 23 da paleta. O byte
+  10 só aceita `0`, `1` ou o modo que já estava ativo.
+- Um efeito nativo já ativo é mantido até que se aplique uma cor ou se desligue a
+  iluminação. O app o trata como fora do seu controle.
+- Nenhum quadro do modo direto é enviado, e a reação ao áudio não começa.
+- A leitura prévia e a conferência depois da gravação continuam valendo.
+
+#### Relatar uma revisão nova
+
+Abra uma [issue](https://github.com/vinicgobbi/gf75/issues) com o modelo comprado, o
+layout (ANSI ou ISO) e o resultado deste comando, que só lê dados do sistema:
+
+```sh
+cargo run -p gf75-core --example identidade
+```
+
+Sem o código do projeto, este comando mostra ao menos a revisão. O `lsusb` escreve
+`1100` como `11.00`:
+
+```sh
+lsusb -v -d 258a:010c 2>/dev/null | grep bcdDevice
+```
+
+Os testes que gravam no teclado só devem ser feitos com orientação na issue, com
+backup e outro teclado à mão. São os de [gravação](#plano-de-validação), dos
+[efeitos](#como-validar-um-efeito) e do [modo direto](#como-validar). A revisão só
+entra em `data/devices/f75.toml`, com os recursos aprovados, depois deles.
 
 ### Versão de firmware
 
