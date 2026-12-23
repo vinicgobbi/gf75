@@ -26,6 +26,8 @@ pub struct Draft {
     last_style: Style,
     /// Cor que prevalece sobre a escolhida, como a cor do sistema.
     follow: Option<Rgb>,
+    /// O teclado conectado só aceita a cor fixa.
+    fixed_only: bool,
 }
 
 impl Default for Draft {
@@ -36,6 +38,7 @@ impl Default for Draft {
             edits: Change::default(),
             last_style: Style::Fixed,
             follow: None,
+            fixed_only: false,
         }
     }
 }
@@ -120,6 +123,13 @@ impl Draft {
     /// Cor que deve prevalecer sobre a escolhida, ou `None` para usar a escolhida.
     pub fn set_follow(&mut self, color: Option<Rgb>) {
         self.follow = color;
+        self.normalize();
+    }
+
+    /// Diz se os efeitos nativos podem ser aplicados. Sem eles, um efeito já
+    /// escolhido é descartado, com os ajustes que eram dele.
+    pub fn set_effects_allowed(&mut self, allowed: bool) {
+        self.fixed_only = !allowed;
         self.normalize();
     }
 
@@ -211,6 +221,16 @@ impl Draft {
         let Some(&applied) = self.base() else {
             return;
         };
+        if self.fixed_only {
+            self.last_style = Style::Fixed;
+            if matches!(self.edits.style, Some(Style::Effect(_))) {
+                // Ligar era parte da escolha do efeito; desligar vale sem ele.
+                self.edits = Change {
+                    power: self.edits.power.filter(|on| !on),
+                    ..Change::default()
+                };
+            }
+        }
         let applied_on = applied.mode != Mode::Off;
         let mut edits = self.edits;
         let on = edits.power.unwrap_or(applied_on);
@@ -557,6 +577,49 @@ mod tests {
         assert_eq!(draft.preview().unwrap().mode, Mode::Effect(effect(6)));
         draft.edit(|edits| edits.power = Some(false));
         assert!(!draft.is_dirty());
+    }
+
+    #[test]
+    fn sem_os_efeitos_so_a_cor_fixa_pode_ser_pedida() {
+        // O efeito escolhido sem o teclado cai ao conectar, com os ajustes dele.
+        let mut draft = Draft::new();
+        draft.set_known(effects(Mode::Effect(effect(6)), Some(RED)));
+        draft.edit(|edits| {
+            edits.style = style(5);
+            edits.power = Some(true);
+            edits.brightness = Some(2);
+        });
+        assert!(draft.is_dirty());
+        draft.set_effects_allowed(false);
+        draft.set_applied(effects(Mode::Other, Some(RED)));
+        assert!(!draft.is_dirty());
+
+        // Uma cor vale para a cor fixa.
+        draft.edit(|edits| edits.color = Some(BLUE));
+        assert_eq!(draft.pending().style, Some(Style::Fixed));
+        assert_eq!(draft.pending().color, Some(BLUE));
+        draft.discard();
+
+        // Religar não volta ao efeito visto antes, e a última escolha guardada
+        // com um efeito não é oferecida.
+        draft.set_applied(effects(Mode::Off, Some(RED)));
+        draft.edit(|edits| edits.power = Some(true));
+        assert_eq!(draft.pending().style, Some(Style::Fixed));
+        draft.set_edits(Change {
+            style: style(6),
+            power: Some(true),
+            ..Change::default()
+        });
+        assert!(!draft.is_dirty());
+
+        // Desligar continua valendo.
+        draft.set_applied(effects(Mode::Fixed, Some(RED)));
+        draft.set_edits(Change {
+            style: style(6),
+            power: Some(false),
+            ..Change::default()
+        });
+        assert_eq!(draft.edits().power, Some(false));
     }
 
     #[test]
