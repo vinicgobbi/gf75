@@ -49,8 +49,19 @@ impl fmt::Display for Mismatch {
 pub struct Revision {
     /// `bcdDevice`, como `1100`. Não há confirmação de que seja a versão de firmware.
     pub usb: Option<String>,
-    /// O `bcdDevice` e os descritores são os de uma revisão registrada.
+    /// O `bcdDevice` e os descritores são os de uma revisão testada.
     pub known: bool,
+    pub features: Features,
+}
+
+/// Recursos testados em uma revisão. Cor fixa, brilho e liga/desliga não dependem
+/// disso. O padrão é nenhum.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Features {
+    /// Efeitos nativos.
+    pub effects: bool,
+    /// Modo direto, usado pela reação ao áudio.
+    pub direct: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -80,8 +91,16 @@ struct Usb {
 #[serde(deny_unknown_fields)]
 struct KnownRevision {
     usb: String,
+    features: Vec<Feature>,
     #[serde(rename = "interface")]
     interfaces: Vec<KnownInterface>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Feature {
+    Effects,
+    Direct,
 }
 
 #[derive(Debug, Deserialize)]
@@ -155,17 +174,26 @@ impl Model {
         {
             return Err(Mismatch::Descriptor);
         }
+        let known = self
+            .revisions
+            .iter()
+            .find(|revision| revision.matches(keyboard));
         Ok(Revision {
             usb: keyboard.revision.clone(),
-            known: self
-                .revisions
-                .iter()
-                .any(|revision| revision.matches(keyboard)),
+            known: known.is_some(),
+            features: known.map(KnownRevision::features).unwrap_or_default(),
         })
     }
 }
 
 impl KnownRevision {
+    fn features(&self) -> Features {
+        Features {
+            effects: self.features.contains(&Feature::Effects),
+            direct: self.features.contains(&Feature::Direct),
+        }
+    }
+
     fn matches(&self, keyboard: &UsbIdentity) -> bool {
         keyboard.revision.as_ref() == Some(&self.usb)
             && keyboard.interfaces.len() == self.interfaces.len()
@@ -225,7 +253,11 @@ mod tests {
             model.check(&sample()),
             Ok(Revision {
                 usb: Some("1100".into()),
-                known: true
+                known: true,
+                features: Features {
+                    effects: true,
+                    direct: true
+                }
             })
         );
     }
@@ -274,6 +306,7 @@ mod tests {
             let revision = keyboard.check().unwrap();
             assert_eq!(revision.usb, keyboard.revision);
             assert!(!revision.known, "{keyboard:?}");
+            assert_eq!(revision.features, Features::default());
         };
         for usb in [None, Some("1200".to_owned())] {
             let mut keyboard = sample();
@@ -286,7 +319,20 @@ mod tests {
         let mut keyboard = sample();
         keyboard.interfaces.remove(0);
         unknown(keyboard);
-        assert!(!Revision::default().known);
+    }
+
+    #[test]
+    fn revisao_so_libera_os_recursos_registrados() {
+        let data = DATA.replace(r#"["effects", "direct"]"#, r#"["direct"]"#);
+        let revision = Model::parse(&data).unwrap().check(&sample()).unwrap();
+        assert!(revision.known);
+        assert_eq!(
+            revision.features,
+            Features {
+                effects: false,
+                direct: true
+            }
+        );
     }
 
     #[test]
@@ -300,6 +346,7 @@ mod tests {
         assert!(changed("00 cd\"", "cd\""));
         assert!(changed("00 cd\"", "00 cd 00\""));
         assert!(changed("interface = 1", "interfaces = 1"));
+        assert!(changed("[\"effects\"", "[\"efeitos\""));
 
         let start = DATA.find("collection = ").unwrap();
         let end = start + DATA[start..].find("\n\n").unwrap();

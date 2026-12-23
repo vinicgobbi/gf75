@@ -26,10 +26,14 @@ collection = """
   08 96 07 02 b1 02 c0
 """
 
-# Revisões conhecidas. Uma revisão fora da lista não recusa o teclado.
+# Revisões testadas. Uma revisão fora da lista não recusa o teclado, mas só libera
+# cor fixa, brilho e liga/desliga.
 [[revision]]
 # `bcdDevice`. Não há confirmação de que seja a versão de firmware.
 usb = "1100"
+# Testados nesta revisão, além dos básicos: "effects" (efeitos nativos, issue #20)
+# e "direct" (modo direto, issue #36).
+features = ["effects", "direct"]
 
 [[revision.interface]]
 number = 0

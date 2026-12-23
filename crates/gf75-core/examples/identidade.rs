@@ -51,9 +51,9 @@ fn show(keyboard: &UsbIdentity) {
     }
     match keyboard.check() {
         Ok(revision) if revision.known => {
-            println!("  Corresponde ao F75, em uma revisão conhecida")
+            println!("  Corresponde ao F75, em uma revisão testada")
         }
-        Ok(_) => println!("  Corresponde ao F75, em uma revisão desconhecida"),
+        Ok(_) => println!("  Corresponde ao F75, em uma revisão não testada"),
         Err(mismatch) => println!("  Não corresponde ao F75: {mismatch}"),
     }
     println!();

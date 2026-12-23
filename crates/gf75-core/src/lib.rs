@@ -41,7 +41,7 @@ pub use media::{
     DEFAULT_SILENCE_TIMEOUT, MediaDetector, MediaError, MediaEvent, MediaState, MprisMonitor,
     POSITION_INTERVAL, PlaybackStatus, PlayerPhase, Suspension,
 };
-pub use model::{Mismatch, Revision};
+pub use model::{Features, Mismatch, Revision};
 pub use policy::{Activation, ReactionPolicy};
 pub use preview::{Accuracy, Frame, Led, Scene, StaticScene};
 pub use protocol::{Config, DirectFrame, Palette, ReadCommand, Signature, WriteCommand};

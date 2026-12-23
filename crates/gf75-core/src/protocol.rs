@@ -136,10 +136,10 @@ impl WriteCommand {
     }
 
     /// Únicas mudanças que uma gravação pode fazer.
-    fn allows(self, current: &[u8], next: &[u8], offset: usize, effects: EffectAccess) -> bool {
+    fn allows(self, current: &[u8], next: &[u8], offset: usize, limits: Limits) -> bool {
         match self {
-            Self::Config => allows_config_change(current, next, offset, effects),
-            Self::Palette => allows_palette_change(offset, effects),
+            Self::Config => allows_config_change(current, next, offset, limits),
+            Self::Palette => allows_palette_change(offset, limits.effects),
         }
     }
 
@@ -148,13 +148,14 @@ impl WriteCommand {
         self,
         current: &[u8; N],
         next: &[u8; N],
-        effects: EffectAccess,
+        limits: impl Into<Limits>,
     ) -> Result<Report, Error> {
+        let limits = limits.into();
         if N != self.read_back().payload_len() {
             return Err(Error::InvalidBlock(self));
         }
         if let Some(offset) =
-            (0..N).find(|&i| current[i] != next[i] && !self.allows(current, next, i, effects))
+            (0..N).find(|&i| current[i] != next[i] && !self.allows(current, next, i, limits))
         {
             return Err(Error::ProtectedByte {
                 command: self,
@@ -177,30 +178,54 @@ impl fmt::Display for WriteCommand {
     }
 }
 
-/// Quais efeitos nativos podem ser selecionados.
+/// Quais efeitos nativos podem ser selecionados e ajustados.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum EffectAccess {
+    /// Nenhum: só a cor fixa e os LEDs desligados. Para revisões não testadas.
+    FixedOnly,
     Validated,
-    /// Também o modo (bytes 9 e 10) que já estava ativo no teclado.
-    Returning([u8; 2]),
     /// Só para testar os efeitos no teclado de referência.
     All,
 }
 
+/// O que uma gravação pode mudar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Limits {
+    pub(crate) effects: EffectAccess,
+    /// Modo (bytes 9 e 10) que já estava ativo no teclado e pode voltar.
+    pub(crate) returning: Option<[u8; 2]>,
+}
+
+impl From<EffectAccess> for Limits {
+    fn from(effects: EffectAccess) -> Self {
+        Self {
+            effects,
+            returning: None,
+        }
+    }
+}
+
 /// `offset` é um byte que difere entre os dois blocos de configuração.
-fn allows_config_change(current: &[u8], next: &[u8], offset: usize, effects: EffectAccess) -> bool {
+fn allows_config_change(current: &[u8], next: &[u8], offset: usize, limits: Limits) -> bool {
+    let effects = limits.effects;
     let value = next[offset];
-    let returning = effects == EffectAccess::Returning([next[9], next[10]]);
+    let returning = limits.returning == Some([next[9], next[10]]);
     match offset {
         9 | 10 if returning => true,
         9 => value == 0,
         10 => {
             value <= 1
-                || Effect::new(value)
-                    .is_some_and(|effect| effects == EffectAccess::All || effect.is_validated())
+                || Effect::new(value).is_some_and(|effect| match effects {
+                    EffectAccess::FixedOnly => false,
+                    EffectAccess::Validated => effect.is_validated(),
+                    EffectAccess::All => true,
+                })
         }
         // Ajustes da cor fixa e do efeito que está saindo ou entrando.
         _ => [1, current[10], next[10]].into_iter().any(|number| {
+            if number != 1 && effects == EffectAccess::FixedOnly {
+                return false;
+            }
             let Some(settings) = effect_offset(number) else {
                 return false;
             };
@@ -225,8 +250,9 @@ fn allows_palette_change(offset: usize, effects: EffectAccess) -> bool {
     is_first_color(1)
         || Effect::all()
             .filter(|effect| match effects {
+                EffectAccess::FixedOnly => false,
                 EffectAccess::All => effect.accepts_color() && effect.is_validated(),
-                _ => effect.accepts_free_color(),
+                EffectAccess::Validated => effect.accepts_free_color(),
             })
             .any(|effect| is_first_color(effect.number()))
 }
@@ -563,17 +589,33 @@ mod tests {
     fn writable<const N: usize>(
         command: WriteCommand,
         current: [u8; N],
-        effects: EffectAccess,
+        limits: impl Into<Limits>,
     ) -> Vec<usize> {
+        let limits = limits.into();
         (0..N)
             .filter(|&offset| {
                 (0..=255).any(|value| {
                     let mut next = current;
                     next[offset] = value;
-                    value != current[offset] && command.request(&current, &next, effects).is_ok()
+                    value != current[offset] && command.request(&current, &next, limits).is_ok()
                 })
             })
             .collect()
+    }
+
+    #[test]
+    fn revisao_nao_testada_so_muda_a_cor_fixa() {
+        let mut config = [0; 128];
+        config[10] = 6;
+        assert_eq!(
+            writable(WriteCommand::Config, config, EffectAccess::FixedOnly),
+            [10, 58, 59]
+        );
+        assert_eq!(accepted(6, 10, 6, EffectAccess::FixedOnly), [0, 1]);
+        assert_eq!(
+            writable(WriteCommand::Palette, [0; 512], EffectAccess::FixedOnly),
+            [21, 22, 23]
+        );
     }
 
     /// Valores aceitos em um byte, com o efeito `number` ativo.
@@ -623,7 +665,10 @@ mod tests {
             writable(
                 WriteCommand::Palette,
                 [0; 512],
-                EffectAccess::Returning([0, 6])
+                Limits {
+                    effects: EffectAccess::Validated,
+                    returning: Some([0, 6]),
+                }
             ),
             first_colors(&[vec![1], free].concat())
         );

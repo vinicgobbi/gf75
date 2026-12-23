@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use crate::model::Mismatch;
+use crate::model::{Mismatch, Revision};
 use crate::protocol::{ReadCommand, WriteCommand};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -49,6 +49,8 @@ pub enum Error {
         index: u8,
     },
     InvalidColor(String),
+    /// O recurso ainda não foi testado na revisão deste teclado. Nada foi enviado.
+    UntestedRevision(Revision),
     /// O modo direto ainda pode estar segurando os LEDs; nada foi gravado.
     DirectModeActive,
     /// Taxa do modo direto fora de 1 a 20 quadros por segundo.
@@ -99,6 +101,11 @@ impl fmt::Display for Error {
                 write!(f, "o efeito {effect} não aceita a cor de índice {index}")
             }
             Self::InvalidColor(text) => write!(f, "cor inválida: {text}; use #RRGGBB"),
+            Self::UntestedRevision(revision) => write!(
+                f,
+                "recurso não testado na revisão USB {} do teclado; nada foi enviado",
+                revision.usb.as_deref().unwrap_or("não informada")
+            ),
             Self::DirectModeActive => {
                 write!(f, "o teclado ainda está no modo direto; nada foi gravado")
             }

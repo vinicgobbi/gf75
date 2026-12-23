@@ -169,6 +169,7 @@ fn run(path: &str, names: &[String], execute: bool) -> Result<()> {
     if keyboard.snapshot()? != base {
         return Err("o teclado não está no estado do backup; nada foi enviado".into());
     }
+    allow_new_revision(&mut keyboard);
     keyboard.set_frame_rate(MAX_FRAME_RATE)?;
 
     let (report, report_path) = create_report(path, "direto")?;
@@ -460,12 +461,23 @@ fn cable(session: &mut Session) -> Result<Outcome> {
     Ok(Outcome::Continue)
 }
 
+/// Esta ferramenta existe para validar o modo direto, inclusive em uma revisão nova.
+fn allow_new_revision(keyboard: &mut Keyboard) {
+    if !keyboard.revision().features.direct {
+        println!("Atenção: o modo direto ainda não foi testado nesta revisão do teclado.");
+        keyboard.allow_untested_direct_mode();
+    }
+}
+
 /// O nó hidraw pode mudar ao reconectar.
 fn reopen() -> Result<Keyboard> {
     let mut last = None;
     for _ in 0..REOPEN_ATTEMPTS {
         match DeviceNode::locate().and_then(|node| Keyboard::open(&node)) {
-            Ok(keyboard) => return Ok(keyboard),
+            Ok(mut keyboard) => {
+                allow_new_revision(&mut keyboard);
+                return Ok(keyboard);
+            }
             Err(error) => last = Some(error),
         }
         thread::sleep(Duration::from_secs(1));

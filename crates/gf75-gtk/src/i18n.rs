@@ -79,6 +79,10 @@ fn describe_in_english(error: &Error) -> String {
             format!("effect {effect} does not accept color index {index}")
         }
         Error::InvalidColor(text) => format!("invalid color: {text}; use #RRGGBB"),
+        Error::UntestedRevision(revision) => format!(
+            "not tested on this keyboard's USB revision ({}); nothing was sent",
+            revision.usb.as_deref().unwrap_or("unknown")
+        ),
         Error::DirectModeActive => {
             "the keyboard is still in direct mode; nothing was written".into()
         }
