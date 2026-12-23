@@ -12,6 +12,7 @@ use gf75_core::{Change, Draft, Effect, Frame, Layout, Lighting, Mode, Rgb, Stati
 use gtk::glib;
 
 use crate::accent::Accent;
+use crate::details::reset_hint;
 use crate::i18n::tr;
 use crate::palette::{ColorGrid, color_button, from_rgba, to_rgba};
 use crate::preview::{FrameScene, KeyboardPreview};
@@ -44,6 +45,8 @@ pub struct Controls {
     pub discard: gtk::Button,
     /// Mostra o teclado com os ajustes ainda não aplicados.
     preview: KeyboardPreview,
+    /// Como recuperar o teclado, só depois de uma falha de comunicação.
+    pub reset: adw::PreferencesGroup,
     /// Diz de onde vem o estado mostrado.
     keyboard_row: adw::ActionRow,
     /// Se a base sem o teclado veio de uma leitura, e não do padrão.
@@ -81,6 +84,8 @@ pub struct Controls {
     still: Cell<Option<Lighting>>,
     /// A reação ao áudio está enviando quadros: nada pode ser aplicado.
     reacting: Cell<bool>,
+    /// Os efeitos nativos foram testados na revisão do teclado conectado.
+    effects_allowed: Cell<bool>,
 }
 
 impl Controls {
@@ -162,8 +167,14 @@ impl Controls {
         let shown = adw::PreferencesGroup::new();
         shown.add(&preview);
 
+        let reset = adw::PreferencesGroup::builder()
+            .description(reset_hint())
+            .visible(false)
+            .build();
+
         let page = adw::PreferencesPage::new();
         page.add(&shown);
+        page.add(&reset);
         page.add(&keyboard);
         page.add(&colors);
         page.add(&level);
@@ -192,6 +203,7 @@ impl Controls {
             apply,
             discard,
             preview,
+            reset,
             keyboard_row,
             remembered: Cell::default(),
             power,
@@ -218,6 +230,7 @@ impl Controls {
             on_still: RefCell::default(),
             still: Cell::default(),
             reacting: Cell::default(),
+            effects_allowed: Cell::new(true),
         });
         controls.connect(on_apply);
         controls.set_accent(Accent::Loading);
@@ -483,6 +496,15 @@ impl Controls {
         self.render();
     }
 
+    /// Em uma revisão em que os efeitos não foram testados, só a cor fixa pode ser
+    /// escolhida.
+    pub fn set_effects_allowed(&self, allowed: bool) {
+        if self.effects_allowed.replace(allowed) != allowed {
+            self.draft.borrow_mut().set_effects_allowed(allowed);
+            self.render();
+        }
+    }
+
     /// Mostra nos controles o estado lido com os ajustes por cima.
     fn render(&self) {
         self.updating.set(true);
@@ -513,7 +535,13 @@ impl Controls {
 
         self.updating.set(true);
         self.power.set_active(on);
-        self.power.set_subtitle(if on && style.is_none() {
+        let effects_allowed = self.effects_allowed.get();
+        self.power.set_subtitle(if on && style.is_none() && !effects_allowed {
+            tr(
+                "The keyboard is in a mode GF75 does not control. Choosing a color replaces it.",
+                "O teclado está em um modo que o GF75 não controla. Escolher uma cor o substitui.",
+            )
+        } else if on && style.is_none() {
             tr(
                 "The keyboard is in a mode GF75 does not control. Choosing an effect or a color replaces it.",
                 "O teclado está em um modo que o GF75 não controla. Escolher um efeito ou uma cor o substitui.",
@@ -536,7 +564,12 @@ impl Controls {
         if applied.mode != Mode::Other && has_unknown {
             self.effect_names.remove(unknown);
         }
+        self.effect.set_sensitive(effects_allowed);
         self.effect.set_subtitle(match style {
+            _ if !effects_allowed => tr(
+                "Effects not tested on this keyboard's revision",
+                "Efeitos não testados na revisão deste teclado",
+            ),
             Some(Style::Effect(effect)) if effect.is_reactive() => tr(
                 "Lights up only while you type",
                 "Só acende enquanto você digita",
@@ -1071,6 +1104,22 @@ pub mod tests {
         reset(state(Mode::Fixed, None));
         assert_eq!(controls.effect_names.n_items(), unknown);
         assert_eq!(controls.effect.selected(), 0);
+
+        // Em uma revisão não testada, os efeitos ficam desativados, com o motivo,
+        // e a prévia e a cor continuam funcionando.
+        pick(style(6));
+        controls.set_effects_allowed(false);
+        assert!(!controls.has_edits() && !controls.effect.is_sensitive());
+        assert!(!controls.effect.subtitle().unwrap().is_empty());
+        controls.update(&state(Mode::Other, None));
+        controls.presets[3].0.emit_clicked();
+        assert_eq!(controls.request().style, Some(Style::Fixed));
+        assert_eq!(controls.preview_lighting().unwrap().mode, Mode::Fixed);
+        assert!(controls.apply.is_sensitive());
+        reset(state(Mode::Fixed, None));
+        controls.set_effects_allowed(true);
+        assert!(controls.effect.is_sensitive());
+        assert_eq!(controls.effect.subtitle().as_deref(), Some(""));
         assert_eq!(sent.take(), []);
     }
 }

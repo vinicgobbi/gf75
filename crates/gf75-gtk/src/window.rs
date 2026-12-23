@@ -5,11 +5,12 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use adw::prelude::*;
-use gf75_core::{Change, Frame};
+use gf75_core::{Change, Features, Frame, Revision};
 use gtk::{gio, glib};
 
 use crate::accent::Accent;
 use crate::controls::Controls;
+use crate::details::{Details, REPORT};
 use crate::dialog::{about_dialog, preferences_dialog};
 use crate::i18n::{is_portuguese, tr};
 use crate::preferences::Preferences;
@@ -52,6 +53,11 @@ struct Content {
     offer: adw::Banner,
     /// Explica por que não dá para aplicar, enquanto o teclado não está no cabo.
     connection: adw::Banner,
+    /// Última situação do teclado, para a janela de detalhes.
+    status: RefCell<Status>,
+    revision: RefCell<Option<Revision>>,
+    /// Janela de detalhes, enquanto estiver aberta.
+    details: RefCell<Option<Details>>,
     /// A cor do sistema mudou ou o cabo foi reconectado, e falta acompanhar.
     sync_due: Cell<bool>,
     accent_known: Cell<bool>,
@@ -117,6 +123,9 @@ impl Content {
                 .button_label(tr("Keep Current", "Manter atual"))
                 .build(),
             connection: adw::Banner::builder().use_markup(false).build(),
+            status: RefCell::new(Status::Reading),
+            revision: RefCell::default(),
+            details: RefCell::default(),
             sync_due: Cell::default(),
             accent_known: Cell::default(),
             sync_timer: RefCell::default(),
@@ -151,9 +160,54 @@ impl Content {
 
     fn show(self: &Rc<Self>, status: &Status) {
         match status {
+            Status::Disconnected | Status::Receiver | Status::Bluetooth => self.set_revision(None),
+            Status::Revision(revision) => self.set_revision(revision.clone()),
+            _ => {}
+        }
+        if !matches!(status, Status::ApplyFailed(_) | Status::Revision(_)) {
+            self.status.replace(status.clone());
+            self.controls
+                .reset
+                .set_visible(matches!(status, Status::Failed(_)));
+        }
+        self.show_status(status);
+        if let Some(details) = self.details.borrow().as_ref() {
+            details.show(&self.status.borrow(), self.revision.borrow().as_ref());
+        }
+    }
+
+    /// Sem um teclado reconhecido no cabo, tudo pode ser visto na prévia.
+    fn set_revision(&self, revision: Option<Revision>) {
+        let features = revision.as_ref().map_or(
+            Features {
+                effects: true,
+                direct: true,
+            },
+            |revision| revision.features,
+        );
+        self.revision.replace(revision);
+        self.controls.set_effects_allowed(features.effects);
+        self.reaction.set_supported(features.direct);
+    }
+
+    fn open_details(self: &Rc<Self>, parent: &impl IsA<gtk::Widget>) {
+        let details = Details::new();
+        details.show(&self.status.borrow(), self.revision.borrow().as_ref());
+        let weak = Rc::downgrade(self);
+        details.dialog.connect_closed(move |_| {
+            if let Some(content) = weak.upgrade() {
+                content.details.take();
+            }
+        });
+        details.dialog.present(Some(parent));
+        self.details.replace(Some(details));
+    }
+
+    fn show_status(self: &Rc<Self>, status: &Status) {
+        match status {
             Status::Ready(lighting) => {
                 self.controls.update(lighting);
-                self.connection.set_revealed(false);
+                self.show_connection(status);
                 self.preferences
                     .remember_original_slot(lighting.custom_slot);
                 self.preferences.save_lighting(lighting);
@@ -167,6 +221,7 @@ impl Content {
                     self.sync_if_due();
                 }
             }
+            Status::Revision(_) => {}
             Status::ApplyFailed(error) => {
                 let toast = adw::Toast::new(&format!(
                     "{}: {error}",
@@ -230,9 +285,9 @@ impl Content {
     ///
     /// Com a reação ao áudio ligada, a cor do sistema é só uma fonte de cor dela
     /// e nada é gravado. A sincronização fica pendente para quando a reação for
-    /// desligada.
+    /// desligada. Onde a reação não é suportada, ela não segura a sincronização.
     fn sync_if_due(&self) {
-        if self.preferences.reaction().activation.is_enabled() {
+        if self.preferences.reaction().activation.is_enabled() && self.reaction.is_supported() {
             return;
         }
         if self.controls.is_ready()
@@ -309,6 +364,10 @@ impl Content {
             Some("win.preferences"),
         );
         menu.append(
+            Some(tr("Keyboard Details", "Detalhes do teclado")),
+            Some("win.keyboard"),
+        );
+        menu.append(
             Some(tr("Keyboard Shortcuts", "Atalhos de teclado")),
             Some("win.shortcuts"),
         );
@@ -337,7 +396,8 @@ impl Content {
         view
     }
 
-    /// Explica por que os ajustes não podem ser aplicados agora.
+    /// Explica por que os ajustes não podem ser aplicados agora, ou por que só
+    /// alguns podem.
     fn show_connection(&self, status: &Status) {
         let use_cable = tr("Use the USB cable to apply", "Use o cabo USB para aplicar");
         let (title, button) = match status {
@@ -391,7 +451,31 @@ impl Content {
                 ),
                 Some((tr("Try Again", "Tentar novamente"), "win.retry")),
             ),
-            Status::Ready(_) | Status::ApplyFailed(_) => {
+            Status::Unrecognized(_) => (
+                tr(
+                    "This keyboard is not a supported F75. Nothing was changed on it",
+                    "Este teclado não é um F75 compatível. Nada foi alterado nele",
+                )
+                .to_owned(),
+                Some((tr("Details", "Detalhes"), "win.keyboard")),
+            ),
+            Status::Ready(_)
+                if self
+                    .revision
+                    .borrow()
+                    .as_ref()
+                    .is_some_and(|revision| !revision.known) =>
+            {
+                (
+                    tr(
+                        "Keyboard revision not tested: only solid color, brightness and on/off are available",
+                        "Revisão do teclado não testada: só cor fixa, brilho e liga/desliga estão disponíveis",
+                    )
+                    .to_owned(),
+                    Some((tr("Details", "Detalhes"), "win.keyboard")),
+                )
+            }
+            Status::Ready(_) | Status::ApplyFailed(_) | Status::Revision(_) => {
                 self.connection.set_revealed(false);
                 return;
             }
@@ -537,6 +621,24 @@ pub fn build(app: &adw::Application, hidden: bool) -> adw::ApplicationWindow {
                 preferences_dialog(&preferences).present(Some(window));
             })
             .build(),
+        gio::ActionEntry::builder("keyboard")
+            .activate(|window: &adw::ApplicationWindow, _, _| {
+                CONTENT.with(|content| {
+                    if let Some(content) = content.get() {
+                        content.open_details(window);
+                    }
+                });
+            })
+            .build(),
+        gio::ActionEntry::builder("report-revision")
+            .activate(|window: &adw::ApplicationWindow, _, _| {
+                gtk::UriLauncher::new(&format!("{HELP}{}", tr(REPORT.0, REPORT.1))).launch(
+                    Some(window),
+                    gio::Cancellable::NONE,
+                    |_| {},
+                );
+            })
+            .build(),
         gio::ActionEntry::builder("shortcuts")
             .activate(|window: &adw::ApplicationWindow, _, _| {
                 shortcuts_window(window).present();
@@ -672,7 +774,7 @@ fn shortcuts_window(parent: &impl IsA<gtk::Window>) -> gtk::ShortcutsWindow {
 mod tests {
     use std::time::Instant;
 
-    use gf75_core::{Effect, Lighting, Mode, Rgb, Settings, Style};
+    use gf75_core::{Effect, Lighting, Mismatch, Mode, Rgb, Settings, Style};
 
     use super::*;
 
@@ -788,6 +890,7 @@ mod tests {
             Status::Receiver,
             Status::Bluetooth,
             Status::NoPermission,
+            Status::Unrecognized(Mismatch::Descriptor),
             Status::Failed("falha".into()),
         ] {
             content.show(&status);
@@ -795,6 +898,11 @@ mod tests {
             assert!(content.connection.is_revealed(), "{status:?}");
             assert!(!content.connection.title().is_empty());
             assert!(content.controls.apply.is_visible());
+            assert_eq!(
+                content.controls.reset.is_visible(),
+                matches!(status, Status::Failed(_)),
+                "{status:?}"
+            );
         }
         let action = |status| {
             content.show(&status);
@@ -810,6 +918,10 @@ mod tests {
         assert_eq!(
             action(Status::Failed("x".into())).as_deref(),
             Some("win.retry")
+        );
+        assert_eq!(
+            action(Status::Unrecognized(Mismatch::Descriptor)).as_deref(),
+            Some("win.keyboard")
         );
         assert_eq!(action(Status::Bluetooth), None);
 
@@ -834,6 +946,79 @@ mod tests {
         content.show(&Status::Disconnected);
         assert!(!content.controls.has_edits());
         assert_eq!(content.controls.preview_lighting(), Some(lighting));
+    }
+
+    fn untested() -> Status {
+        Status::Revision(Some(Revision {
+            usb: Some("1200".into()),
+            ..Revision::default()
+        }))
+    }
+
+    fn check_untested() {
+        let blue = Rgb::new(0x35, 0x84, 0xe4);
+        let red = Rgb::new(0xff, 0, 0);
+        let lighting = |mode| Lighting {
+            mode,
+            color: Some(red),
+            brightness: 9,
+            custom_slot: red,
+            effects: Default::default(),
+        };
+        // A última escolha com um efeito não é oferecida, e a reação ligada não
+        // segura a cor do sistema.
+        let (preferences, _) = crate::preferences::tests::in_memory();
+        preferences.save_choice(&Change {
+            power: Some(true),
+            style: Effect::new(6).map(Style::Effect),
+            ..Change::default()
+        });
+        preferences.set_activation(gf75_core::Activation::Always);
+        preferences.set_sync(true);
+        let sent = Rc::new(RefCell::new(Vec::new()));
+        let record = sent.clone();
+        let content = Content::new(preferences, move |change: Change| {
+            record.borrow_mut().push(change);
+        });
+        content.show(&untested());
+        content.show(&Status::Reading);
+        content.show(&Status::Ready(lighting(Mode::Fixed)));
+        assert!(!content.controls.has_edits() && !content.offer.is_revealed());
+        assert!(!content.reaction.is_supported());
+        assert!(content.connection.is_revealed());
+        assert_eq!(
+            content.connection.action_name().as_deref(),
+            Some("win.keyboard")
+        );
+        assert!(content.controls.preview_lighting().is_some());
+        content.set_accent(Accent::Color(red));
+        content.set_accent(Accent::Color(blue));
+        wait(SYNC_DELAY * 2);
+        assert_eq!(
+            sent.take(),
+            [Change {
+                style: Some(Style::Fixed),
+                color: Some(blue),
+                ..Change::default()
+            }]
+        );
+
+        // Sem o cabo, a prévia volta a mostrar tudo.
+        content.show(&Status::Disconnected);
+        assert!(content.reaction.is_supported());
+        assert!(content.revision.borrow().is_none());
+
+        // Na revisão testada, não há aviso.
+        content.show(&Status::Revision(Some(Revision {
+            known: true,
+            features: Features {
+                effects: true,
+                direct: true,
+            },
+            ..Revision::default()
+        })));
+        content.show(&Status::Ready(lighting(Mode::Fixed)));
+        assert!(!content.connection.is_revealed());
     }
 
     /// Tudo o que é interativo é alcançado com Tab; a prévia, que só mostra, não.
@@ -1089,6 +1274,7 @@ mod tests {
         crate::reaction::tests::check_reaction();
         check_last_choice();
         check_offline();
+        check_untested();
         check_focus();
         check_portal();
         check_sync();
@@ -1121,6 +1307,18 @@ mod tests {
             (
                 "falha",
                 Status::Failed("resposta <inválida> & curta".into()),
+            ),
+            (
+                "nao-reconhecido",
+                Status::Unrecognized(Mismatch::Descriptor),
+            ),
+            ("nao-testada", Status::Ready(lighting)),
+            ("nao-testada-reacao", Status::Ready(lighting)),
+            ("detalhes", Status::Ready(lighting)),
+            ("detalhes-nao-testada", Status::Ready(lighting)),
+            (
+                "detalhes-nao-reconhecido",
+                Status::Unrecognized(Mismatch::Product(Some("Outro <teclado>".into()))),
             ),
             ("cabo", Status::Ready(lighting)),
             (
@@ -1219,8 +1417,20 @@ mod tests {
                 "modo-desconhecido" => Accent::Unavailable,
                 _ => Accent::Color(Rgb::new(0x35, 0x84, 0xe4)),
             });
+            if name.contains("nao-testada") {
+                content.show(&untested());
+            } else if name == "detalhes" {
+                content.show(&Status::Revision(Some(Revision {
+                    usb: Some("1100".into()),
+                    known: true,
+                    features: Features {
+                        effects: true,
+                        direct: true,
+                    },
+                })));
+            }
             content.show(&status);
-            if name.starts_with("reacao") {
+            if name.starts_with("reacao") || name == "nao-testada-reacao" {
                 content.stack.set_visible_child_name("reaction");
             }
             if name == "reacao-ativa" {
@@ -1275,6 +1485,9 @@ mod tests {
             if name == "preferencias" {
                 let (preferences, _) = crate::preferences::tests::in_memory();
                 preferences_dialog(&preferences).present(Some(&window));
+            }
+            if name.starts_with("detalhes") {
+                content.open_details(&window);
             }
             if name == "sobre" {
                 about_dialog().present(Some(&window));

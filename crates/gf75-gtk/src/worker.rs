@@ -13,8 +13,8 @@ use std::time::{Duration, Instant};
 
 use gf75_core::{
     Change, Connection, DEFAULT_FRAME_RATE, DIRECT_RELEASE_TIME, DeviceNode, DirectFrame, Error,
-    Frame, Keyboard, Layout, Lighting, ReactionEngine, ReactionFrame, ReactionSettings, Rgb,
-    SleepWatcher,
+    Frame, Keyboard, Layout, Lighting, Mismatch, ReactionEngine, ReactionFrame, ReactionSettings,
+    Revision, Rgb, SleepWatcher,
 };
 
 use crate::i18n::describe;
@@ -45,9 +45,14 @@ pub enum Status {
     Reading,
     Ready(Lighting),
     NoPermission,
+    /// O teclado no cabo não é um F75 compatível.
+    Unrecognized(Mismatch),
     Failed(String),
     /// Os ajustes falharam. O estado atual do teclado vem em seguida.
     ApplyFailed(String),
+    /// Revisão do teclado no cabo, ou `None` se ele não corresponde ao F75. Vem dos
+    /// dados do sistema, antes da leitura, e não substitui a situação atual.
+    Revision(Option<Revision>),
 }
 
 enum Event {
@@ -169,6 +174,8 @@ trait Device {
     /// Se o modo direto ainda pode estar segurando os LEDs. Enquanto isso, nada
     /// é lido nem gravado.
     fn holds_leds(&mut self) -> bool;
+    /// Revisão do teclado no cabo, se ele corresponder ao F75. Não abre o teclado.
+    fn revision(&mut self) -> Option<Revision>;
 }
 
 /// A reação ao áudio, substituível nos testes.
@@ -224,7 +231,7 @@ impl Cable {
 
 impl Device for Cable {
     fn read(&mut self) -> Result<Lighting, Error> {
-        retry(OPEN_INTERVAL, || Ok(Self::open()?.snapshot()?.lighting()))
+        retry(OPEN_INTERVAL, || Self::open()?.lighting())
     }
 
     fn apply(&mut self, change: &Change) -> Result<(), Error> {
@@ -260,6 +267,12 @@ impl Device for Cable {
         }
         holds
     }
+
+    fn revision(&mut self) -> Option<Revision> {
+        DeviceNode::locate()
+            .ok()
+            .map(|node| node.revision().clone())
+    }
 }
 
 /// Atende os eventos até que todos os remetentes sejam descartados.
@@ -278,6 +291,7 @@ fn serve(
     let mut next_tick = Instant::now();
     let mut frame_retry: Option<Instant> = None;
     let mut queued: Option<Event> = None;
+    let mut revision: Option<Revision> = None;
     loop {
         let first = match queued.take() {
             Some(event) => Some(event),
@@ -306,6 +320,7 @@ fn serve(
 
         // Junta o que se acumulou enquanto o teclado estava ocupado.
         let mut announce = false;
+        let mut check_frames = false;
         let mut change: Option<Change> = None;
         let mut finished = None;
         let mut requests = 0;
@@ -319,10 +334,13 @@ fn serve(
                     if let Some((_, count)) = deferred.take() {
                         writes.fetch_sub(count, Ordering::SeqCst);
                     }
-                    reactor.set_cable(connection == Connection::Cable);
+                    check_frames = true;
                 }
-                Event::Retry => announce = true,
-                Event::Refresh => {}
+                Event::Retry => {
+                    announce = true;
+                    check_frames = true;
+                }
+                Event::Refresh => check_frames = true,
                 Event::Apply(new) => {
                     requests += 1;
                     change = Some(change.unwrap_or_default().then(new));
@@ -334,6 +352,17 @@ fn serve(
             }
         }
 
+        if check_frames {
+            let cable = connection == Connection::Cable;
+            let found = cable.then(|| device.revision()).flatten();
+            // Sem suporte, a reação nem começa: senão ela bloquearia os ajustes.
+            reactor.set_cable(found.as_ref().is_some_and(|found| found.features.direct));
+            let changed = found != revision;
+            revision = found;
+            if cable && (announce || changed) {
+                on_status(Status::Revision(revision.clone()));
+            }
+        }
         if connection == Connection::Cable {
             if announce {
                 on_status(Status::Reading);
@@ -457,6 +486,7 @@ fn status(connection: Connection, read: impl FnOnce() -> Result<Lighting, Error>
             Ok(lighting) => Status::Ready(lighting),
             Err(Error::PermissionDenied(_)) => Status::NoPermission,
             Err(Error::NotFound) => Status::Disconnected,
+            Err(Error::Unrecognized(mismatch)) => Status::Unrecognized(mismatch),
             Err(error) => Status::Failed(describe(&error)),
         },
     }
@@ -479,7 +509,7 @@ mod tests {
 
     use std::sync::atomic::AtomicBool;
 
-    use gf75_core::{Activation, Mode, Settings};
+    use gf75_core::{Activation, Features, Mode, Settings};
 
     use super::*;
 
@@ -510,6 +540,26 @@ mod tests {
         ..OFF
     };
 
+    fn revision(known: bool) -> Revision {
+        Revision {
+            usb: Some("1100".into()),
+            known,
+            features: Features {
+                effects: known,
+                direct: known,
+            },
+        }
+    }
+
+    /// Avisos de uma conexão pelo cabo, com a leitura.
+    fn connected(known: bool) -> [Status; 3] {
+        [
+            Status::Revision(Some(revision(known))),
+            Status::Reading,
+            Status::Ready(LIGHTING),
+        ]
+    }
+
     fn denied() -> Error {
         Error::PermissionDenied("/dev/hidraw1".into())
     }
@@ -524,6 +574,8 @@ mod tests {
         frames: usize,
         /// Se o modo direto ainda segura os LEDs, controlado pelo teste.
         holding: Arc<AtomicBool>,
+        /// Revisão em que a reação não foi testada.
+        untested: bool,
         /// Avisa o teste de cada operação, para ele esperar sem pausas fixas.
         signal: Option<Sender<&'static str>>,
     }
@@ -565,6 +617,10 @@ mod tests {
 
         fn holds_leds(&mut self) -> bool {
             self.holding.load(Ordering::SeqCst)
+        }
+
+        fn revision(&mut self) -> Option<Revision> {
+            Some(revision(!self.untested))
         }
     }
 
@@ -728,6 +784,11 @@ mod tests {
             }
         }
 
+        fn expect_next(&self, expected: &Status) {
+            let seen = self.statuses.recv_timeout(Duration::from_secs(5));
+            assert_eq!(seen.as_ref(), Ok(expected));
+        }
+
         fn stop(self) -> Fake {
             drop(self.worker);
             self.serving.join().unwrap()
@@ -739,6 +800,44 @@ mod tests {
             activation,
             ..ReactionSettings::default()
         })
+    }
+
+    #[test]
+    fn revisao_nao_testada_aplica_ajustes_sem_iniciar_a_reacao() {
+        let mut device = Fake {
+            untested: true,
+            ..Fake::default()
+        };
+        let mut reactor = FakeReactor::on();
+        let statuses = run_with(
+            &mut device,
+            &mut reactor,
+            vec![
+                Event::Connection(Connection::Cable),
+                Event::Refresh,
+                Event::Apply(COLOR),
+            ],
+        );
+        assert!(!reactor.is_running());
+        assert_eq!(device.frames, 0);
+        assert_eq!(device.applied, [COLOR]);
+        assert_eq!(statuses, connected(false));
+    }
+
+    #[test]
+    fn a_revisao_so_e_avisada_de_novo_ao_reconectar() {
+        let live = Live::start(FakeReactor::default());
+        live.send(Event::Connection(Connection::Cable));
+        for expected in connected(true) {
+            live.expect_next(&expected);
+        }
+        live.send(Event::Refresh);
+        live.expect_next(&Status::Ready(LIGHTING));
+        live.send(Event::Connection(Connection::Bluetooth));
+        live.expect_next(&Status::Bluetooth);
+        live.send(Event::Connection(Connection::Cable));
+        live.expect_next(&Status::Revision(Some(revision(true))));
+        live.stop();
     }
 
     #[test]
@@ -798,7 +897,7 @@ mod tests {
             ..COLOR
         };
         assert_eq!(device.applied, [expected]);
-        assert_eq!(statuses, [Status::Reading, Status::Ready(LIGHTING)]);
+        assert_eq!(statuses, connected(true));
         assert_eq!(device.reads, 1);
     }
 
@@ -870,6 +969,7 @@ mod tests {
         assert_eq!(
             statuses,
             [
+                Status::Revision(Some(revision(true))),
                 Status::Reading,
                 Status::ApplyFailed(describe(&Error::Hid("falha".into()))),
                 Status::Ready(LIGHTING)
@@ -898,6 +998,10 @@ mod tests {
         for (error, expected) in [
             (denied(), Status::NoPermission),
             (Error::NotFound, Status::Disconnected),
+            (
+                Error::Unrecognized(Mismatch::Descriptor),
+                Status::Unrecognized(Mismatch::Descriptor),
+            ),
             (
                 Error::Ambiguous(2),
                 Status::Failed(describe(&Error::Ambiguous(2))),
@@ -939,7 +1043,7 @@ mod tests {
             &mut FakeReactor::on(),
             vec![Event::Connection(Connection::Cable)],
         );
-        assert_eq!(statuses, [Status::Reading, Status::Ready(LIGHTING)]);
+        assert_eq!(statuses, connected(true));
         assert_eq!(device.log, ["read", "frame"]);
     }
 

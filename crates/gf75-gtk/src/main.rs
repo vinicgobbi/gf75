@@ -2,6 +2,7 @@
 
 mod accent;
 mod controls;
+mod details;
 mod dialog;
 mod i18n;
 mod palette;
