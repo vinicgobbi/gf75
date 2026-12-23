@@ -5,7 +5,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use adw::prelude::*;
-use gf75_core::{Change, Features, Frame, Revision};
+use gf75_core::{Change, Features, Frame, Revision, States};
 use gtk::{gio, glib};
 
 use crate::accent::Accent;
@@ -56,6 +56,7 @@ struct Content {
     /// Última situação do teclado, para a janela de detalhes.
     status: RefCell<Status>,
     revision: RefCell<Option<Revision>>,
+    states: Cell<States>,
     /// Janela de detalhes, enquanto estiver aberta.
     details: RefCell<Option<Details>>,
     /// A cor do sistema mudou ou o cabo foi reconectado, e falta acompanhar.
@@ -125,6 +126,7 @@ impl Content {
             connection: adw::Banner::builder().use_markup(false).build(),
             status: RefCell::new(Status::Reading),
             revision: RefCell::default(),
+            states: Cell::default(),
             details: RefCell::default(),
             sync_due: Cell::default(),
             accent_known: Cell::default(),
@@ -162,9 +164,13 @@ impl Content {
         match status {
             Status::Disconnected | Status::Receiver | Status::Bluetooth => self.set_revision(None),
             Status::Revision(revision) => self.set_revision(revision.clone()),
+            Status::States(states) => self.states.set(*states),
             _ => {}
         }
-        if !matches!(status, Status::ApplyFailed(_) | Status::Revision(_)) {
+        if !matches!(
+            status,
+            Status::ApplyFailed(_) | Status::Revision(_) | Status::States(_)
+        ) {
             self.status.replace(status.clone());
             self.controls
                 .reset
@@ -172,7 +178,7 @@ impl Content {
         }
         self.show_status(status);
         if let Some(details) = self.details.borrow().as_ref() {
-            details.show(&self.status.borrow(), self.revision.borrow().as_ref());
+            self.fill(details);
         }
     }
 
@@ -190,9 +196,18 @@ impl Content {
         self.reaction.set_supported(features.direct);
     }
 
+    fn fill(&self, details: &Details) {
+        details.show(
+            &self.status.borrow(),
+            self.revision.borrow().as_ref(),
+            self.states.get(),
+        );
+    }
+
     fn open_details(self: &Rc<Self>, parent: &impl IsA<gtk::Widget>) {
         let details = Details::new();
-        details.show(&self.status.borrow(), self.revision.borrow().as_ref());
+        self.fill(&details);
+        details.set_reacting(self.reacting.is_revealed());
         let weak = Rc::downgrade(self);
         details.dialog.connect_closed(move |_| {
             if let Some(content) = weak.upgrade() {
@@ -221,7 +236,7 @@ impl Content {
                     self.sync_if_due();
                 }
             }
-            Status::Revision(_) => {}
+            Status::Revision(_) | Status::States(_) => {}
             Status::ApplyFailed(error) => {
                 let toast = adw::Toast::new(&format!(
                     "{}: {error}",
@@ -251,6 +266,9 @@ impl Content {
         let live = frame.is_some();
         if self.reacting.is_revealed() != live {
             self.reacting.set_revealed(live);
+            if let Some(details) = self.details.borrow().as_ref() {
+                details.set_reacting(live);
+            }
         }
         self.controls.show_live(frame.clone());
         self.reaction.show_live(frame);
@@ -475,7 +493,10 @@ impl Content {
                     Some((tr("Details", "Detalhes"), "win.keyboard")),
                 )
             }
-            Status::Ready(_) | Status::ApplyFailed(_) | Status::Revision(_) => {
+            Status::Ready(_)
+            | Status::ApplyFailed(_)
+            | Status::Revision(_)
+            | Status::States(_) => {
                 self.connection.set_revealed(false);
                 return;
             }
@@ -607,6 +628,7 @@ pub fn build(app: &adw::Application, hidden: bool) -> adw::ApplicationWindow {
     });
 
     let refresh = worker.clone();
+    let reread = worker.clone();
     window.connect_is_active_notify(move |window| {
         if window.is_active() {
             refresh.refresh();
@@ -620,6 +642,9 @@ pub fn build(app: &adw::Application, hidden: bool) -> adw::ApplicationWindow {
             .activate(move |window: &adw::ApplicationWindow, _, _| {
                 preferences_dialog(&preferences).present(Some(window));
             })
+            .build(),
+        gio::ActionEntry::builder("refresh")
+            .activate(move |_, _, _| reread.refresh())
             .build(),
         gio::ActionEntry::builder("keyboard")
             .activate(|window: &adw::ApplicationWindow, _, _| {
@@ -1021,6 +1046,53 @@ mod tests {
         assert!(!content.connection.is_revealed());
     }
 
+    fn check_details() {
+        let (preferences, _) = crate::preferences::tests::in_memory();
+        let content = Content::new(preferences, |_| {});
+        let window = adw::Window::builder().content(&content.view()).build();
+        let refreshed = Rc::new(Cell::new(0));
+        let count = refreshed.clone();
+        let action = gio::SimpleAction::new("refresh", None);
+        action.connect_activate(move |_, _| count.set(count.get() + 1));
+        let actions = gio::SimpleActionGroup::new();
+        actions.add_action(&action);
+        window.insert_action_group("win", Some(&actions));
+        window.present();
+        let states = |system| {
+            Status::States(States {
+                system: Some(system),
+                ..States::default()
+            })
+        };
+        let live = Frame::off(&gf75_core::Layout::f75(), gf75_core::Accuracy::Exact);
+        content.show(&states(gf75_core::System::Mac));
+        content.show(&Status::Ready(Lighting::fallback()));
+
+        // Aberta com a reação nos LEDs, não oferece atualizar.
+        content.show_live(Some(live));
+        content.open_details(&window);
+        wait(Duration::from_millis(300));
+        let check = |check: &dyn Fn(&Details)| check(content.details.borrow().as_ref().unwrap());
+        check(&|details| {
+            assert!(!details.refresh.is_sensitive());
+            assert_eq!(details.system.subtitle().as_deref(), Some("Mac"));
+        });
+        content.show_live(None);
+        check(&|details| {
+            assert!(details.refresh.is_sensitive());
+            details.refresh.emit_clicked();
+        });
+        assert_eq!(refreshed.get(), 1);
+
+        // Acompanha uma troca, e some sem o cabo.
+        content.show(&states(gf75_core::System::Android));
+        content.show(&Status::Ready(Lighting::fallback()));
+        check(&|details| assert_eq!(details.system.subtitle().as_deref(), Some("Android")));
+        content.show(&Status::Disconnected);
+        check(&|details| assert!(!details.system.is_visible()));
+        window.close();
+    }
+
     /// Tudo o que é interativo é alcançado com Tab; a prévia, que só mostra, não.
     fn check_focus() {
         let (preferences, _) = crate::preferences::tests::in_memory();
@@ -1275,6 +1347,7 @@ mod tests {
         check_last_choice();
         check_offline();
         check_untested();
+        check_details();
         check_focus();
         check_portal();
         check_sync();
@@ -1428,6 +1501,13 @@ mod tests {
                         direct: true,
                     },
                 })));
+            }
+            if name == "detalhes" {
+                content.show(&Status::States(States {
+                    system: Some(gf75_core::System::Windows),
+                    win_locked: Some(false),
+                    knob: Some(gf75_core::KnobMode::Office),
+                }));
             }
             content.show(&status);
             if name.starts_with("reacao") || name == "nao-testada-reacao" {
