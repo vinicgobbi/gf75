@@ -49,13 +49,15 @@ const UNLOCK: Action = (
     "Pressione Fn + Win de novo, para destravar.",
     "A tecla Win voltou a funcionar? [s/n]",
 );
+// O manual cita uma luz no knob, que o teclado de referência não tem. O giro só é
+// conferido depois da leitura, porque no modo jogo ele muda o brilho.
 const OFFICE: Action = (
-    "Deixe o knob no modo escritório: se a luz dele estiver pulsando, segure-o por 3 a 5 s.",
-    "A luz do knob está acesa sem pulsar? Não gire o knob. [s/n]",
+    "Deixe o knob no modo escritório: se girá-lo não mudar o volume, segure-o por 3 a 5 s.",
+    "Girar o knob muda o volume? [s/n]",
 );
 const GAME: Action = (
     "Segure o knob por 3 a 5 s, para passar ao modo jogo.",
-    "A luz do knob está pulsando? Não gire o knob. [s/n]",
+    "Girar o knob muda o brilho das teclas, e não o volume? Depois, volte ao brilho de antes. [s/n]",
 );
 
 /// Cada ida e volta é feita duas vezes, para descartar coincidências. Todos os
