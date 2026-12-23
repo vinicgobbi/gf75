@@ -13,7 +13,8 @@ do GNOME. Escrito em Rust com GTK4 e libadwaita.
 - Prévia do teclado, que mostra os ajustes antes de aplicá-los, mesmo sem o teclado
   conectado
 - Detecção do teclado e do modo de conexão
-- Cor fixa e 14 efeitos do próprio teclado, com brilho e velocidade
+- Efeito Estático, de cor fixa, e 14 efeitos animados do próprio teclado, com brilho e
+  velocidade
 - Cores predefinidas, seletor de cor livre e modo multicolorido nos efeitos
 - Sincronização com o accent color do GNOME, via XDG Desktop Portal
 - Reação ao áudio, com seis efeitos, sempre ativa ou só com mídia tocando
@@ -78,8 +79,9 @@ Detalhes em [audio.md](docs/audio.md).
 - Os **Detalhes do teclado** também mostram o sistema escolhido (Windows, Android ou
   Mac), a trava da tecla Win e o modo do knob. O app só mostra esses estados: a troca
   é feita no próprio teclado.
-- Quatro efeitos (Ciclo de cores, Roda de cores, Cachoeira e Círculos de cores) usam
-  cores próprias, que o app nunca altera. Neles, só há brilho e velocidade.
+- Quatro efeitos (Arco-íris dos sonhos, Moinho giratório, Cachoeira colorida e Flor
+  desabrochando) usam cores próprias, que o app nunca altera. Neles, só há brilho e
+  velocidade.
 - Três efeitos do teclado não acenderam nos testes e não são oferecidos.
 - O teclado não guarda qual efeito estava em uso ao desligar a iluminação. Ao religar,
   o app volta ao último que viu ou, se foi reaberto, ao último que aplicou.
@@ -263,7 +265,8 @@ GF75 is a native Linux app that controls the RGB lighting of the **Epomaker x Au
 keyboard and can keep it in sync with the GNOME accent color. The interface is available
 in English and Brazilian Portuguese.
 
-It offers a solid color and 14 of the keyboard's own effects, with brightness and speed.
+It offers the Static effect, with a solid color, and 14 of the keyboard's animated
+effects, with brightness and speed.
 Ten of them accept any color. The other four use their own colors, which GF75 never
 changes.
 

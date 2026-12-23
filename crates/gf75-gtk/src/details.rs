@@ -132,8 +132,8 @@ impl Summary {
                 .map(|_| Notice {
                     title: tr("Revision Not Tested", "Revisão não testada"),
                     text: tr(
-                        "Only solid color, brightness and on/off are available. The keyboard's own effects and the audio reaction stay off until someone tests this revision.",
-                        "Só cor fixa, brilho e liga/desliga estão disponíveis. Os efeitos do teclado e a reação ao áudio ficam desativados até que alguém teste esta revisão.",
+                        "Only the Static effect, brightness and on/off are available. The other effects and the audio reaction stay off until someone tests this revision.",
+                        "Só o efeito Estático, brilho e liga/desliga estão disponíveis. Os outros efeitos e a reação ao áudio ficam desativados até que alguém teste esta revisão.",
                     )
                     .into(),
                     report: true,

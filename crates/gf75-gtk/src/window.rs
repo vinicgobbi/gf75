@@ -486,8 +486,8 @@ impl Content {
             {
                 (
                     tr(
-                        "Keyboard revision not tested: only solid color, brightness and on/off are available",
-                        "Revisão do teclado não testada: só cor fixa, brilho e liga/desliga estão disponíveis",
+                        "Keyboard revision not tested: only the Static effect, brightness and on/off are available",
+                        "Revisão do teclado não testada: só o efeito Estático, brilho e liga/desliga estão disponíveis",
                     )
                     .to_owned(),
                     Some((tr("Details", "Detalhes"), "win.keyboard")),

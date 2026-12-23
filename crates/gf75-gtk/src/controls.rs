@@ -17,22 +17,23 @@ use crate::i18n::tr;
 use crate::palette::{ColorGrid, color_button, from_rgba, to_rgba};
 use crate::preview::{FrameScene, KeyboardPreview};
 
-/// Nomes dos efeitos nativos validados, pelo número.
+/// Nomes dos efeitos nativos validados, pelo número. São os do Aula-Hub, do
+/// fabricante, e a tradução deles. O 6, que não está lá, usa o do driver online.
 const EFFECTS: [(u8, (&str, &str)); 14] = [
     (2, ("Breathing", "Respiração")),
-    (3, ("Color Cycle", "Ciclo de cores")),
-    (4, ("Row Trail", "Rastro na linha")),
-    (5, ("Rain", "Chuva")),
-    (6, ("Swirl", "Redemoinho")),
-    (7, ("Ripple", "Ondulação")),
-    (8, ("Twinkle", "Pisca-pisca")),
-    (10, ("Back and Forth", "Vaivém")),
-    (11, ("Neon", "Neon")),
-    (12, ("Key Reaction", "Reação às teclas")),
-    (13, ("Center Wave", "Onda central")),
-    (15, ("Color Wheel", "Roda de cores")),
-    (16, ("Waterfall", "Cachoeira")),
-    (17, ("Color Circles", "Círculos de cores")),
+    (3, ("Dream Rainbow", "Arco-íris dos sonhos")),
+    (4, ("Instant Trigger", "Disparo instantâneo")),
+    (5, ("Rain Walk", "Passeio na chuva")),
+    (6, ("Rainbow Wheel", "Roda arco-íris")),
+    (7, ("Ripple Spread", "Ondas expansivas")),
+    (8, ("Starry Sky", "Céu estrelado")),
+    (10, ("Flowing Stream", "Correnteza")),
+    (11, ("Drifting", "À deriva")),
+    (12, ("Shadow Follow", "Sombra que segue")),
+    (13, ("Sine Wave", "Onda senoidal")),
+    (15, ("Rotating Windmill", "Moinho giratório")),
+    (16, ("Colorful Waterfall", "Cachoeira colorida")),
+    (17, ("Flower Bloom", "Flor desabrochando")),
 ];
 
 /// Quem acompanha uma mudança, registrado depois da criação.
@@ -106,7 +107,7 @@ impl Controls {
                     .filter_map(|(number, _)| Effect::new(*number).map(Style::Effect)),
             )
             .collect();
-        let names: Vec<&str> = std::iter::once(tr("Solid Color", "Cor fixa"))
+        let names: Vec<&str> = std::iter::once(tr("Static", "Estático"))
             .chain(
                 EFFECTS
                     .iter()
