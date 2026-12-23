@@ -1,3 +1,23 @@
+## v0.6.0 (2026-12-23)
+
+### Novidades
+
+- **gtk**: usa os nomes oficiais dos efeitos
+- **gtk**: mostra os estados do teclado nos detalhes
+- **core**: lê o sistema, a trava da tecla Win e o modo do knob
+- **core**: adiciona a ferramenta que compara os estados do teclado
+- **gtk**: mostra como restaurar o teclado com Fn + Esc
+- **gtk**: mostra os detalhes do teclado e os recursos indisponíveis
+- **core**: descarta do rascunho os efeitos que o teclado não aceita
+- **gtk**: não inicia a reação ao áudio em revisões não testadas
+- **core**: limita revisões não testadas do teclado aos recursos básicos
+- **core**: valida a assinatura do F75 antes de abrir o teclado
+- **core**: coleta a identidade USB do teclado pelo sysfs
+
+### Correções
+
+- **core**: confere o modo do knob pelo giro, e não por uma luz
+
 ## v0.5.0 (2026-12-23)
 
 ### Novidades
