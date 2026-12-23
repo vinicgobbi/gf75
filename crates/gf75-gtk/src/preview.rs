@@ -15,6 +15,19 @@ use gtk::{gdk, glib, graphene, gsk, pango};
 
 use crate::i18n::tr;
 
+/// Um quadro pronto, como o da reação ao áudio, que chega de fora a cada vez.
+pub struct FrameScene(pub Frame);
+
+impl Scene for FrameScene {
+    fn frame(&self, _: &Layout, _: Duration) -> Frame {
+        self.0.clone()
+    }
+
+    fn is_animated(&self) -> bool {
+        false
+    }
+}
+
 /// Largura mínima, em pixels, para o desenho ainda ser reconhecível.
 const MIN_WIDTH: i32 = 280;
 const NATURAL_WIDTH: i32 = 640;
@@ -252,7 +265,7 @@ impl KeyboardPreview {
     }
 
     /// Quadro a desenhar agora.
-    fn current_frame(&self) -> Option<Frame> {
+    pub(crate) fn current_frame(&self) -> Option<Frame> {
         let imp = self.imp();
         if let Some(frame) = imp.frame.borrow().as_ref() {
             return Some(frame.clone());
@@ -495,7 +508,7 @@ fn describe_frame(frame: &Frame) -> String {
         format!(
             "{} {}, {} {percent}%",
             tr("All keys in", "Todas as teclas em"),
-            crate::controls::color_name(first.color)
+            crate::palette::color_name(first.color)
                 .map_or_else(|| first.color.to_string(), str::to_lowercase),
             tr("brightness", "brilho"),
         )

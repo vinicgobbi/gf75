@@ -5,49 +5,16 @@
 //! Os ajustes ficam só na janela até o usuário clicar em tr("Apply", "Aplicar").
 
 use std::cell::{Cell, RefCell};
-use std::f64::consts::TAU;
 use std::rc::Rc;
 
 use adw::prelude::*;
-use gf75_core::{Change, Draft, Effect, Layout, Lighting, Mode, Rgb, StaticScene, Style};
-use gtk::{gdk, glib};
+use gf75_core::{Change, Draft, Effect, Frame, Layout, Lighting, Mode, Rgb, StaticScene, Style};
+use gtk::glib;
 
 use crate::accent::Accent;
 use crate::i18n::tr;
-use crate::preview::KeyboardPreview;
-
-/// Cores puras, que ficam mais fiéis nos LEDs. Com exceção de laranja, roxo e
-/// rosa, todas já existem na paleta de fábrica do teclado.
-const PRESETS: [((&str, &str), Rgb); 10] = [
-    (("Red", "Vermelho"), Rgb::new(0xff, 0x00, 0x00)),
-    (("Orange", "Laranja"), Rgb::new(0xff, 0x60, 0x00)),
-    (("Yellow", "Amarelo"), Rgb::new(0xff, 0xff, 0x00)),
-    (("Green", "Verde"), Rgb::new(0x00, 0xff, 0x00)),
-    (("Cyan", "Ciano"), Rgb::new(0x00, 0xff, 0xff)),
-    (("Blue", "Azul"), Rgb::new(0x00, 0x00, 0xff)),
-    (("Purple", "Roxo"), Rgb::new(0x80, 0x00, 0xff)),
-    (("Magenta", "Magenta"), Rgb::new(0xff, 0x00, 0xff)),
-    (("Pink", "Rosa"), Rgb::new(0xff, 0x40, 0x80)),
-    (("White", "Branco"), Rgb::new(0xff, 0xff, 0xff)),
-];
-
-/// Nome de uma das cores predefinidas, no idioma em uso.
-pub fn color_name(color: Rgb) -> Option<&'static str> {
-    PRESETS
-        .iter()
-        .find(|(_, preset)| *preset == color)
-        .map(|((english, portuguese), _)| tr(english, portuguese))
-}
-
-/// Amostra do modo multicolorido.
-const RAINBOW: [Rgb; 6] = [
-    Rgb::new(0xff, 0x00, 0x00),
-    Rgb::new(0xff, 0xff, 0x00),
-    Rgb::new(0x00, 0xff, 0x00),
-    Rgb::new(0x00, 0xff, 0xff),
-    Rgb::new(0x00, 0x00, 0xff),
-    Rgb::new(0xff, 0x00, 0xff),
-];
+use crate::palette::{ColorGrid, color_button, from_rgba, to_rgba};
+use crate::preview::{FrameScene, KeyboardPreview};
 
 /// Nomes dos efeitos nativos validados, pelo número.
 const EFFECTS: [(u8, (&str, &str)); 14] = [
@@ -67,13 +34,14 @@ const EFFECTS: [(u8, (&str, &str)); 14] = [
     (17, ("Color Circles", "Círculos de cores")),
 ];
 
+/// Quem acompanha uma mudança, registrado depois da criação.
+type Listener<T> = RefCell<Option<Box<dyn Fn(T)>>>;
+
 pub struct Controls {
     pub page: adw::PreferencesPage,
     /// Ficam na barra de título.
     pub apply: gtk::Button,
     pub discard: gtk::Button,
-    /// Avisa no subtítulo quando há ajustes não aplicados.
-    pub title: adw::WindowTitle,
     /// Mostra o teclado com os ajustes ainda não aplicados.
     preview: KeyboardPreview,
     /// Diz de onde vem o estado mostrado.
@@ -105,6 +73,14 @@ pub struct Controls {
     /// Ignora os avisos dos controles enquanto o estado é mostrado neles.
     updating: Cell<bool>,
     on_sync: Box<dyn Fn(bool)>,
+    /// Avisa quando os ajustes pendentes aparecem ou somem.
+    on_dirty: Listener<bool>,
+    /// Avisa o estado mostrado sem a reação ao áudio, para a outra aba.
+    on_still: Listener<Lighting>,
+    /// Último estado mostrado sem a reação.
+    still: Cell<Option<Lighting>>,
+    /// A reação ao áudio está enviando quadros: nada pode ser aplicado.
+    reacting: Cell<bool>,
 }
 
 impl Controls {
@@ -142,55 +118,14 @@ impl Controls {
             .title(tr("Use System Color", "Usar cor do sistema"))
             .build();
 
-        let grid = gtk::FlowBox::builder()
-            .selection_mode(gtk::SelectionMode::None)
-            .min_children_per_line(5)
-            .max_children_per_line(10)
-            .homogeneous(true)
-            .margin_top(6)
-            .margin_bottom(6)
-            .build();
-        let mut presets: Vec<(gtk::ToggleButton, Rgb)> = Vec::new();
-        for ((english, portuguese), color) in PRESETS {
-            let name = tr(english, portuguese);
-            let button = gtk::ToggleButton::builder()
-                .tooltip_text(name)
-                .css_classes(["circular", "flat"])
-                .halign(gtk::Align::Center)
-                .build();
-            button.update_property(&[gtk::accessible::Property::Label(name)]);
-            button.set_child(Some(&swatch(Some(color), &button)));
-            button.set_group(presets.first().map(|(first, _)| first));
-            grid.append(&button);
-            presets.push((button, color));
-        }
-        let name = tr("Multicolor", "Multicolorido");
-        let multicolor = gtk::ToggleButton::builder()
-            .tooltip_text(name)
-            .css_classes(["circular", "flat"])
-            .halign(gtk::Align::Center)
-            .build();
-        multicolor.update_property(&[gtk::accessible::Property::Label(name)]);
-        multicolor.set_child(Some(&swatch(None, &multicolor)));
-        multicolor.set_group(presets.first().map(|(first, _)| first));
-        let multicolor_cell = gtk::FlowBoxChild::builder().child(&multicolor).build();
-        grid.append(&multicolor_cell);
-        // O foco fica nos botões, não nas células que os contêm.
-        let mut cell = grid.first_child();
-        while let Some(widget) = cell {
-            widget.set_focusable(false);
-            cell = widget.next_sibling();
-        }
+        let ColorGrid {
+            grid,
+            presets,
+            multicolor,
+            multicolor_cell,
+        } = ColorGrid::new();
 
-        let custom = gtk::ColorDialogButton::builder()
-            .dialog(
-                &gtk::ColorDialog::builder()
-                    .title(tr("Choose Color", "Escolher cor"))
-                    .with_alpha(false)
-                    .build(),
-            )
-            .valign(gtk::Align::Center)
-            .build();
+        let custom = color_button();
         let custom_row = adw::ActionRow::builder()
             .title(tr("Other Color", "Outra cor"))
             .activatable_widget(&custom)
@@ -251,13 +186,11 @@ impl Controls {
             ))
             .visible(false)
             .build();
-        let title = adw::WindowTitle::new("GF75", "");
 
         let controls = Rc::new(Self {
             page,
             apply,
             discard,
-            title,
             preview,
             keyboard_row,
             remembered: Cell::default(),
@@ -281,6 +214,10 @@ impl Controls {
             accent: Cell::default(),
             updating: Cell::default(),
             on_sync: Box::new(on_sync),
+            on_dirty: RefCell::default(),
+            on_still: RefCell::default(),
+            still: Cell::default(),
+            reacting: Cell::default(),
         });
         controls.connect(on_apply);
         controls.set_accent(Accent::Loading);
@@ -388,6 +325,7 @@ impl Controls {
             // Sem o teclado no cabo, nada é enviado, mesmo que o clique chegue.
             if let Some(controls) = weak.upgrade()
                 && controls.draft.borrow().is_connected()
+                && !controls.reacting.get()
             {
                 // Voltam a responder quando o teclado for relido.
                 button.set_sensitive(false);
@@ -564,7 +502,7 @@ impl Controls {
                 draft.is_connected(),
             )
         };
-        self.preview.set_scene(StaticScene::new(preview));
+        self.show_still(preview);
         let on = preview.mode != Mode::Off;
         let accepts_color = style.is_none_or(Style::accepts_color);
         let is_effect = matches!(style, Some(Style::Effect(_)));
@@ -625,8 +563,14 @@ impl Controls {
         self.speed_row.set_visible(is_effect);
         self.brightness.set_value(f64::from(shown.brightness));
         self.speed.set_value(f64::from(shown.speed) + 1.0);
-        self.apply.set_sensitive(dirty && connected);
-        self.apply.set_tooltip_text(Some(if connected {
+        let reacting = self.reacting.get();
+        self.apply.set_sensitive(dirty && connected && !reacting);
+        self.apply.set_tooltip_text(Some(if reacting {
+            tr(
+                "The audio reaction is controlling the LEDs",
+                "A reação ao áudio está controlando os LEDs",
+            )
+        } else if connected {
             tr(
                 "Write the changes to the keyboard",
                 "Gravar os ajustes no teclado",
@@ -653,11 +597,55 @@ impl Controls {
 
     fn show_dirty(&self, dirty: bool) {
         self.discard.set_visible(dirty);
-        self.title.set_subtitle(if dirty {
-            tr("Pending Changes", "Ajustes pendentes")
-        } else {
-            ""
-        });
+        if let Some(on_dirty) = self.on_dirty.borrow().as_ref() {
+            on_dirty(dirty);
+        }
+    }
+
+    /// `on_dirty` recebe se há ajustes não aplicados, a cada mudança.
+    pub fn connect_dirty(&self, on_dirty: impl Fn(bool) + 'static) {
+        self.on_dirty.replace(Some(Box::new(on_dirty)));
+    }
+
+    /// `on_still` recebe o estado mostrado na prévia sem a reação ao áudio.
+    pub fn connect_still(&self, on_still: impl Fn(Lighting) + 'static) {
+        if let Some(lighting) = self.still.get() {
+            on_still(lighting);
+        }
+        self.on_still.replace(Some(Box::new(on_still)));
+    }
+
+    fn show_still(&self, lighting: Lighting) {
+        self.still.set(Some(lighting));
+        if !self.reacting.get() {
+            self.preview.set_scene(StaticScene::new(lighting));
+        }
+        if let Some(on_still) = self.on_still.borrow().as_ref() {
+            on_still(lighting);
+        }
+    }
+
+    /// Quadro da reação ao áudio no teclado agora, ou `None` quando ela parou.
+    /// Enquanto ela envia, a prévia mostra o quadro e nada pode ser aplicado.
+    pub fn show_live(&self, frame: Option<Frame>) {
+        let reacting = frame.is_some();
+        let changed = self.reacting.replace(reacting) != reacting;
+        match frame {
+            Some(frame) => self.preview.set_scene(FrameScene(frame)),
+            None => {
+                if let Some(lighting) = self.still.get() {
+                    self.preview.set_scene(StaticScene::new(lighting));
+                }
+            }
+        }
+        if changed {
+            self.render();
+        }
+    }
+
+    #[cfg(test)]
+    pub fn is_reacting(&self) -> bool {
+        self.reacting.get()
     }
 }
 
@@ -679,90 +667,12 @@ fn scale_row(title: &str, max: f64) -> (adw::ActionRow, gtk::Scale) {
     (row, scale)
 }
 
-fn to_rgba(color: Rgb) -> gdk::RGBA {
-    let [r, g, b] = [color.r, color.g, color.b].map(|channel| f32::from(channel) / 255.0);
-    gdk::RGBA::new(r, g, b, 1.0)
-}
-
-fn from_rgba(rgba: &gdk::RGBA) -> Rgb {
-    let [r, g, b] = [rgba.red(), rgba.green(), rgba.blue()]
-        .map(|channel| (channel.clamp(0.0, 1.0) * 255.0).round() as u8);
-    Rgb::new(r, g, b)
-}
-
-/// Amostra decorativa, marcada quando o botão está ativo. O nome da cor fica nele.
-/// Sem uma cor, mostra várias.
-fn swatch(color: Option<Rgb>, button: &gtk::ToggleButton) -> gtk::DrawingArea {
-    let area = gtk::DrawingArea::builder()
-        .content_width(28)
-        .content_height(28)
-        .accessible_role(gtk::AccessibleRole::Presentation)
-        .build();
-    let redraw = area.downgrade();
-    button.connect_toggled(move |_| {
-        if let Some(area) = redraw.upgrade() {
-            area.queue_draw();
-        }
-    });
-    let button = button.downgrade();
-    area.set_draw_func(move |_, context, width, height| {
-        let (x, y) = (f64::from(width) / 2.0, f64::from(height) / 2.0);
-        let radius = x.min(y) - 0.5;
-        let channels =
-            |color: Rgb| [color.r, color.g, color.b].map(|channel| f64::from(channel) / 255.0);
-        // Preto ou branco, o que contrastar mais com a cor.
-        let mut ink = 0.0;
-        if let Some(color) = color {
-            let [r, g, b] = channels(color);
-            if 0.299 * r + 0.587 * g + 0.114 * b <= 0.5 {
-                ink = 1.0;
-            }
-            context.arc(x, y, radius, 0.0, TAU);
-            context.set_source_rgb(r, g, b);
-            let _ = context.fill();
-        } else {
-            let slice = TAU / RAINBOW.len() as f64;
-            for (index, color) in RAINBOW.into_iter().enumerate() {
-                let [r, g, b] = channels(color);
-                let start = slice * index as f64;
-                context.move_to(x, y);
-                context.arc(x, y, radius, start, start + slice);
-                context.set_source_rgb(r, g, b);
-                let _ = context.fill();
-            }
-        }
-        context.new_path();
-        context.arc(x, y, radius, 0.0, TAU);
-        // Contorno para as cores claras aparecerem no tema claro.
-        context.set_source_rgba(0.0, 0.0, 0.0, 0.25);
-        context.set_line_width(1.0);
-        let _ = context.stroke();
-
-        if button.upgrade().is_some_and(|button| button.is_active()) {
-            context.set_source_rgb(ink, ink, ink);
-            context.set_line_width(3.0);
-            context.move_to(x - 6.0, y);
-            context.line_to(x - 1.5, y + 4.5);
-            context.line_to(x + 6.5, y - 4.5);
-            let _ = context.stroke();
-        }
-    });
-    area
-}
-
 #[cfg(test)]
 pub mod tests {
     use gf75_core::Settings;
 
     use super::*;
-
-    #[test]
-    fn converte_cores_sem_perda() {
-        for value in 0..=u8::MAX {
-            let color = Rgb::new(value, 255 - value, value / 2);
-            assert_eq!(from_rgba(&to_rgba(color)), color);
-        }
-    }
+    use crate::palette::PRESETS;
 
     impl Controls {
         /// Iluminação mostrada na prévia, com os ajustes.
@@ -967,16 +877,32 @@ pub mod tests {
 
         // Descartar volta ao que está no teclado, e o aviso some.
         controls.update(&lighting(Mode::Fixed, Some(PRESETS[2].1), 9));
+        let dirty = Rc::new(Cell::new(None));
+        let record = dirty.clone();
+        controls.connect_dirty(move |on| record.set(Some(on)));
         assert!(!controls.discard.is_visible());
-        assert_eq!(controls.title.subtitle(), "");
         controls.presets[5].0.emit_clicked();
         move_to(3.0);
         assert!(controls.discard.is_visible() && controls.apply.is_sensitive());
-        assert!(!controls.title.subtitle().is_empty());
+        assert_eq!(dirty.take(), Some(true));
+
+        // Com a reação ao áudio enviando quadros, nada pode ser aplicado.
+        let live = Frame::off(&Layout::f75(), gf75_core::Accuracy::Exact);
+        controls.show_live(Some(live.clone()));
+        assert!(controls.is_reacting());
+        assert!(!controls.apply.is_sensitive());
+        assert_eq!(controls.preview.current_frame(), Some(live));
+        controls.show_live(None);
+        assert!(controls.apply.is_sensitive());
+        assert_ne!(
+            controls.preview.current_frame(),
+            Some(Frame::off(&Layout::f75(), gf75_core::Accuracy::Exact))
+        );
+
         controls.discard.emit_clicked();
         assert!(!controls.has_edits());
         assert!(!controls.discard.is_visible() && !controls.apply.is_sensitive());
-        assert_eq!(controls.title.subtitle(), "");
+        assert_eq!(dirty.take(), Some(false));
         assert!(controls.presets[2].0.is_active());
         assert_eq!(controls.brightness.value(), 9.0);
 

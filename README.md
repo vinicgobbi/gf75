@@ -16,6 +16,7 @@ do GNOME. Escrito em Rust com GTK4 e libadwaita.
 - Cor fixa e 14 efeitos do próprio teclado, com brilho e velocidade
 - Cores predefinidas, seletor de cor livre e modo multicolorido nos efeitos
 - Sincronização com o accent color do GNOME, via XDG Desktop Portal
+- Reação ao áudio, com seis efeitos, sempre ativa ou só com mídia tocando
 - Execução em segundo plano e início automático, ambos opcionais
 - Liga/desliga dos LEDs
 - Interface em português e em inglês, conforme o idioma do sistema
@@ -32,11 +33,36 @@ Sem o teclado no cabo, a prévia e os controles continuam disponíveis, com o ú
 estado lido pelo app. Um aviso no topo explica por que não dá para aplicar. Os ajustes
 ficam guardados até o teclado ser conectado pelo cabo.
 
+## Reação ao áudio
+
+Na aba **Reação ao áudio**, as teclas acendem com o som do computador. A reação pode
+ficar sempre ativa ou só enquanto um player estiver tocando mídia. Com a mídia pausada
+ou em silêncio, o teclado volta ao próprio efeito.
+
+| Efeito | Como reage |
+|---|---|
+| Pulso | O teclado todo acompanha as batidas |
+| Espectro | Barras por frequência, com os graves à esquerda |
+| Centro | O espectro espelhado, com os graves no meio |
+| Medidor | Uma barra que sobe com o volume |
+| Ondas | Cada batida solta uma onda de baixo para cima |
+| Faíscas | Teclas acendem ao acaso com os agudos |
+
+As cores são escolhidas como na iluminação: a cor do sistema, as mesmas predefinidas,
+outra cor livre ou o multicolorido do teclado. Há ainda um gradiente com várias cores,
+da esquerda para a direita.
+
+![Aba Reação ao áudio, com o efeito Espectro na prévia em vermelho, roxo e azul](data/screenshots/reacao.png)
+
+Nada é gravado no teclado: o app envia as cores enquanto a reação está ativa e, quando
+ela para ou o app fecha, o teclado volta sozinho ao próprio efeito em cerca de 2 s.
+Detalhes em [audio.md](docs/audio.md).
+
 ## Conexões
 
 | Modo | Suporte |
 |---|---|
-| Cabo USB | Controle da iluminação |
+| Cabo USB | Controle da iluminação e reação ao áudio |
 | Dongle 2.4 GHz | Apenas detecção; a prévia funciona |
 | Bluetooth | Apenas detecção; a prévia funciona |
 | Sem teclado | A prévia funciona |
@@ -57,6 +83,10 @@ ficam guardados até o teclado ser conectado pelo cabo.
   efeito em uso tiver cores próprias.
 - A prévia mostra os efeitos parados, como uma aproximação. Nos efeitos que só acendem
   enquanto você digita, ela mostra a cor escolhida acesa.
+- Enquanto a reação ao áudio lê o som, o GNOME mostra o ícone de microfone em uso,
+  mesmo sem usar o microfone. No modo **Sempre**, o ícone fica o tempo todo.
+- Enquanto a reação controla os LEDs, o botão **Aplicar** fica desativado. Com a
+  reação ligada, a sincronização com o accent color muda só a cor da reação.
 - Sem o teclado, a prévia mostra o último estado que o app leu. Se ele foi alterado
   por outro programa depois disso, a diferença só aparece ao conectar o cabo.
 
@@ -68,11 +98,12 @@ iluminação documentados e validados são usados, sem necessidade de root. Veja
 
 ## Compilar e executar
 
-É preciso ter o Rust 1.92 ou mais recente e os pacotes de desenvolvimento do GTK4 e
-da libadwaita 1.5 ou mais recente. No Ubuntu 24.04 e posteriores:
+É preciso ter o Rust 1.92 ou mais recente, os pacotes de desenvolvimento do GTK4,
+da libadwaita 1.5 ou mais recente e do PipeWire, e a libclang, usada para gerar as
+ligações com o PipeWire. No Ubuntu 24.04 e posteriores:
 
 ```sh
-sudo apt install libgtk-4-dev libadwaita-1-dev
+sudo apt install libgtk-4-dev libadwaita-1-dev libpipewire-0.3-dev libclang-dev
 cargo run -p gf75-gtk
 ```
 
@@ -212,6 +243,15 @@ click **Apply**. **Discard** goes back to what is on the keyboard. The preview a
 without the keyboard, showing the last state the app read.
 
 ![GF75 main window, with the keyboard preview and the effect, color, brightness and speed options](data/screenshots/main.png)
+
+The **Audio Reaction** tab makes the keys light up with the computer's sound, always or
+only while media is playing. There are six effects: Pulse, Spectrum, Center, Meter, Waves
+and Sparks. Colors are chosen as in the lighting tab, plus a left-to-right gradient.
+Nothing is written to the keyboard: when the reaction stops, it returns to its own
+effect. While the sound is read, GNOME shows the microphone icon, but the microphone is
+not used.
+
+![Audio Reaction tab, with the Spectrum effect in red, purple and blue on the preview](data/screenshots/reaction.png)
 
 Lighting can only be changed over the USB cable. The 2.4 GHz receiver and Bluetooth are
 detected, but not controlled. The app never touches the firmware.

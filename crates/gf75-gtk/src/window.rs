@@ -5,7 +5,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use adw::prelude::*;
-use gf75_core::Change;
+use gf75_core::{Change, Frame};
 use gtk::{gio, glib};
 
 use crate::accent::Accent;
@@ -13,12 +13,15 @@ use crate::controls::Controls;
 use crate::dialog::{about_dialog, preferences_dialog};
 use crate::i18n::{is_portuguese, tr};
 use crate::preferences::Preferences;
+use crate::reaction::ReactionPage;
 use crate::worker::{Status, Worker};
 
 const HELP: &str = "https://github.com/vinicgobbi/gf75";
 
 /// Abaixo desta largura, a barra de título não comporta o título com os botões.
 const NARROW: &str = "max-width: 420sp";
+/// Abaixo desta largura, os nomes das abas não cabem na barra de título.
+const TABS_BELOW: &str = "max-width: 560sp";
 
 /// Trocas seguidas da cor do sistema viram uma gravação só.
 const SYNC_DELAY: Duration = Duration::from_millis(500);
@@ -32,6 +35,16 @@ thread_local! {
 struct Content {
     toasts: adw::ToastOverlay,
     controls: Rc<Controls>,
+    reaction: Rc<ReactionPage>,
+    /// Abas da iluminação, que espera o "Aplicar", e da reação ao áudio.
+    stack: adw::ViewStack,
+    lighting: adw::ViewStackPage,
+    switcher: adw::ViewSwitcher,
+    switcher_bar: adw::ViewSwitcherBar,
+    /// No lugar das abas, quando elas descem para a barra de baixo.
+    title: adw::WindowTitle,
+    /// Aparece enquanto a reação ao áudio está com os LEDs.
+    reacting: adw::Banner,
     preferences: Preferences,
     /// A última escolha só é oferecida na primeira leitura após abrir o app.
     offered: Cell<bool>,
@@ -54,13 +67,46 @@ impl Content {
             on_apply(change);
         });
         let on_click = apply.clone();
+        let controls = Controls::new(
+            preferences.sync(),
+            move |on| sync.set_sync(on),
+            move |change| on_click(change),
+        );
+        let reaction = ReactionPage::new(preferences.clone());
+        let stack = adw::ViewStack::new();
+        let lighting = stack.add_titled_with_icon(
+            &controls.page,
+            Some("lighting"),
+            tr("Lighting", "Iluminação"),
+            "keyboard-brightness-symbolic",
+        );
+        stack.add_titled_with_icon(
+            &reaction.page,
+            Some("reaction"),
+            tr("Audio Reaction", "Reação ao áudio"),
+            "audio-speakers-symbolic",
+        );
+        let switcher = adw::ViewSwitcher::builder()
+            .stack(&stack)
+            .policy(adw::ViewSwitcherPolicy::Wide)
+            .build();
+        let switcher_bar = adw::ViewSwitcherBar::builder().stack(&stack).build();
         let content = Rc::new(Self {
             toasts: adw::ToastOverlay::new(),
-            controls: Controls::new(
-                preferences.sync(),
-                move |on| sync.set_sync(on),
-                move |change| on_click(change),
-            ),
+            controls,
+            reaction,
+            stack,
+            lighting,
+            switcher,
+            switcher_bar,
+            title: adw::WindowTitle::builder()
+                .title("GF75")
+                .visible(false)
+                .build(),
+            reacting: adw::Banner::new(tr(
+                "The audio reaction is controlling the LEDs",
+                "A reação ao áudio está controlando os LEDs",
+            )),
             preferences,
             offered: Cell::default(),
             offer: adw::Banner::builder()
@@ -79,7 +125,17 @@ impl Content {
         content
             .controls
             .set_known(content.preferences.last_lighting());
-        content.set_child(content.controls.page.upcast_ref());
+        content.set_child(content.stack.upcast_ref());
+        let page = content.lighting.clone();
+        content
+            .controls
+            .connect_dirty(move |dirty| page.set_needs_attention(dirty));
+        let reaction = Rc::downgrade(&content.reaction);
+        content.controls.connect_still(move |lighting| {
+            if let Some(reaction) = reaction.upgrade() {
+                reaction.set_still(lighting);
+            }
+        });
         // Descartar a última escolha oferecida é o mesmo que ficar com a atual.
         let weak = Rc::downgrade(&content);
         content.controls.discard.connect_clicked(move |_| {
@@ -135,6 +191,16 @@ impl Content {
         }
     }
 
+    /// Quadro da reação ao áudio no teclado agora, ou `None` quando ela parou.
+    fn show_live(&self, frame: Option<Frame>) {
+        let live = frame.is_some();
+        if self.reacting.is_revealed() != live {
+            self.reacting.set_revealed(live);
+        }
+        self.controls.show_live(frame.clone());
+        self.reaction.show_live(frame);
+    }
+
     /// A primeira cor, lida ao abrir o app, só é oferecida. As trocas seguintes
     /// vão sozinhas para o teclado.
     fn set_accent(self: &Rc<Self>, accent: Accent) {
@@ -161,7 +227,14 @@ impl Content {
     }
 
     /// Leva a cor do sistema ao teclado sem esperar o clique em "Aplicar".
+    ///
+    /// Com a reação ao áudio ligada, a cor do sistema é só uma fonte de cor dela
+    /// e nada é gravado. A sincronização fica pendente para quando a reação for
+    /// desligada.
     fn sync_if_due(&self) {
+        if self.preferences.reaction().activation.is_enabled() {
+            return;
+        }
         if self.controls.is_ready()
             && self.sync_due.replace(false)
             && let Some(change) = self.controls.sync_change()
@@ -249,13 +322,18 @@ impl Content {
                 .primary(true)
                 .build(),
         );
-        header.set_title_widget(Some(&self.controls.title));
+        let title = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        title.append(&self.switcher);
+        title.append(&self.title);
+        header.set_title_widget(Some(&title));
         header.pack_start(&self.controls.discard);
         header.pack_end(&self.controls.apply);
         let view = adw::ToolbarView::builder().content(&self.toasts).build();
         view.add_top_bar(&header);
         view.add_top_bar(&self.connection);
         view.add_top_bar(&self.offer);
+        view.add_top_bar(&self.reacting);
+        view.add_bottom_bar(&self.switcher_bar);
         view
     }
 
@@ -326,13 +404,25 @@ impl Content {
         self.connection.set_revealed(true);
     }
 
-    /// Em janelas estreitas, o título sai da barra para caberem Descartar e
-    /// Aplicar. Os ajustes pendentes continuam visíveis pelos dois botões.
-    fn narrow(&self) -> adw::Breakpoint {
-        let condition = adw::BreakpointCondition::parse(NARROW).expect("condição válida");
-        let breakpoint = adw::Breakpoint::new(condition);
-        breakpoint.add_setter(&self.controls.title, "visible", Some(&false.to_value()));
-        breakpoint
+    /// Em janelas médias, as abas descem para a barra de baixo, e o título fica
+    /// no lugar delas. Nas estreitas, o título também sai, para caberem Descartar
+    /// e Aplicar. Os ajustes pendentes continuam visíveis pelos dois botões e pela
+    /// marca na aba da iluminação.
+    fn breakpoints(&self) -> [adw::Breakpoint; 2] {
+        let breakpoint = |condition: &str| {
+            adw::Breakpoint::new(
+                adw::BreakpointCondition::parse(condition).expect("condição válida"),
+            )
+        };
+        let medium = breakpoint(TABS_BELOW);
+        medium.add_setter(&self.switcher, "visible", Some(&false.to_value()));
+        medium.add_setter(&self.title, "visible", Some(&true.to_value()));
+        medium.add_setter(&self.switcher_bar, "reveal", Some(&true.to_value()));
+        let narrow = breakpoint(NARROW);
+        narrow.add_setter(&self.switcher, "visible", Some(&false.to_value()));
+        narrow.add_setter(&self.title, "visible", Some(&false.to_value()));
+        narrow.add_setter(&self.switcher_bar, "reveal", Some(&true.to_value()));
+        [medium, narrow]
     }
 
     /// Mantém os controles no lugar, para não perder o foco a cada atualização.
@@ -346,30 +436,61 @@ impl Content {
 /// Cria a janela sem mostrá-la. Com `hidden`, a cor do sistema é aplicada na
 /// primeira leitura, porque não há ninguém para clicar em "Aplicar".
 pub fn build(app: &adw::Application, hidden: bool) -> adw::ApplicationWindow {
-    let worker = Worker::start(|status| {
-        glib::idle_add_once(move || {
-            CONTENT.with(|content| {
-                if let Some(content) = content.get() {
-                    content.show(&status);
-                }
+    let preferences = Preferences::load();
+    let worker = Worker::start(
+        preferences.reaction(),
+        |status| {
+            glib::idle_add_once(move || {
+                CONTENT.with(|content| {
+                    if let Some(content) = content.get() {
+                        content.show(&status);
+                    }
+                });
             });
-        });
-    });
+        },
+        |frame| {
+            glib::idle_add_once(move || {
+                CONTENT.with(|content| {
+                    if let Some(content) = content.get() {
+                        content.show_live(frame);
+                    }
+                });
+            });
+        },
+    );
 
     let changes = worker.clone();
-    let preferences = Preferences::load();
     let content = Content::new(preferences.clone(), move |change| changes.apply(change));
     content.sync_due.set(hidden);
     content.show(&Status::Reading);
 
     let accent = Rc::downgrade(&content);
+    let reaction_accent = worker.clone();
     glib::spawn_future_local(async move {
         Accent::watch(|color| {
+            if let Some(rgb) = color.color() {
+                reaction_accent.set_accent(rgb);
+            }
             if let Some(content) = accent.upgrade() {
                 content.set_accent(color);
             }
         })
         .await;
+    });
+
+    // Escolhas da reação mudadas pela interface ou por fora, como pelo `gsettings`.
+    let reaction = worker.clone();
+    let reacting = Rc::downgrade(&content);
+    preferences.connect_reaction(move |settings| {
+        let enabled = settings.activation.is_enabled();
+        reaction.configure(settings);
+        if let Some(content) = reacting.upgrade() {
+            content.reaction.refresh();
+            // Desligada a reação, a cor do sistema volta a ser gravada no teclado.
+            if !enabled {
+                content.sync_if_due();
+            }
+        }
     });
 
     let view = content.view();
@@ -382,7 +503,9 @@ pub fn build(app: &adw::Application, hidden: bool) -> adw::ApplicationWindow {
         .height_request(360)
         .content(&view)
         .build();
-    window.add_breakpoint(content.narrow());
+    for breakpoint in content.breakpoints() {
+        window.add_breakpoint(breakpoint);
+    }
     CONTENT.with(|slot| {
         let _ = slot.set(content);
     });
@@ -658,7 +781,7 @@ mod tests {
         // Sem o teclado, os controles e a prévia aparecem no lugar de uma página.
         let (preferences, _) = crate::preferences::tests::in_memory();
         let (content, sent) = open(preferences.clone());
-        let page = content.controls.page.clone().upcast::<gtk::Widget>();
+        let page = content.stack.clone().upcast::<gtk::Widget>();
         for status in [
             Status::Reading,
             Status::Disconnected,
@@ -963,6 +1086,7 @@ mod tests {
         // O GTK só aceita uma thread, então as duas conferências ficam no mesmo teste.
         crate::controls::tests::check_controls();
         crate::preview::tests::check_preview();
+        crate::reaction::tests::check_reaction();
         check_last_choice();
         check_offline();
         check_focus();
@@ -1049,6 +1173,9 @@ mod tests {
                     ..lighting
                 }),
             ),
+            ("reacao", Status::Ready(lighting)),
+            ("reacao-ativa", Status::Ready(lighting)),
+            ("reacao-cores", Status::Ready(lighting)),
             ("tema-claro", Status::Ready(lighting)),
             ("tema-claro-arco-iris", effect(15)),
         ];
@@ -1060,6 +1187,25 @@ mod tests {
                     brightness: Some(5),
                     ..Change::default()
                 });
+            }
+            if name.starts_with("reacao") {
+                preferences.set_activation(if name == "reacao" {
+                    gf75_core::Activation::Media
+                } else {
+                    gf75_core::Activation::Always
+                });
+                preferences.set_source_kind(crate::preferences::SourceKind::Gradient);
+                preferences.set_reaction_colors(&[
+                    Rgb::new(0xff, 0x00, 0x00),
+                    Rgb::new(0x80, 0x00, 0xff),
+                    Rgb::new(0x00, 0x00, 0xff),
+                ]);
+                if name == "reacao-ativa" {
+                    preferences.set_reaction_effect(gf75_core::ReactionEffect::Spectrum);
+                }
+                if name == "reacao-cores" {
+                    preferences.set_source_kind(crate::preferences::SourceKind::Multicolor);
+                }
             }
             adw::StyleManager::default().set_color_scheme(
                 if name.starts_with("tema-claro") || name == "claro" {
@@ -1074,6 +1220,31 @@ mod tests {
                 _ => Accent::Color(Rgb::new(0x35, 0x84, 0xe4)),
             });
             content.show(&status);
+            if name.starts_with("reacao") {
+                content.stack.set_visible_child_name("reaction");
+            }
+            if name == "reacao-ativa" {
+                let settings = content.preferences.reaction();
+                let mut reaction = gf75_core::Reaction::new(
+                    &gf75_core::Layout::f75(),
+                    settings.source,
+                    Rgb::new(0x35, 0x84, 0xe4),
+                );
+                reaction.set_effect(settings.effect);
+                // Graves fortes, caindo para os agudos, com um pico nos médios.
+                let spectrum = std::array::from_fn(|band| {
+                    let band = band as f32;
+                    0.95 - 0.05 * band + 0.3 * (-(band - 7.0).powi(2) / 4.0).exp()
+                });
+                let levels = gf75_core::Levels {
+                    intensity: 0.7,
+                    pulse: 0.7,
+                    spectrum,
+                    ..gf75_core::Levels::default()
+                };
+                let frame = reaction.frame(&levels, std::time::Duration::ZERO);
+                content.show_live(Some(frame.preview()));
+            }
             if name == "pendente" {
                 content.controls.offer(Change {
                     color: Some(Rgb::new(0xff, 0x40, 0x80)),
@@ -1091,12 +1262,15 @@ mod tests {
                 .default_height(match name {
                     "larga" => 800,
                     "estreita-alta" => 900,
+                    "reacao-cores" => 1300,
                     _ if name.starts_with("estreita") => 360,
                     _ => 700,
                 })
                 .content(&content.view())
                 .build();
-            window.add_breakpoint(content.narrow());
+            for breakpoint in content.breakpoints() {
+                window.add_breakpoint(breakpoint);
+            }
             window.present();
             if name == "preferencias" {
                 let (preferences, _) = crate::preferences::tests::in_memory();

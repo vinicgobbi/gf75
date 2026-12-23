@@ -21,6 +21,8 @@
       <li xml:lang="pt_BR">Quatorze efeitos do próprio teclado, com brilho e velocidade</li>
       <li>Automatic sync with the accent color, even with the window closed</li>
       <li xml:lang="pt_BR">Sincronização automática com a cor de destaque, mesmo com a janela fechada</li>
+      <li>Six effects that react to the computer's sound, always or only while media is playing</li>
+      <li xml:lang="pt_BR">Seis efeitos que reagem ao som do computador, sempre ou só com mídia tocando</li>
     </ul>
     <p>Lighting can only be changed over the USB cable. The 2.4 GHz receiver and Bluetooth are detected, but not controlled.</p>
     <p xml:lang="pt_BR">A iluminação só pode ser alterada pelo cabo USB. O receptor 2.4 GHz e o Bluetooth são detectados, mas não controlados.</p>
@@ -57,6 +59,12 @@
       <image xml:lang="pt_BR">https://raw.githubusercontent.com/vinicgobbi/gf75/main/data/screenshots/pendente.png</image>
       <caption>Pending changes, ready to apply or discard</caption>
       <caption xml:lang="pt_BR">Ajustes pendentes, prontos para aplicar ou descartar</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/vinicgobbi/gf75/main/data/screenshots/reaction.png</image>
+      <image xml:lang="pt_BR">https://raw.githubusercontent.com/vinicgobbi/gf75/main/data/screenshots/reacao.png</image>
+      <caption>Keys reacting to the sound with the Spectrum effect</caption>
+      <caption xml:lang="pt_BR">Teclas reagindo ao som com o efeito Espectro</caption>
     </screenshot>
     <screenshot>
       <image>https://raw.githubusercontent.com/vinicgobbi/gf75/main/data/screenshots/light.png</image>

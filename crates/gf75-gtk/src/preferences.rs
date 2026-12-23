@@ -2,7 +2,12 @@
 
 //! Escolhas do usuário, guardadas com GSettings.
 
-use gf75_core::{Change, Effect, Lighting, Mode, Rgb, Settings, Style};
+use std::time::Duration;
+
+use gf75_core::{
+    Activation, Change, ColorSource, Effect, Lighting, Mode, ReactionEffect, ReactionSettings, Rgb,
+    Settings, Style,
+};
 use gtk::prelude::*;
 use gtk::{gio, glib};
 
@@ -20,6 +25,54 @@ const LIGHTING_FORMAT: &str = "1";
 const SYNC: &str = "sync-accent-color";
 const BACKGROUND: &str = "run-in-background";
 const AUTOSTART: &str = "autostart";
+const REACTION: &str = "audio-reaction";
+const REACTION_SOURCE: &str = "audio-color-source";
+const REACTION_EFFECT: &str = "audio-effect";
+const REACTION_COLOR: &str = "audio-color";
+const REACTION_COLORS: &str = "audio-colors";
+const SILENCE_TIMEOUT: &str = "audio-silence-timeout";
+const REACTION_KEYS: [&str; 6] = [
+    REACTION,
+    REACTION_SOURCE,
+    REACTION_EFFECT,
+    REACTION_COLOR,
+    REACTION_COLORS,
+    SILENCE_TIMEOUT,
+];
+
+/// De onde vem a cor da reação, sem as cores em si.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum SourceKind {
+    #[default]
+    System,
+    Custom,
+    Multicolor,
+    Gradient,
+}
+
+/// Escolhas da reação como guardadas.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReactionChoices {
+    pub activation: Activation,
+    pub source: SourceKind,
+    pub effect: ReactionEffect,
+    pub color: Option<Rgb>,
+    pub colors: Vec<Rgb>,
+    pub silence_seconds: u32,
+}
+
+impl Default for ReactionChoices {
+    fn default() -> Self {
+        Self {
+            activation: Activation::Off,
+            source: SourceKind::System,
+            effect: ReactionEffect::Pulse,
+            color: None,
+            colors: Vec::new(),
+            silence_seconds: 10,
+        }
+    }
+}
 
 /// Sem o esquema instalado, o app funciona, mas não guarda nada.
 #[derive(Clone, Default)]
@@ -141,6 +194,113 @@ impl Preferences {
 
     pub fn set_autostart(&self, on: bool) {
         self.set(AUTOSTART, on);
+    }
+
+    /// Escolhas da reação ao áudio. Valores inválidos, editados por fora, valem
+    /// como o padrão: reação desligada e cor do sistema.
+    pub fn reaction(&self) -> ReactionSettings {
+        let Some(settings) = &self.0 else {
+            return ReactionSettings::default();
+        };
+        let source = match settings.string(REACTION_SOURCE).as_str() {
+            "custom" => self
+                .color(REACTION_COLOR)
+                .map_or(ColorSource::System, ColorSource::Custom),
+            "multicolor" => ColorSource::Rainbow,
+            "colors" => ColorSource::Gradient(
+                settings
+                    .strv(REACTION_COLORS)
+                    .iter()
+                    .filter_map(|color| color.parse().ok())
+                    .collect(),
+            ),
+            _ => ColorSource::System,
+        };
+        let seconds = u64::try_from(settings.int(SILENCE_TIMEOUT))
+            .unwrap_or(10)
+            .max(1);
+        ReactionSettings {
+            activation: settings.string(REACTION).parse().unwrap_or(Activation::Off),
+            source,
+            effect: settings.string(REACTION_EFFECT).parse().unwrap_or_default(),
+            silence_timeout: Duration::from_secs(seconds),
+        }
+    }
+
+    /// Escolhas da reação como guardadas, para mostrar nos controles. Ao
+    /// contrário de [`Self::reaction`], mantém a cor definida e as cores do
+    /// gradiente mesmo quando a fonte em uso é outra.
+    pub fn reaction_choices(&self) -> ReactionChoices {
+        let Some(settings) = &self.0 else {
+            return ReactionChoices::default();
+        };
+        ReactionChoices {
+            activation: settings.string(REACTION).parse().unwrap_or_default(),
+            source: match settings.string(REACTION_SOURCE).as_str() {
+                "custom" => SourceKind::Custom,
+                "multicolor" => SourceKind::Multicolor,
+                "colors" => SourceKind::Gradient,
+                _ => SourceKind::System,
+            },
+            effect: settings.string(REACTION_EFFECT).parse().unwrap_or_default(),
+            color: self.color(REACTION_COLOR),
+            colors: settings
+                .strv(REACTION_COLORS)
+                .iter()
+                .filter_map(|color| color.parse().ok())
+                .collect(),
+            silence_seconds: u32::try_from(settings.int(SILENCE_TIMEOUT)).unwrap_or(10),
+        }
+    }
+
+    pub fn set_activation(&self, activation: Activation) {
+        self.set(REACTION, activation.to_string());
+    }
+
+    pub fn set_source_kind(&self, source: SourceKind) {
+        self.set(
+            REACTION_SOURCE,
+            match source {
+                SourceKind::System => "system",
+                SourceKind::Custom => "custom",
+                SourceKind::Multicolor => "multicolor",
+                SourceKind::Gradient => "colors",
+            },
+        );
+    }
+
+    pub fn set_reaction_effect(&self, effect: ReactionEffect) {
+        self.set(REACTION_EFFECT, effect.to_string());
+    }
+
+    pub fn set_reaction_color(&self, color: Rgb) {
+        self.set(REACTION_COLOR, color.to_string());
+    }
+
+    pub fn set_reaction_colors(&self, colors: &[Rgb]) {
+        let colors: Vec<String> = colors.iter().map(Rgb::to_string).collect();
+        self.set(REACTION_COLORS, colors);
+    }
+
+    pub fn set_silence_seconds(&self, seconds: u32) {
+        self.set(
+            SILENCE_TIMEOUT,
+            i32::try_from(seconds.clamp(1, 120)).unwrap_or(10),
+        );
+    }
+
+    /// Chama `on_change` com as escolhas da reação sempre que alguma mudar, pela
+    /// interface ou por fora, como pelo `gsettings`.
+    pub fn connect_reaction(&self, on_change: impl Fn(ReactionSettings) + 'static) {
+        let Some(settings) = &self.0 else {
+            return;
+        };
+        let preferences = self.clone();
+        let on_change = std::rc::Rc::new(on_change);
+        for key in REACTION_KEYS {
+            let (preferences, on_change) = (preferences.clone(), on_change.clone());
+            settings.connect_changed(Some(key), move |_, _| on_change(preferences.reaction()));
+        }
     }
 
     /// Guarda a cor da posição livre só na primeira vez, antes de o app trocá-la.
@@ -452,6 +612,96 @@ pub mod tests {
     }
 
     #[test]
+    fn le_as_escolhas_da_reacao() {
+        let (preferences, settings) = in_memory();
+        assert_eq!(preferences.reaction(), ReactionSettings::default());
+
+        settings.set_string(REACTION, "media").unwrap();
+        settings.set_string(REACTION_SOURCE, "custom").unwrap();
+        settings.set_string(REACTION_COLOR, "#ff0000").unwrap();
+        settings.set_int(SILENCE_TIMEOUT, 30).unwrap();
+        settings.set_string(REACTION_EFFECT, "waves").unwrap();
+        let reaction = preferences.reaction();
+        assert_eq!(reaction.activation, Activation::Media);
+        assert_eq!(reaction.source, ColorSource::Custom(RED));
+        assert_eq!(reaction.effect, ReactionEffect::Waves);
+        assert_eq!(reaction.silence_timeout, Duration::from_secs(30));
+
+        // Cor definida inválida volta à do sistema.
+        settings.set_string(REACTION_COLOR, "vermelho").unwrap();
+        assert_eq!(preferences.reaction().source, ColorSource::System);
+
+        settings.set_string(REACTION_SOURCE, "colors").unwrap();
+        settings
+            .set_strv(REACTION_COLORS, ["#ff0000", "azul", "#3584e4"])
+            .unwrap();
+        assert_eq!(
+            preferences.reaction().source,
+            ColorSource::Gradient(vec![RED, BLUE])
+        );
+    }
+
+    #[test]
+    fn guarda_as_escolhas_da_reacao() {
+        let (preferences, _) = in_memory();
+        assert_eq!(preferences.reaction_choices(), ReactionChoices::default());
+
+        preferences.set_activation(Activation::Always);
+        preferences.set_source_kind(SourceKind::Gradient);
+        preferences.set_reaction_color(RED);
+        preferences.set_reaction_colors(&[RED, BLUE]);
+        preferences.set_silence_seconds(500);
+        preferences.set_reaction_effect(ReactionEffect::Spectrum);
+        let choices = preferences.reaction_choices();
+        assert_eq!(
+            choices,
+            ReactionChoices {
+                activation: Activation::Always,
+                source: SourceKind::Gradient,
+                effect: ReactionEffect::Spectrum,
+                color: Some(RED),
+                colors: vec![RED, BLUE],
+                silence_seconds: 120,
+            }
+        );
+        // A cor definida continua guardada com o gradiente em uso.
+        assert_eq!(
+            preferences.reaction().source,
+            ColorSource::Gradient(vec![RED, BLUE])
+        );
+        preferences.set_source_kind(SourceKind::Custom);
+        assert_eq!(preferences.reaction().source, ColorSource::Custom(RED));
+        preferences.set_source_kind(SourceKind::Multicolor);
+        assert_eq!(preferences.reaction().source, ColorSource::Rainbow);
+        assert_eq!(
+            preferences.reaction_choices().source,
+            SourceKind::Multicolor
+        );
+    }
+
+    #[test]
+    fn avisa_quando_a_reacao_muda() {
+        // O aviso chega pelo contexto da thread em que as preferências foram
+        // criadas: um contexto próprio não depende dos outros testes.
+        let context = glib::MainContext::new();
+        context
+            .with_thread_default(|| {
+                let (preferences, settings) = in_memory();
+                let seen = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+                let record = seen.clone();
+                preferences.connect_reaction(move |reaction| {
+                    record.borrow_mut().push(reaction.activation)
+                });
+                settings.set_string(REACTION, "always").unwrap();
+                while context.iteration(false) {}
+                settings.set_string(REACTION, "off").unwrap();
+                while context.iteration(false) {}
+                assert_eq!(*seen.borrow(), [Activation::Always, Activation::Off]);
+            })
+            .unwrap();
+    }
+
+    #[test]
     fn funciona_sem_o_esquema() {
         let preferences = Preferences::default();
         preferences.save_choice(&Change {
@@ -460,5 +710,6 @@ pub mod tests {
         });
         preferences.remember_original_slot(RED);
         assert_eq!(preferences.choice(), Change::default());
+        assert_eq!(preferences.reaction(), ReactionSettings::default());
     }
 }
