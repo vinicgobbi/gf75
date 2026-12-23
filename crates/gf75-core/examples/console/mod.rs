@@ -50,6 +50,7 @@ impl Input {
     }
 
     /// `Ok(None)` se nada chegou no prazo; `Err` se a entrada acabou.
+    #[allow(dead_code, reason = "nem toda ferramenta tem prazo para a resposta")]
     pub fn recv_timeout(&self, timeout: Duration) -> std::result::Result<Option<Line>, ()> {
         match self.0.recv_timeout(timeout) {
             Ok(line) => Ok(Some(line)),

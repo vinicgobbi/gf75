@@ -2,7 +2,8 @@
 
 use std::fmt;
 
-use crate::protocol::{ReadCommand, Signature, WriteCommand};
+use crate::model::{Mismatch, Revision};
+use crate::protocol::{ReadCommand, WriteCommand};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Error {
@@ -12,10 +13,9 @@ pub enum Error {
     Ambiguous(usize),
     /// O usuário não tem acesso ao dispositivo; falta a regra udev.
     PermissionDenied(String),
-    /// O descritor HID não tem o canal de iluminação esperado.
-    UnexpectedDescriptor,
-    /// A assinatura não é a do F75.
-    UnknownModel(Signature),
+    /// O teclado não corresponde à assinatura do F75. Exceto pela leitura do modelo,
+    /// em [`Mismatch::Reply`], nada foi enviado.
+    Unrecognized(Mismatch),
     ShortReply {
         command: ReadCommand,
         received: usize,
@@ -49,6 +49,8 @@ pub enum Error {
         index: u8,
     },
     InvalidColor(String),
+    /// O recurso ainda não foi testado na revisão deste teclado. Nada foi enviado.
+    UntestedRevision(Revision),
     /// O modo direto ainda pode estar segurando os LEDs; nada foi gravado.
     DirectModeActive,
     /// Taxa do modo direto fora de 1 a 20 quadros por segundo.
@@ -65,11 +67,8 @@ impl fmt::Display for Error {
                 f,
                 "sem permissão para acessar {node}; instale a regra udev do GF75"
             ),
-            Self::UnexpectedDescriptor => {
-                write!(f, "o descritor HID não corresponde ao esperado para o F75")
-            }
-            Self::UnknownModel(signature) => {
-                write!(f, "assinatura de modelo desconhecida: {signature}")
+            Self::Unrecognized(mismatch) => {
+                write!(f, "o teclado não é um F75 suportado: {mismatch}")
             }
             Self::ShortReply {
                 command,
@@ -102,6 +101,11 @@ impl fmt::Display for Error {
                 write!(f, "o efeito {effect} não aceita a cor de índice {index}")
             }
             Self::InvalidColor(text) => write!(f, "cor inválida: {text}; use #RRGGBB"),
+            Self::UntestedRevision(revision) => write!(
+                f,
+                "recurso não testado na revisão USB {} do teclado; nada foi enviado",
+                revision.usb.as_deref().unwrap_or("não informada")
+            ),
             Self::DirectModeActive => {
                 write!(f, "o teclado ainda está no modo direto; nada foi gravado")
             }

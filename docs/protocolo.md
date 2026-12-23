@@ -28,6 +28,7 @@ enviar ao teclado.
 O projeto ainda não fez capturas próprias do software oficial. As informações vêm
 da documentação e do código dos projetos abaixo, consultados em 2026-12-21, e do
 descritor HID do teclado de referência, lido do sistema sem abrir o dispositivo.
+O OpenRGB e o driver online oficial foram consultados em 2026-12-23.
 
 | Fonte | Método declarado | Licença |
 |---|---|---|
@@ -39,6 +40,8 @@ descritor HID do teclado de referência, lido do sistema sem abrir o dispositivo
 | [f75-macos-app][rrishi] | Projetos anteriores e testes no teclado | MIT |
 | [Aula-Manager][aulamanager] | Testes no teclado | MIT |
 | [sinowealth-kb-tool][skt] | Ferramenta de leitura e gravação de firmware | MIT |
+| [Driver online oficial][online] | Leitura do código da página, sem executá-la nem conectar o teclado | Proprietária |
+| [OpenRGB][openrgb] | Tabela de modelos com layout próprio para cada um | GPL-2.0-or-later |
 
 As fontes servem como referência de fatos. Nenhum código foi copiado, inclusive
 porque algumas não têm licença.
@@ -66,8 +69,25 @@ reduz a dúvida, mas não equivale a confirmações independentes.
 | Bluetooth, `AULA-F75 5.0 KB` | `3554:fa07` | Observado | Apenas detecção |
 | Bluetooth, `AULA-F75 3.0 KB` | `3554:fa08` | Médio | Apenas detecção |
 
-No teclado de referência, o cabo aparece como `BY Tech Gaming Keyboard`, com
-`bcdDevice` igual a `1100`.
+O cabo do teclado de referência informa os dados abaixo, lidos do sysfs.
+**Confiança: observado.**
+
+| Dado | Valor |
+|---|---|
+| Fabricante | `BY Tech` |
+| Produto | `Gaming Keyboard` |
+| Revisão USB (`bcdDevice`) | `1100` |
+| Interfaces HID | 2, com descritores de 67 e 240 bytes |
+
+Os nomes são genéricos e não citam o F75. Sobre o `bcdDevice`, veja a
+[versão de firmware](#versão-de-firmware).
+
+A ferramenta `identidade` mostra esses dados e os descritores completos. Ela lê só o
+sysfs: não abre o dispositivo, não envia nada e dispensa a regra udev.
+
+```sh
+cargo run -p gf75-core --example identidade
+```
 
 Segundo o cloudglides, o teclado só aparece na porta USB quando a chave lateral
 está no modo com fio.
@@ -81,17 +101,152 @@ O F75 também tem variantes. O keylux recebeu o relato de um "F75 Wired" com
 `1a2c:9407`. Não há comprovação de que ele use este protocolo, portanto **não é
 suportado**.
 
-Para diferenciar os modelos, o f75-macos-app lê uma assinatura de 6 bytes com o
-comando `0x82` e aceita apenas estes valores:
+O que diferencia os modelos é a resposta de 6 bytes ao comando `0x82`. O OpenRGB
+escolhe o modelo pelo último byte dela. O driver online oficial compara os 6 bytes, e
+o programa oficial para Windows também, segundo a [análise estática][oem] do
+cloudglides.
 
-| Assinatura | Significado | Confiança |
+**Confirmado** no teclado de referência:
+
+| Resposta | Modelo | Confiança |
 |---|---|---|
-| `03 00 00 00 00 cd` | F75 padrão | Observado |
-| `03 00 00 00 00 c6` | Aceita pela fonte, sem indicar o modelo | Baixo |
+| `03 00 00 00 00 cd` | F75 | Observado |
 
-Não há comprovação de que os outros modelos com `258a:010c` respondam com valores
-diferentes. O GF75 só deve aceitar a assinatura confirmada no teclado de
-referência.
+**Relatado por outras fontes**, sem teste do projeto:
+
+| Resposta | Modelo | Fonte | Confiança |
+|---|---|---|---|
+| `03 00 00 00 03 5c` | Outro F75, com o ícone `AULA_F75_D` | [Driver online oficial][online] | Médio |
+| `03 00 00 00 00 a4` | Aula F99 | [Driver online oficial][online] e [OpenRGB][openrgb] | Médio |
+| `03 00 00 00 01 0b` | Aula F87, chamado de F87 Pro pelo OpenRGB | [Driver online oficial][online] e [OpenRGB][openrgb] | Médio |
+| `03 00 00 00 01 b4`, `b5` ou `97` | GravaStar Mercury K1, K1 LITE e K1 PRO | [Driver online oficial][online] | Médio |
+| final `a3` | Leobog Hi75C Pro | [OpenRGB][openrgb] | Médio |
+| final `20` ou `05` | Redragon K686 Eisa Pro | [OpenRGB][openrgb] | Médio |
+| final `be` | Kreo Swarm | [OpenRGB][openrgb] | Médio |
+| `03 00 00 00 01 58` | Aula F99 Pro | [OpenRGB, MR !3882][openrgb-f99pro], ainda aberto | Médio |
+| final `e1` | F75 só com fio | [Análise estática][oem] do cloudglides | Baixo |
+| `03 00 00 00 01 91` | F75KR | [Análise estática][oem] do cloudglides | Baixo |
+| `03 00 00 00 00 c6` | Aceita pelo f75-macos-app, sem indicar o modelo | [f75-macos-app][rrishi] | Baixo |
+| `03 00 00 00 03 66` | Não está claro se é do F75 ou do F87 | [Aula-Manager][aulamanager] | Baixo |
+
+O GF75 só aceita a resposta confirmada, com os 6 bytes iguais. Todas as outras são
+recusadas, inclusive as das variantes do F75: nenhuma foi testada, e o layout ou os
+blocos podem ser diferentes. O `03 5c` pode ser a versão ISO alemã, que a Epomaker
+atende com o mesmo driver, mas isso é só uma dedução.
+
+Os dados do sysfs, sozinhos, não bastam: o [Lingbao MK75][mk75] informa os mesmos
+nomes, e o trecho publicado do descritor da interface 1 é igual ao do F75. Só o
+`bcdDevice` (`2008`) e a resposta ao `0x82` podem diferenciá-lo.
+
+### Assinatura conferida pelo GF75
+
+A assinatura fica em [`data/devices/f75.toml`](../data/devices/f75.toml), embutida no
+programa. O `0x82` só lê, mas o pedido é enviado ao teclado, por isso ele fica por
+último:
+
+1. No sysfs, sem abrir o dispositivo: VID:PID, interface 1, nomes do fabricante e do
+   produto e a coleção do report `0x06` no descritor. Um dado ausente conta como
+   diferente.
+2. Com o dispositivo aberto, a coleção é conferida de novo, pois o nó pode ter mudado
+   de dono. Nada é enviado.
+3. Resposta ao `0x82`, com os 6 bytes iguais.
+
+Se um passo falhar, os seguintes não são executados e nenhum outro comando é enviado.
+
+O `bcdDevice` e os descritores completos identificam a **revisão**. Uma revisão fora
+do arquivo não recusa o teclado, mas [limita os recursos](#revisões-testadas).
+
+### Revisões testadas
+
+| Revisão USB | Cor fixa, brilho e liga/desliga | Efeitos nativos | Modo direto | Testada em |
+|---|---|---|---|---|
+| `1100`, com os descritores do teclado de referência | Sim | [14 efeitos](#resultado-da-validação) | Sim | 2026-12-21 e 2026-12-22 |
+| Qualquer outra | Sim, sem teste | Não | Não | |
+
+O `gf75-core` impõe os limites, e não só a interface. Em uma revisão não testada:
+
+- Só podem mudar os bytes 9, 10, 58 e 59 da configuração e 21 a 23 da paleta. O byte
+  10 só aceita `0`, `1` ou o modo que já estava ativo.
+- Um efeito nativo já ativo é mantido até que se aplique uma cor ou se desligue a
+  iluminação. O app o trata como fora do seu controle.
+- Nenhum quadro do modo direto é enviado, e a reação ao áudio não começa.
+- A leitura prévia e a conferência depois da gravação continuam valendo.
+
+#### Resultado da detecção
+
+Conferência feita pelo mantenedor em 2026-12-23, no teclado de referência, com a
+interface do app ([#54](https://github.com/vinicgobbi/gf75/issues/54)). As duas últimas
+linhas usaram versões do app com `f75.toml` alterado de propósito, porque não há outro
+teclado para testar.
+
+| Teste | Resultado |
+|---|---|
+| Teclado de referência | Reconhecido, com a revisão `1100` como testada |
+| Cor fixa, brilho, liga/desliga, efeitos nativos e reação ao áudio | Funcionaram |
+| Desconectar e reconectar o cabo | A janela acompanhou |
+| Dongle e Bluetooth | Só detectados, sem poder aplicar |
+| Digitação | Normal |
+| Revisão trocada por `9999` | Aviso de revisão não testada. Cor e brilho funcionaram; efeitos e reação ficaram desativados |
+| Resposta ao `0x82` trocada por `03 00 00 00 03 5c` | Aviso de modelo não reconhecido. Nada pôde ser aplicado |
+
+A ausência de envios pelo dongle e pelo Bluetooth é garantida pelo código e pelos testes
+automáticos. O tráfego USB não foi capturado.
+
+#### Relatar uma revisão nova
+
+Abra uma [issue](https://github.com/vinicgobbi/gf75/issues) com o modelo comprado, o
+layout (ANSI ou ISO) e o resultado deste comando, que só lê dados do sistema:
+
+```sh
+cargo run -p gf75-core --example identidade
+```
+
+Sem o código do projeto, este comando mostra ao menos a revisão. O `lsusb` escreve
+`1100` como `11.00`:
+
+```sh
+lsusb -v -d 258a:010c 2>/dev/null | grep bcdDevice
+```
+
+Os testes que gravam no teclado só devem ser feitos com orientação na issue, com
+backup e outro teclado à mão. São os de [gravação](#plano-de-validação), dos
+[efeitos](#como-validar-um-efeito) e do [modo direto](#como-validar). A revisão só
+entra em `data/devices/f75.toml`, com os recursos aprovados, depois deles.
+
+### Versão de firmware
+
+Pesquisa feita em 2026-12-23, sem enviar nada ao teclado
+([#50](https://github.com/vinicgobbi/gf75/issues/50)).
+
+**Não há comando confirmado para ler a versão de firmware do F75.** Os candidatos
+encontrados são de outros protocolos e continuam proibidos:
+
+| Candidato | O que se sabe | Decisão |
+|---|---|---|
+| `0x82` com subcomando `0x02` | O [driver online oficial][online] lê a versão com ele só no protocolo `kb_by_v3_wired`. O F75 usa o `kb_by_v2_wired`, cujo código não tem leitura de versão | **Proibido** |
+| `0x81` pelo report `0x05` | É o report do bootloader. Segundo o cloudglides, só outra família de teclados o usa, e no MK75 ele falha | **Proibido** |
+
+O `bcdDevice` é o único dado de versão que o teclado informa sem comandos:
+
+| Teclado | `bcdDevice` | Confiança |
+|---|---|---|
+| F75 de referência | `1100` | Observado |
+| [Lingbao MK75][mk75] | `2008` | Médio |
+| Teclado não identificado com `258a:010c` | `0700` | Baixo |
+
+- **Confirmado:** o valor lido no F75 de referência.
+- **Relatado:** ele muda entre teclados com o mesmo VID:PID.
+- **Hipótese:** ele muda entre versões de firmware do F75. Nenhum relato público com o
+  `bcdDevice` de outro F75 foi encontrado.
+
+Decisões:
+
+- O app mostra o valor como **"Revisão USB"**, nunca como versão de firmware.
+- Como o driver oficial não lê a versão do F75, uma captura do tráfego dele não
+  ajudaria e não será feita.
+- O `bcdDevice` e os descritores identificam a revisão. Se o fabricante mudar o
+  firmware sem mudar nenhum dos dois, o GF75 **não perceberá**. As outras proteções
+  continuam valendo: leitura prévia, trava de bytes e conferência da gravação.
 
 ### Interfaces HID
 
@@ -220,6 +375,47 @@ Teste no teclado de referência: ao trocar pelo próprio teclado do efeito 6
 O bloco também guarda opções sem relação com o GF75, como suspensão e função do
 botão giratório. **Todos os outros bytes devem ser preservados.**
 
+### Estados do teclado
+
+Teste feito pelo mantenedor em 2026-12-23, no teclado de referência, pelo cabo
+([#55](https://github.com/vinicgobbi/gf75/issues/55)). A troca foi feita no próprio
+teclado, e a configuração foi lida com o `0x84` antes e depois. Cada ida e volta foi
+repetida duas vezes, e só o byte indicado mudou.
+
+| Estado | Como trocar | Posição | Valores | Confiança |
+|---|---|---|---|---|
+| Sistema | `Fn + W`, `Fn + Q` ou `Fn + E` | 27 | `0` Windows, `1` Android, `2` Mac | Observado |
+| Trava da tecla Win | `Fn + Win` | 15 | `0` livre, `1` travada | Observado |
+| Modo do knob | Segurar o knob por 3 a 5 s | 26 | `0` escritório (volume), `1` jogo (brilho) | Observado |
+| Bateria e carga | | | **Não disponível** pelo cabo com os comandos permitidos | |
+
+- O app mostra esses estados nos detalhes do teclado, só na revisão testada e só com um
+  valor desta tabela. Eles vêm da leitura que o app já fazia.
+  O mantenedor conferiu no teclado, em 2026-12-23, que a janela acompanha as trocas e
+  que a digitação e a reação ao áudio continuam normais
+  ([#56](https://github.com/vinicgobbi/gf75/issues/56)).
+- O GF75 só pode ler esses bytes. Nenhuma gravação deles foi testada, e o `gf75-core` a
+  recusa.
+- O [driver online oficial][online] trata o byte 0 como o modo Mac. No teclado de
+  referência, ele não mudou com `Fn + E`. O [daschinmoy21][daschinmoy-fn] relata que o
+  valor `6` ali, por corrupção, desativou os atalhos com `Fn`.
+- O [manual][manual] cita uma luz no knob para indicar o modo. O teclado de referência
+  não tem essa luz.
+- Para a bateria, o driver online oficial usa o comando `0x87`, e só a mostra sem fio.
+  Ele nunca foi testado pelo projeto e **não deve ser enviado**.
+- O byte 18 mudou entre os backups (`01` e `02`), sem ligação com esses estados. A
+  função dele é desconhecida.
+- Depois da restauração com `Fn+Esc`, o knob estava no modo jogo (`1`).
+
+A ferramenta `estados` pede cada troca no próprio teclado e mostra o que mudou nos
+blocos. Ela não grava nada e não lê os reports de entrada, que também levam as teclas.
+Feche o app antes de usá-la:
+
+```sh
+cargo run -p gf75-core --example estados -- backups/ARQUIVO.txt todos
+cargo run -p gf75-core --example estados -- backups/ARQUIVO.txt sistema --executar
+```
+
 ## Paleta (512 bytes)
 
 Guarda as cores usadas pelos efeitos do firmware, não as cores de cada tecla.
@@ -338,6 +534,35 @@ Ficam fora da lista:
 | 0 e 1 | Desligado e cor fixa, já suportados |
 | 19 e 20 | O Aula-Manager relata que não existem |
 | 21 | Cores por tecla, na issue [#21](https://github.com/vinicgobbi/gf75/issues/21) |
+
+### Nomes no app
+
+O app usa os nomes do Aula-Hub, do fabricante, informados pelo mantenedor em
+2026-12-23, e a tradução deles. O número vem do [driver online oficial][online], que
+tem os mesmos nomes em chinês. A ligação entre as duas listas é uma dedução pela
+tradução, coerente com o que [apareceu no teclado](#resultado-da-validação).
+
+| Nº | Aula-Hub | Nome em português |
+|---|---|---|
+| 1 | Static | Estático |
+| 2 | Breathing | Respiração |
+| 3 | Dream Rainbow | Arco-íris dos sonhos |
+| 4 | Instant Trigger | Disparo instantâneo |
+| 5 | Rain Walk | Passeio na chuva |
+| 6 | Não oferece. O driver online chama de Rainbow wheel | Roda arco-íris |
+| 7 | Ripple Spread | Ondas expansivas |
+| 8 | Starry Sky | Céu estrelado |
+| 10 | Flowing Stream | Correnteza |
+| 11 | Drifting | À deriva |
+| 12 | Shadow Follow | Sombra que segue |
+| 13 | Sine Wave | Onda senoidal |
+| 15 | Rotating Windmill | Moinho giratório |
+| 16 | Colorful Waterfall | Cachoeira colorida |
+| 17 | Flower Bloom | Flor desabrochando |
+
+O Aula-Hub também não oferece o 9, o 14 e o 18, que não acenderam no teclado de
+referência. O item Custom é o de cores por tecla, na issue
+[#21](https://github.com/vinicgobbi/gf75/issues/21).
 
 ### Ajustes de cada efeito
 
@@ -598,7 +823,8 @@ O GF75 não deve enviar nem solicitar esse report em nenhuma circunstância.
 | `0x05` | Gravar macros | Fora do escopo |
 | `0x06` | Gravar cores por tecla | Fora do MVP |
 | `0x0b`, `0x0d` | Tela e animações | Não se aplicam ao F75 |
-| `0x11` | Reiniciar | Efeito não avaliado |
+| `0x11` | Restaurar os padrões de fábrica, segundo o driver online oficial | Apaga a configuração |
+| `0x82` com subcomando `0x02` | Ler a versão de firmware em outro protocolo | Sem uso conhecido no F75 |
 | Demais valores | Desconhecida | O keylux relata que alguns comandos de leitura devolvem partes do firmware, e os de gravação correspondentes poderiam alterá-lo |
 
 ### Dongle 2.4 GHz
@@ -614,6 +840,60 @@ projetos que controlam a iluminação por ele, mas o risco relatado é alto:
 Sem comprovação própria de que é seguro, o GF75 não envia nada pelo dongle, nem
 mesmo consultas. A presença do receptor também não prova que o teclado está ligado.
 A reavaliação está na issue [#23](https://github.com/vinicgobbi/gf75/issues/23).
+
+#### O que o dongle poderia informar
+
+**Confiança: hipótese.** A tabela reúne o que as fontes relatam. Nada disso foi testado
+neste projeto, e a lista não autoriza nenhum envio. Toda consulta exige **enviar** um
+pacote de 20 bytes; não há leitura que dependa só de escutar.
+
+| Dado | Consulta | Relato |
+|---|---|---|
+| Teclado ligado ao dongle | `0x07` | Um byte; `0` indica que não está conectado. [Análise do driver oficial][oem] e [f75-studio][studio] concordam |
+| Assinatura do modelo | `0x05` | 6 bytes. O [f75-macos-app][rrishi] confere essa resposta antes de usar a iluminação |
+| Bateria | `0x4a` | Percentual e indicadores; `0x10` indica alimentação pelo USB. Veja as divergências abaixo |
+| Bloco de configuração | `0x44` | 128 bytes em 10 pacotes. A posição dos [estados do teclado](#estados-do-teclado) só foi confirmada pelo cabo |
+| Paleta | `0x49` | Mesmo conteúdo do cabo, segundo a análise do driver oficial |
+| Teclas, cores por tecla e macros | `0x41`, `0x42`, `0x43` | Sem uso previsto no GF75 |
+
+As fontes divergem sobre a bateria. O [f75-macos-app][rrishi-dongle] relata uma resposta
+válida em um F75, e há medições semelhantes em um F99 Pro. Já as análises do driver
+oficial chamam o `0x4a` de perfil interno. O formato do pedido também varia: o
+f75-macos-app envia `0` no total de pacotes, e o driver oficial, `1`.
+
+Riscos conhecidos, além do incidente acima:
+
+- A leitura e a gravação do mesmo dado diferem em um só bit: `0x44` lê a configuração,
+  e `0x04` grava. O `0x06` reseta o teclado.
+- O `0x05` da tabela é um comando dentro do report `0x13`. Não é o
+  [report `0x05` do cabo](#report-0x05-bootloader), que continua proibido.
+- A interface do report `0x13` também transmite as teclas digitadas.
+
+O incidente relatado foi com uma gravação. As fontes consultadas não relatam dano por
+leitura, o que não prova que ela seja segura.
+
+#### O que foi observado
+
+**Confiança: observado**, em 2026-12-23, com o dongle do teclado de referência. Os dados
+vieram do sysfs, sem abrir o dispositivo.
+
+| Dado | Valor |
+|---|---|
+| Fabricante | `Compx` |
+| Produto | `2.4G Wireless Receiver` |
+| Revisão USB (`bcdDevice`) | `2008` |
+| Interfaces HID | 2, com descritores de 77 e 218 bytes |
+| Interface 1 | Report `0x13` de entrada e saída, com 19 bytes além do número |
+| Bateria no Linux | Não aparece em `/sys/class/power_supply` |
+
+O Aula-Hub não reconheceu o teclado pelo dongle. O registro do Chrome mostra sete
+tentativas de abrir a interface 1, todas recusadas com `FILE_ERROR_ACCESS_DENIED`: no
+Linux, só o root acessa o dongle, e a regra udev do GF75 libera apenas o cabo. Isso
+explica a falha sem indicar defeito. Não se sabe se ele funcionaria com o acesso
+liberado.
+
+A regra udev não deve ser ampliada para esse teste: com acesso, o Aula-Hub também
+poderia gravar pelo dongle.
 
 ### Bluetooth
 
@@ -686,7 +966,7 @@ Depois de adotado o intervalo entre as mensagens, nenhuma resposta veio malforma
 
 Não foram testados:
 
-- Restauração de fábrica por `Fn+Esc`
+- Efeito da restauração por `Fn+Esc` sobre macros e remapeamentos
 - Gravação da paleta com os LEDs desligados
 - Persistência após um longo período sem energia
 - Outros teclados F75
@@ -700,9 +980,18 @@ Não foram testados:
 
 ### Recuperação
 
-A primeira tentativa deve ser restaurar o backup. O cloudglides relata que
-segurar `Fn+Esc` por cerca de 5 segundos restaura os padrões de fábrica. Isso não
-foi testado pelo projeto e pode apagar remapeamentos e macros.
+A primeira tentativa deve ser restaurar o backup. Se não bastar, segurar `Fn+Esc`
+volta o teclado à configuração de fábrica. Quem faz isso é o próprio teclado, sem
+nenhum comando do computador.
+
+| Ponto | Situação |
+|---|---|
+| O atalho restaura a configuração | **Observado** em 2026-12-23, pelo mantenedor. A cor e o efeito puderam ser aplicados de novo |
+| Tempo | O [manual oficial][manual] indica 3 s. O cloudglides relata 5 s |
+| Macros e remapeamentos | Hipótese: são apagados. O teclado testado não tinha macros |
+
+O GF75 não envia o comando `0x11`, que teria o mesmo efeito segundo o driver online
+oficial. Veja os [comandos fora do escopo](#comandos-fora-do-escopo).
 
 Se restar dúvida após a leitura, a alternativa é capturar o software oficial em
 uma máquina virtual, sem aceitar nenhuma atualização de firmware.
@@ -713,8 +1002,15 @@ uma máquina virtual, sem aceitar nenhuma atualização de firmware.
 [daschinmoy]: https://github.com/daschinmoy21/aula-f75-linux/blob/45f2b037aa2ac432b1fc0dd2e432112be5d735c6/docs/effect-colours.md
 [nithin]: https://github.com/Nithin1777/aula-f75-linux-control/blob/58215bcebaf82547f145b42c581a3d620234467f/aula_f75/hid_protocol.py
 [rrishi]: https://github.com/rrishi0309/f75-macos-app/blob/c03b8d99a799bee0c55f404d904cb67eec8ac7c1/Sources/F75/LightingHardware.swift
+[rrishi-dongle]: https://github.com/rrishi0309/f75-macos-app/blob/c03b8d99a799bee0c55f404d904cb67eec8ac7c1/Sources/F75/Receiver.swift
+[daschinmoy-fn]: https://github.com/daschinmoy21/aula-f75-linux/blob/45f2b037aa2ac432b1fc0dd2e432112be5d735c6/docs/fn-layer-fix.md
 [oem]: https://github.com/cloudglides/aula-f75-linux/blob/3387dcc7e3bc76c29b75519e728daadc3cd482a3/docs/PERKEY-AND-DONGLE-NOTES.md
 [aulamanager]: https://github.com/free-soldier28/Aula-Manager/blob/b98c0afad7ae57bbd4f073230c1ee1cb87006318/docs/PROTOCOL.md
+[online]: https://aulaiso.aulastar.com/
+[manual]: https://epomaker.com/cdn/shop/files/AULA_F75_Manual_56297d8c-b7f5-4fdf-aa17-c3e997b92a85.pdf
+[mk75]: https://github.com/sazedur-siam/web-driver-mk75/issues/4
+[openrgb]: https://gitlab.com/CalcProgrammer1/OpenRGB/-/blob/a4d6ce27d8c031390cefa133e18d0257e3b898f2/Controllers/SinowealthController/SinowealthKeyboard10cController/SinowealthKeyboard10cDevices.cpp
+[openrgb-f99pro]: https://gitlab.com/CalcProgrammer1/OpenRGB/-/merge_requests/3882
 [skt]: https://github.com/carlossless/sinowealth-kb-tool/blob/8290646f382900d77cdbecd139e9669f07fd5d96/src/device_spec.rs
 [studio-efeitos]: https://github.com/trenbolone1122/aula-f75-linux/blob/4f7cebe04ad6a70345e7d1df72c1ce17786c14c4/src/protocol.rs
 [cloudglides-efeitos]: https://github.com/cloudglides/aula-f75-linux/blob/3387dcc7e3bc76c29b75519e728daadc3cd482a3/web/src/lib/protocol.ts

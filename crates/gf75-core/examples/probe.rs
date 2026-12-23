@@ -55,7 +55,7 @@ fn run() -> Result<(), Box<dyn Error>> {
     let node = DeviceNode::locate()?;
     println!("Teclado: {node}");
     let mut keyboard = Keyboard::open(&node)?;
-    println!("Modelo: F75 ({})", Signature::F75);
+    println!("Modelo: F75 ({})", Signature::f75());
 
     let result = keyboard.snapshot();
     for rejected in keyboard.rejected_replies() {
@@ -92,7 +92,7 @@ fn save(dir: &Path, seconds: u64, state: &Snapshot) -> std::io::Result<PathBuf> 
         .write(true)
         .create_new(true)
         .open(&path)?;
-    writeln!(file, "assinatura={}", hex(Signature::F75.as_bytes(), ""))?;
+    writeln!(file, "assinatura={}", hex(Signature::f75().as_bytes(), ""))?;
     writeln!(file, "configuracao={}", hex(state.config.as_bytes(), ""))?;
     writeln!(file, "paleta={}", hex(state.palette.as_bytes(), ""))?;
     file.sync_all()?;

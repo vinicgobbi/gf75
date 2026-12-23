@@ -13,7 +13,8 @@ do GNOME. Escrito em Rust com GTK4 e libadwaita.
 - Prévia do teclado, que mostra os ajustes antes de aplicá-los, mesmo sem o teclado
   conectado
 - Detecção do teclado e do modo de conexão
-- Cor fixa e 14 efeitos do próprio teclado, com brilho e velocidade
+- Efeito Estático, de cor fixa, e 14 efeitos animados do próprio teclado, com brilho e
+  velocidade
 - Cores predefinidas, seletor de cor livre e modo multicolorido nos efeitos
 - Sincronização com o accent color do GNOME, via XDG Desktop Portal
 - Reação ao áudio, com seis efeitos, sempre ativa ou só com mídia tocando
@@ -71,9 +72,16 @@ Detalhes em [audio.md](docs/audio.md).
 
 - Funciona só com o Epomaker x Aula F75 (`258a:010c`). Outros modelos são recusados,
   mesmo os parecidos.
-- Foi testado em um único teclado.
-- Quatro efeitos (Ciclo de cores, Roda de cores, Cachoeira e Círculos de cores) usam
-  cores próprias, que o app nunca altera. Neles, só há brilho e velocidade.
+- Foi testado em um único teclado, de revisão USB `1100`. Em outras revisões, só cor
+  fixa, brilho e liga/desliga ficam liberados, até que alguém
+  [relate e teste](docs/protocolo.md#relatar-uma-revisão-nova) a revisão. A do seu
+  teclado aparece em **Detalhes do teclado**, no menu.
+- Os **Detalhes do teclado** também mostram o sistema escolhido (Windows, Android ou
+  Mac), a trava da tecla Win e o modo do knob. O app só mostra esses estados: a troca
+  é feita no próprio teclado.
+- Quatro efeitos (Arco-íris dos sonhos, Moinho giratório, Cachoeira colorida e Flor
+  desabrochando) usam cores próprias, que o app nunca altera. Neles, só há brilho e
+  velocidade.
 - Três efeitos do teclado não acenderam nos testes e não são oferecidos.
 - O teclado não guarda qual efeito estava em uso ao desligar a iluminação. Ao religar,
   o app volta ao último que viu ou, se foi reaberto, ao último que aplicou.
@@ -175,6 +183,10 @@ sudo udevadm control --reload
 **Nenhum teclado encontrado:** o aviso no topo da janela pede o cabo. Use o cabo USB e coloque a chave lateral do teclado no
 modo com fio. Confira se ele aparece em `lsusb` como `258a:010c`.
 
+**"Este teclado não é um F75 compatível":** o teclado no cabo usa o mesmo identificador
+do F75, mas tem outros dados. O app não altera nada nele. O motivo aparece em **Detalhes
+do teclado**, no menu.
+
 **Sem acesso ao teclado:** instale a [regra udev](#acesso-ao-teclado) e reconecte o
 cabo. Se continuar, confira se o arquivo está em `/usr/lib/udev/rules.d/` ou em
 `/etc/udev/rules.d/` e se você está usando a sessão local, não uma sessão remota.
@@ -200,6 +212,25 @@ idiomas. Para testar o outro, encerre o app e execute `LANGUAGE=pt_BR gf75` ou
 **Outro problema:** abra uma [issue](https://github.com/vinicgobbi/gf75/issues) com a
 versão do app, a distribuição e a mensagem mostrada. Para ver mais detalhes, feche o app
 com **Encerrar** e execute `G_MESSAGES_DEBUG=gf75 gf75` em um terminal.
+
+## Se algo der errado
+
+Se o teclado se comportar de forma estranha, siga esta ordem:
+
+1. Desconecte o cabo, espere alguns segundos e conecte de novo.
+2. Se não resolver, segure **Fn + Esc** por 3 segundos. Segundo o
+   [manual do F75](https://epomaker.com/cdn/shop/files/AULA_F75_Manual_56297d8c-b7f5-4fdf-aa17-c3e997b92a85.pdf),
+   isso volta o teclado à configuração de fábrica.
+
+Quem faz isso é o próprio teclado. O GF75 não participa: o atalho funciona com o app
+fechado, e o app nunca envia um comando de restauração.
+
+> **Atenção:** toda a configuração do teclado é perdida, não só a iluminação. Macros e
+> teclas remapeadas em outro programa podem ser apagadas.
+
+Depois, abra o app e aplique de novo a cor ou o efeito. O atalho foi testado no teclado
+de referência, que não tinha macros. Se 3 segundos não bastarem, segure um pouco mais:
+outro projeto relata 5.
 
 ## Desenvolvimento
 
@@ -234,7 +265,8 @@ GF75 is a native Linux app that controls the RGB lighting of the **Epomaker x Au
 keyboard and can keep it in sync with the GNOME accent color. The interface is available
 in English and Brazilian Portuguese.
 
-It offers a solid color and 14 of the keyboard's own effects, with brightness and speed.
+It offers the Static effect, with a solid color, and 14 of the keyboard's animated
+effects, with brightness and speed.
 Ten of them accept any color. The other four use their own colors, which GF75 never
 changes.
 
@@ -254,7 +286,11 @@ not used.
 ![Audio Reaction tab, with the Spectrum effect in red, purple and blue on the preview](data/screenshots/reaction.png)
 
 Lighting can only be changed over the USB cable. The 2.4 GHz receiver and Bluetooth are
-detected, but not controlled. The app never touches the firmware.
+detected, but not controlled. The app never touches the firmware. Only USB revision
+`1100` of the keyboard has been tested: on any other, only solid color, brightness and
+on/off are available. **Keyboard Details**, in the menu, shows the revision of yours,
+along with the selected system (Windows, Android or Mac), the Win key lock and the knob
+mode. Those can only be changed on the keyboard itself.
 
 Download the `.deb` or `.rpm` package from the
 [releases](https://github.com/vinicgobbi/gf75/releases), install it, then reconnect the
@@ -288,3 +324,41 @@ sudo udevadm control --reload
 > **Warning:** the keyboard uses the same interface for the lighting and for some of the
 > keys. With the rule installed, programs run by your user can read the keystrokes sent
 > through that channel.
+
+### If something goes wrong
+
+If the keyboard behaves strangely, follow this order:
+
+1. Disconnect the cable, wait a few seconds and connect it again.
+2. If that does not help, hold **Fn + Esc** for 3 seconds. According to the
+   [F75 manual](https://epomaker.com/cdn/shop/files/AULA_F75_Manual_56297d8c-b7f5-4fdf-aa17-c3e997b92a85.pdf),
+   this returns the keyboard to its factory settings.
+
+The keyboard does this by itself. GF75 takes no part in it: the shortcut works with the
+app closed, and the app never sends a reset command.
+
+> **Warning:** all of the keyboard's settings are lost, not only the lighting. Macros and
+> keys remapped in another program may be erased.
+
+Then open the app and apply the color or effect again. The shortcut was tested on the
+reference keyboard, which had no macros. If 3 seconds are not enough, hold it a little
+longer: another project reports 5.
+
+### Report an untested revision
+
+Open an [issue](https://github.com/vinicgobbi/gf75/issues) with the keyboard you bought,
+its layout (ANSI or ISO) and the output of this command, which only reads system data:
+
+```sh
+cargo run -p gf75-core --example identidade
+```
+
+Without the source code, this shows at least the revision. `lsusb` writes `1100` as
+`11.00`:
+
+```sh
+lsusb -v -d 258a:010c 2>/dev/null | grep bcdDevice
+```
+
+Do not run tests that write to the keyboard on your own: they need guidance in the issue,
+a backup and a second keyboard at hand.

@@ -5,10 +5,13 @@ use std::time::Instant;
 
 use crate::direct::{Pace, Pacer};
 
+use crate::model::{Mismatch, Revision};
 use crate::protocol::{
-    Config, DirectFrame, EffectAccess, Palette, REPORT_LEN, ReadCommand, Signature, WriteCommand,
+    Config, DirectFrame, EffectAccess, Limits, Palette, REPORT_LEN, ReadCommand, Signature,
+    WriteCommand,
 };
 use crate::protocol::{MULTICOLOR, Report};
+use crate::states::States;
 use crate::transport::{DeviceNode, HidTransport, Transport};
 use crate::{Effect, Error, Rgb};
 
@@ -20,8 +23,9 @@ pub struct Keyboard {
     transport: Box<dyn Transport>,
     rejected_replies: Vec<Error>,
     read_attempts: usize,
-    effects: EffectAccess,
+    limits: Limits,
     pacer: Pacer,
+    revision: Revision,
 }
 
 /// Estado da iluminação em um dado momento.
@@ -276,6 +280,9 @@ impl Keyboard {
     /// valor anterior para poder devolvê-lo com [`Self::restore_custom_slot`].
     ///
     /// Desligar junto com ajustes de um efeito nativo só desliga.
+    ///
+    /// Em uma revisão sem os efeitos testados, eles são recusados com
+    /// [`Error::UntestedRevision`], e os ajustes sem `style` valem para a cor fixa.
     pub fn change(&mut self, change: &Change) -> Result<(), Error> {
         if change.is_empty() {
             return Ok(());
@@ -283,8 +290,11 @@ impl Keyboard {
         let current = self.snapshot()?;
         let style = change
             .style
-            .or_else(|| current.lighting().style())
+            .or_else(|| self.visible(&current).style())
             .unwrap_or(Style::Fixed);
+        if style != Style::Fixed && change.power != Some(false) && !self.effects_allowed() {
+            return Err(Error::UntestedRevision(self.revision.clone()));
+        }
         let mut next = match style {
             Style::Fixed => current.with_fixed_change(change)?,
             Style::Effect(effect) => current.with_effect_change(effect, change)?,
@@ -352,19 +362,18 @@ impl Keyboard {
     fn apply(&mut self, current: &Snapshot, next: &Snapshot) -> Result<(), Error> {
         let mut config = current.config.clone();
         if current.palette != next.palette {
-            if current.lighting().style().is_none() {
+            if self.visible(current).style().is_none() {
                 let fixed = config.with_fixed_effect();
                 self.replace(WriteCommand::Config, &config.0, &fixed.0)?;
                 config = fixed;
             }
             self.replace(WriteCommand::Palette, &current.palette.0, &next.palette.0)?;
         }
-        let effects = self.effects;
-        if effects == EffectAccess::Validated {
-            self.effects = EffectAccess::Returning([current.config.0[9], current.config.0[10]]);
+        if self.limits.effects != EffectAccess::All {
+            self.limits.returning = Some([current.config.0[9], current.config.0[10]]);
         }
         let result = self.replace(WriteCommand::Config, &config.0, &next.config.0);
-        self.effects = effects;
+        self.limits.returning = None;
         result
     }
 
@@ -383,20 +392,31 @@ impl Keyboard {
 
     /// Abre o teclado e lê a assinatura. Falha se não for a do F75.
     pub fn open(node: &DeviceNode) -> Result<Self, Error> {
-        Self::identify(Box::new(HidTransport::open(node)?))
+        Self::identify(Box::new(HidTransport::open(node)?), node.revision().clone())
     }
 
-    fn identify(transport: Box<dyn Transport>) -> Result<Self, Error> {
+    /// Revisão do teclado e se ela é conhecida.
+    pub fn revision(&self) -> &Revision {
+        &self.revision
+    }
+
+    fn identify(transport: Box<dyn Transport>, revision: Revision) -> Result<Self, Error> {
+        let effects = if revision.features.effects {
+            EffectAccess::Validated
+        } else {
+            EffectAccess::FixedOnly
+        };
         let mut keyboard = Self {
             transport,
             rejected_replies: Vec::new(),
             read_attempts: READ_ATTEMPTS,
-            effects: EffectAccess::Validated,
+            limits: effects.into(),
             pacer: Pacer::new(),
+            revision,
         };
         let signature = Signature(keyboard.read(ReadCommand::Signature)?);
-        if signature != Signature::F75 {
-            return Err(Error::UnknownModel(signature));
+        if signature != Signature::f75() {
+            return Err(Error::Unrecognized(Mismatch::Reply(signature)));
         }
         Ok(keyboard)
     }
@@ -409,6 +429,37 @@ impl Keyboard {
         })
     }
 
+    /// Resumo da iluminação. Em uma revisão sem os efeitos testados, um efeito
+    /// nativo aparece como [`Mode::Other`].
+    pub fn lighting(&mut self) -> Result<Lighting, Error> {
+        let snapshot = self.snapshot()?;
+        Ok(self.visible(&snapshot))
+    }
+
+    /// A iluminação e os estados trocados no próprio teclado, na mesma leitura. Em
+    /// uma revisão não testada, os estados ficam vazios.
+    pub fn lighting_and_states(&mut self) -> Result<(Lighting, States), Error> {
+        let snapshot = self.snapshot()?;
+        let states = if self.revision.known {
+            States::read(&snapshot.config)
+        } else {
+            States::default()
+        };
+        Ok((self.visible(&snapshot), states))
+    }
+
+    fn visible(&self, snapshot: &Snapshot) -> Lighting {
+        let mut lighting = snapshot.lighting();
+        if matches!(lighting.mode, Mode::Effect(_)) && !self.effects_allowed() {
+            lighting.mode = Mode::Other;
+        }
+        lighting
+    }
+
+    fn effects_allowed(&self) -> bool {
+        self.limits.effects != EffectAccess::FixedOnly
+    }
+
     /// Desliga as releituras: a primeira resposta malformada vira erro.
     pub fn disable_read_retries(&mut self) {
         self.read_attempts = 1;
@@ -417,7 +468,13 @@ impl Keyboard {
     /// Libera os efeitos nativos ainda não testados. Só para a ferramenta que os
     /// valida no teclado de referência.
     pub fn allow_unvalidated_effects(&mut self) {
-        self.effects = EffectAccess::All;
+        self.limits.effects = EffectAccess::All;
+    }
+
+    /// Libera o modo direto em uma revisão não testada. Só para a ferramenta que o
+    /// valida.
+    pub fn allow_untested_direct_mode(&mut self) {
+        self.revision.features.direct = true;
     }
 
     /// Envia um quadro do modo direto, que substitui o efeito nativo sem gravar
@@ -428,6 +485,9 @@ impl Keyboard {
     /// Devolve `false` se o quadro não precisou ser enviado. Depois de uma falha,
     /// o próximo é sempre enviado.
     pub fn send_frame(&mut self, frame: &DirectFrame) -> Result<bool, Error> {
+        if !self.revision.features.direct {
+            return Err(Error::UntestedRevision(self.revision.clone()));
+        }
         match self.pacer.plan(frame, Instant::now()) {
             Pace::Skip => return Ok(false),
             Pace::Wait(wait) => thread::sleep(wait),
@@ -505,7 +565,7 @@ impl Keyboard {
         if self.direct_mode_active() {
             return Err(Error::DirectModeActive);
         }
-        let request = command.request(current, next, self.effects)?;
+        let request = command.request(current, next, self.limits)?;
         self.transport.write(&request)?;
         if self.read::<N>(command.read_back())? != *next {
             return Err(Error::VerifyFailed(command));
@@ -549,6 +609,29 @@ mod tests {
     use std::{cell::RefCell, collections::VecDeque, rc::Rc};
 
     use super::*;
+    use crate::model::Features;
+
+    /// Teclado de uma revisão com todos os recursos testados.
+    fn identify(transport: Box<dyn Transport>) -> Result<Keyboard, Error> {
+        let features = Features {
+            effects: true,
+            direct: true,
+        };
+        Keyboard::identify(
+            transport,
+            Revision {
+                features,
+                ..Revision::default()
+            },
+        )
+    }
+
+    /// O mesmo teclado, em uma revisão não testada.
+    fn untested((mut keyboard, writes): (Keyboard, Sent)) -> (Keyboard, Sent) {
+        keyboard.limits = EffectAccess::FixedOnly.into();
+        keyboard.revision = Revision::default();
+        (keyboard, writes)
+    }
     use crate::Effect;
 
     #[test]
@@ -651,7 +734,7 @@ mod tests {
     #[test]
     fn modo_direto_envia_so_quadros_novos() {
         let (transport, sent) = simulate(vec![signature(0xcd)]);
-        let mut keyboard = Keyboard::identify(transport).unwrap();
+        let mut keyboard = identify(transport).unwrap();
         let frame = DirectFrame::solid(Rgb::new(1, 2, 3));
         assert!(!keyboard.direct_mode_active());
         assert_eq!(keyboard.send_frame(&frame), Ok(true));
@@ -664,7 +747,7 @@ mod tests {
     #[test]
     fn modo_direto_nunca_passa_da_taxa() {
         let (transport, sent) = simulate(vec![signature(0xcd)]);
-        let mut keyboard = Keyboard::identify(transport).unwrap();
+        let mut keyboard = identify(transport).unwrap();
         assert_eq!(
             keyboard.set_frame_rate(21),
             Err(Error::InvalidFrameRate(21))
@@ -686,7 +769,7 @@ mod tests {
             inner: transport,
             fail_next: true,
         };
-        let mut keyboard = Keyboard::identify(Box::new(failing)).unwrap();
+        let mut keyboard = identify(Box::new(failing)).unwrap();
         let frame = DirectFrame::solid(Rgb::new(1, 2, 3));
         assert!(keyboard.send_frame(&frame).is_err());
         assert_eq!(keyboard.send_frame(&frame), Ok(true));
@@ -725,7 +808,7 @@ mod tests {
             palette(),
             palette(),
         ]);
-        let state = Keyboard::identify(transport).unwrap().snapshot().unwrap();
+        let state = identify(transport).unwrap().snapshot().unwrap();
 
         assert_eq!(state.config.effect(), 1);
         assert_eq!(state.config.brightness(1), Some(7));
@@ -745,8 +828,8 @@ mod tests {
     fn para_diante_de_outro_modelo() {
         let (transport, sent) = simulate(vec![signature(0xc6)]);
         assert!(matches!(
-            Keyboard::identify(transport),
-            Err(Error::UnknownModel(_))
+            identify(transport),
+            Err(Error::Unrecognized(Mismatch::Reply(_)))
         ));
         assert_eq!(commands(&sent), [0x82]);
     }
@@ -754,7 +837,7 @@ mod tests {
     #[test]
     fn para_diante_de_leituras_diferentes() {
         let (transport, sent) = simulate(vec![signature(0xcd), config(7), config(8)]);
-        let result = Keyboard::identify(transport).unwrap().snapshot();
+        let result = identify(transport).unwrap().snapshot();
         assert_eq!(result, Err(Error::UnstableRead(ReadCommand::Config)));
         assert_eq!(commands(&sent), [0x82, 0x84, 0x84]);
     }
@@ -769,12 +852,12 @@ mod tests {
             truncated.clone(),
             truncated,
         ]);
-        let result = Keyboard::identify(transport).unwrap().snapshot();
+        let result = identify(transport).unwrap().snapshot();
         assert!(matches!(result, Err(Error::ShortReply { .. })));
         assert_eq!(commands(&sent), [0x82, 0x84, 0x84, 0x84]);
 
         let (transport, _) = simulate(vec![signature(0xcd)]);
-        let result = Keyboard::identify(transport).unwrap().snapshot();
+        let result = identify(transport).unwrap().snapshot();
         assert_eq!(result, Err(Error::Hid("desconectado".into())));
     }
 
@@ -791,7 +874,7 @@ mod tests {
             palette(),
             palette(),
         ]);
-        let mut keyboard = Keyboard::identify(transport).unwrap();
+        let mut keyboard = identify(transport).unwrap();
         keyboard.snapshot().unwrap();
 
         assert_eq!(keyboard.rejected_replies().len(), 1);
@@ -803,7 +886,7 @@ mod tests {
         let mut truncated = config(7);
         truncated.truncate(9);
         let (transport, sent) = simulate(vec![signature(0xcd), truncated, config(7)]);
-        let mut keyboard = Keyboard::identify(transport).unwrap();
+        let mut keyboard = identify(transport).unwrap();
         keyboard.disable_read_retries();
         assert!(matches!(keyboard.snapshot(), Err(Error::ShortReply { .. })));
         assert_eq!(commands(&sent), [0x82, 0x84]);
@@ -863,7 +946,7 @@ mod tests {
             ignore_writes,
             writes: writes.clone(),
         };
-        (Keyboard::identify(Box::new(memory)).unwrap(), writes)
+        (identify(Box::new(memory)).unwrap(), writes)
     }
 
     #[test]
@@ -1028,7 +1111,7 @@ mod tests {
             ignore_writes: false,
             writes: writes.clone(),
         };
-        (Keyboard::identify(Box::new(memory)).unwrap(), writes)
+        (identify(Box::new(memory)).unwrap(), writes)
     }
 
     fn lighting(keyboard: &mut Keyboard) -> Lighting {
@@ -1374,5 +1457,114 @@ mod tests {
         });
         assert_eq!(result, Err(Error::InvalidBrightness(10)));
         assert!(writes.borrow().is_empty());
+    }
+
+    #[test]
+    fn revisao_nao_testada_comeca_so_com_o_basico() {
+        let (transport, sent) = simulate(vec![signature(0xcd)]);
+        let mut keyboard = Keyboard::identify(transport, Revision::default()).unwrap();
+        assert!(!keyboard.effects_allowed());
+        let frame = DirectFrame::solid(BLUE);
+        assert!(matches!(
+            keyboard.send_frame(&frame),
+            Err(Error::UntestedRevision(_))
+        ));
+        assert!(!keyboard.direct_mode_active());
+        assert_eq!(commands(&sent), [0x82]);
+    }
+
+    #[test]
+    fn estados_vem_da_mesma_leitura_e_so_em_revisao_testada() {
+        let replies = || vec![config(9), config(9), palette(), palette()];
+        let (transport, sent) = simulate([vec![signature(0xcd)], replies(), replies()].concat());
+        let mut keyboard = identify(transport).unwrap();
+        keyboard.revision.known = true;
+        let (lighting, states) = keyboard.lighting_and_states().unwrap();
+        assert_eq!(lighting.mode, Mode::Fixed);
+        assert_eq!(states.win_locked, Some(false));
+        assert_eq!(commands(&sent), [0x82, 0x84, 0x84, 0x8a, 0x8a]);
+
+        keyboard.revision.known = false;
+        let (_, states) = keyboard.lighting_and_states().unwrap();
+        assert_eq!(states, States::default());
+    }
+
+    #[test]
+    fn revisao_nao_testada_libera_cor_fixa_brilho_e_liga_desliga() {
+        let (mut keyboard, _) = untested(factory(&[]));
+        keyboard.set_color(BLUE).unwrap();
+        keyboard.set_brightness(3).unwrap();
+        let state = keyboard.lighting().unwrap();
+        assert_eq!((state.mode, state.color), (Mode::Fixed, Some(BLUE)));
+        assert_eq!(state.brightness, 3);
+        keyboard.turn_off().unwrap();
+        assert_eq!(keyboard.lighting().unwrap().mode, Mode::Off);
+        keyboard.turn_on().unwrap();
+        assert_eq!(keyboard.lighting().unwrap().mode, Mode::Fixed);
+    }
+
+    #[test]
+    fn revisao_nao_testada_recusa_efeitos_sem_gravar() {
+        let (mut keyboard, writes) = untested(factory(&[]));
+        let speed = Change {
+            speed: Some(1),
+            ..on_effect(6)
+        };
+        for change in [on_effect(6), speed] {
+            assert!(matches!(
+                keyboard.change(&change),
+                Err(Error::UntestedRevision(_))
+            ));
+        }
+        // A trava vale também para quem grava o bloco diretamente.
+        let base = keyboard.config().unwrap();
+        let effect = Effect::new(6).unwrap();
+        assert!(matches!(
+            keyboard.write_config(&base.with_native_effect(effect)),
+            Err(Error::ProtectedByte { offset: 10, .. })
+        ));
+        let palette = keyboard.palette().unwrap();
+        let recolored = palette.with_first_effect_color(effect, BLUE).unwrap();
+        assert!(matches!(
+            keyboard.write_palette(&recolored),
+            Err(Error::ProtectedByte { .. })
+        ));
+        assert!(writes.borrow().is_empty());
+    }
+
+    #[test]
+    fn efeito_ja_ativo_em_revisao_nao_testada_nao_causa_erro() {
+        let active = || untested(factory(&[(10, 6)]));
+        let (mut keyboard, writes) = active();
+        assert_eq!(keyboard.lighting().unwrap().mode, Mode::Other);
+        assert!(writes.borrow().is_empty());
+
+        // O brilho vale para a cor fixa e não troca o efeito nem os ajustes dele.
+        let mut expected = keyboard.snapshot().unwrap();
+        expected.config.0[58] = 2;
+        keyboard
+            .change(&Change {
+                brightness: Some(2),
+                ..Change::default()
+            })
+            .unwrap();
+        assert_eq!(keyboard.snapshot().unwrap(), expected);
+
+        // Uma cor livre passa pela cor fixa e, ao ser devolvida, o efeito volta.
+        keyboard.restore_custom_slot(BLUE).unwrap();
+        assert_eq!(keyboard.config().unwrap(), expected.config);
+
+        let (mut keyboard, _) = active();
+        keyboard.set_color(BLUE).unwrap();
+        assert_eq!(keyboard.lighting().unwrap().mode, Mode::Fixed);
+
+        let (mut keyboard, _) = active();
+        keyboard
+            .change(&Change {
+                power: Some(false),
+                ..on_effect(6)
+            })
+            .unwrap();
+        assert_eq!(keyboard.lighting().unwrap().mode, Mode::Off);
     }
 }

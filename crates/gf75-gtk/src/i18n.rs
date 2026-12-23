@@ -4,7 +4,7 @@
 
 use std::sync::OnceLock;
 
-use gf75_core::Error;
+use gf75_core::{Error, Mismatch};
 use gtk::glib;
 
 /// Escolhe o texto do idioma em uso: português, ou inglês em todos os outros.
@@ -46,10 +46,10 @@ fn describe_in_english(error: &Error) -> String {
         Error::PermissionDenied(node) => {
             format!("no permission to access {node}; install the GF75 udev rule")
         }
-        Error::UnexpectedDescriptor => {
-            "the HID descriptor is not the one expected for the F75".into()
-        }
-        Error::UnknownModel(signature) => format!("unknown model signature: {signature}"),
+        Error::Unrecognized(mismatch) => format!(
+            "the keyboard is not a supported F75: {}",
+            mismatch_in_english(mismatch)
+        ),
         Error::ShortReply { .. }
         | Error::HeaderMismatch { .. }
         | Error::MissingTrailer { .. }
@@ -64,6 +64,10 @@ fn describe_in_english(error: &Error) -> String {
             format!("effect {effect} does not accept color index {index}")
         }
         Error::InvalidColor(text) => format!("invalid color: {text}; use #RRGGBB"),
+        Error::UntestedRevision(revision) => format!(
+            "not tested on this keyboard's USB revision ({}); nothing was sent",
+            revision.usb.as_deref().unwrap_or("unknown")
+        ),
         Error::DirectModeActive => {
             "the keyboard is still in direct mode; nothing was written".into()
         }
@@ -71,6 +75,30 @@ fn describe_in_english(error: &Error) -> String {
             format!("{rate} frames per second is not between 1 and 20")
         }
         Error::Hid(message) => format!("HID communication failed: {message}"),
+    }
+}
+
+/// O que o teclado tem de diferente do F75.
+pub fn describe_mismatch(mismatch: &Mismatch) -> String {
+    if is_portuguese() {
+        mismatch.to_string()
+    } else {
+        mismatch_in_english(mismatch)
+    }
+}
+
+fn mismatch_in_english(mismatch: &Mismatch) -> String {
+    match mismatch {
+        Mismatch::Manufacturer(name) => format!(
+            "unexpected USB manufacturer: {}",
+            name.as_deref().unwrap_or("none")
+        ),
+        Mismatch::Product(name) => format!(
+            "unexpected USB product: {}",
+            name.as_deref().unwrap_or("none")
+        ),
+        Mismatch::Descriptor => "unexpected HID descriptor".into(),
+        Mismatch::Reply(signature) => format!("unknown model signature: {signature}"),
     }
 }
 
@@ -99,6 +127,10 @@ mod tests {
         assert_eq!(
             describe_in_english(&Error::Ambiguous(2)),
             "2 compatible keyboards found; connect only one"
+        );
+        assert_eq!(
+            describe_in_english(&Error::Unrecognized(Mismatch::Product(Some("X".into())))),
+            "the keyboard is not a supported F75: unexpected USB product: X"
         );
     }
 }

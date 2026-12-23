@@ -36,6 +36,9 @@ struct ColorRow {
 pub struct ReactionPage {
     pub page: adw::PreferencesPage,
     preview: KeyboardPreview,
+    /// Diz por que a reação não está disponível.
+    unsupported: adw::PreferencesGroup,
+    reaction: adw::PreferencesGroup,
     mode: adw::ComboRow,
     effect: adw::ComboRow,
     /// Explica o ícone de microfone, enquanto a reação está ligada.
@@ -58,6 +61,8 @@ pub struct ReactionPage {
     /// Estado do teclado sem a reação, mostrado quando ela não está enviando.
     still: Cell<Option<Lighting>>,
     live: Cell<bool>,
+    /// O modo direto foi testado na revisão do teclado conectado.
+    supported: Cell<bool>,
 }
 
 impl ReactionPage {
@@ -154,14 +159,29 @@ impl ReactionPage {
         let shown = adw::PreferencesGroup::new();
         shown.add(&preview);
 
+        let reason = adw::ActionRow::builder()
+            .title(tr("Not Available", "Indisponível"))
+            .subtitle(tr(
+                "The audio reaction was not tested on this keyboard's revision",
+                "A reação ao áudio não foi testada na revisão deste teclado",
+            ))
+            .activatable(false)
+            .build();
+        reason.add_prefix(&gtk::Image::from_icon_name("dialog-information-symbolic"));
+        let unsupported = adw::PreferencesGroup::builder().visible(false).build();
+        unsupported.add(&reason);
+
         let page = adw::PreferencesPage::new();
         page.add(&shown);
+        page.add(&unsupported);
         page.add(&reaction);
         page.add(&colors);
 
         let page = Rc::new(Self {
             page,
             preview,
+            unsupported,
+            reaction,
             mode,
             effect,
             microphone,
@@ -178,6 +198,7 @@ impl ReactionPage {
             updating: Cell::default(),
             still: Cell::default(),
             live: Cell::default(),
+            supported: Cell::new(true),
         });
         page.connect();
         page.refresh();
@@ -291,6 +312,21 @@ impl ReactionPage {
         });
     }
 
+    /// Em uma revisão em que a reação não foi testada, as escolhas ficam guardadas,
+    /// mas não podem ser mudadas.
+    pub fn set_supported(self: &Rc<Self>, supported: bool) {
+        if self.supported.replace(supported) != supported {
+            self.unsupported.set_visible(!supported);
+            self.reaction.set_sensitive(supported);
+            self.colors.set_sensitive(supported);
+            self.refresh();
+        }
+    }
+
+    pub fn is_supported(&self) -> bool {
+        self.supported.get()
+    }
+
     /// Uma cor só, que deixa de seguir a do sistema. Sem uma cor, a padrão.
     fn choose_color(&self, color: Option<Rgb>) {
         self.preferences
@@ -314,7 +350,8 @@ impl ReactionPage {
                 .position(|effect| *effect == choices.effect),
         ));
         self.effect.set_subtitle(effect_description(choices.effect));
-        self.microphone.set_visible(choices.activation.is_enabled());
+        self.microphone
+            .set_visible(choices.activation.is_enabled() && self.supported.get());
         self.silence
             .set_visible(choices.activation == Activation::Media);
         self.silence.set_value(f64::from(choices.silence_seconds));
@@ -527,6 +564,14 @@ pub mod tests {
         page.mode.set_selected(2);
         assert_eq!(preferences.reaction().activation, Activation::Media);
         assert!(page.silence.is_visible());
+        // Sem suporte na revisão, nada pode ser mudado, e a escolha é mantida.
+        page.set_supported(false);
+        assert!(page.unsupported.is_visible() && !page.microphone.is_visible());
+        assert!(!page.mode.is_sensitive() && !page.sync.is_sensitive());
+        assert_eq!(preferences.reaction().activation, Activation::Media);
+        page.set_supported(true);
+        assert!(!page.unsupported.is_visible() && page.mode.is_sensitive());
+
         page.silence.set_value(30.0);
         assert_eq!(preferences.reaction_choices().silence_seconds, 30);
 
