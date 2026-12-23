@@ -73,7 +73,8 @@ Detalhes em [audio.md](docs/audio.md).
   mesmo os parecidos.
 - Foi testado em um único teclado, de revisão USB `1100`. Em outras revisões, só cor
   fixa, brilho e liga/desliga ficam liberados, até que alguém
-  [relate e teste](docs/protocolo.md#relatar-uma-revisão-nova) a revisão.
+  [relate e teste](docs/protocolo.md#relatar-uma-revisão-nova) a revisão. A do seu
+  teclado aparece em **Detalhes do teclado**, no menu.
 - Quatro efeitos (Ciclo de cores, Roda de cores, Cachoeira e Círculos de cores) usam
   cores próprias, que o app nunca altera. Neles, só há brilho e velocidade.
 - Três efeitos do teclado não acenderam nos testes e não são oferecidos.
@@ -177,6 +178,10 @@ sudo udevadm control --reload
 **Nenhum teclado encontrado:** o aviso no topo da janela pede o cabo. Use o cabo USB e coloque a chave lateral do teclado no
 modo com fio. Confira se ele aparece em `lsusb` como `258a:010c`.
 
+**"Este teclado não é um F75 compatível":** o teclado no cabo usa o mesmo identificador
+do F75, mas tem outros dados. O app não altera nada nele. O motivo aparece em **Detalhes
+do teclado**, no menu.
+
 **Sem acesso ao teclado:** instale a [regra udev](#acesso-ao-teclado) e reconecte o
 cabo. Se continuar, confira se o arquivo está em `/usr/lib/udev/rules.d/` ou em
 `/etc/udev/rules.d/` e se você está usando a sessão local, não uma sessão remota.
@@ -258,7 +263,7 @@ not used.
 Lighting can only be changed over the USB cable. The 2.4 GHz receiver and Bluetooth are
 detected, but not controlled. The app never touches the firmware. Only USB revision
 `1100` of the keyboard has been tested: on any other, only solid color, brightness and
-on/off are available.
+on/off are available. **Keyboard Details**, in the menu, shows the revision of yours.
 
 Download the `.deb` or `.rpm` package from the
 [releases](https://github.com/vinicgobbi/gf75/releases), install it, then reconnect the
@@ -292,3 +297,22 @@ sudo udevadm control --reload
 > **Warning:** the keyboard uses the same interface for the lighting and for some of the
 > keys. With the rule installed, programs run by your user can read the keystrokes sent
 > through that channel.
+
+### Report an untested revision
+
+Open an [issue](https://github.com/vinicgobbi/gf75/issues) with the keyboard you bought,
+its layout (ANSI or ISO) and the output of this command, which only reads system data:
+
+```sh
+cargo run -p gf75-core --example identidade
+```
+
+Without the source code, this shows at least the revision. `lsusb` writes `1100` as
+`11.00`:
+
+```sh
+lsusb -v -d 258a:010c 2>/dev/null | grep bcdDevice
+```
+
+Do not run tests that write to the keyboard on your own: they need guidance in the issue,
+a backup and a second keyboard at hand.
