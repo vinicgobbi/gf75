@@ -841,6 +841,60 @@ Sem comprovação própria de que é seguro, o GF75 não envia nada pelo dongle,
 mesmo consultas. A presença do receptor também não prova que o teclado está ligado.
 A reavaliação está na issue [#23](https://github.com/vinicgobbi/gf75/issues/23).
 
+#### O que o dongle poderia informar
+
+**Confiança: hipótese.** A tabela reúne o que as fontes relatam. Nada disso foi testado
+neste projeto, e a lista não autoriza nenhum envio. Toda consulta exige **enviar** um
+pacote de 20 bytes; não há leitura que dependa só de escutar.
+
+| Dado | Consulta | Relato |
+|---|---|---|
+| Teclado ligado ao dongle | `0x07` | Um byte; `0` indica que não está conectado. [Análise do driver oficial][oem] e [f75-studio][studio] concordam |
+| Assinatura do modelo | `0x05` | 6 bytes. O [f75-macos-app][rrishi] confere essa resposta antes de usar a iluminação |
+| Bateria | `0x4a` | Percentual e indicadores; `0x10` indica alimentação pelo USB. Veja as divergências abaixo |
+| Bloco de configuração | `0x44` | 128 bytes em 10 pacotes. A posição dos [estados do teclado](#estados-do-teclado) só foi confirmada pelo cabo |
+| Paleta | `0x49` | Mesmo conteúdo do cabo, segundo a análise do driver oficial |
+| Teclas, cores por tecla e macros | `0x41`, `0x42`, `0x43` | Sem uso previsto no GF75 |
+
+As fontes divergem sobre a bateria. O [f75-macos-app][rrishi-dongle] relata uma resposta
+válida em um F75, e há medições semelhantes em um F99 Pro. Já as análises do driver
+oficial chamam o `0x4a` de perfil interno. O formato do pedido também varia: o
+f75-macos-app envia `0` no total de pacotes, e o driver oficial, `1`.
+
+Riscos conhecidos, além do incidente acima:
+
+- A leitura e a gravação do mesmo dado diferem em um só bit: `0x44` lê a configuração,
+  e `0x04` grava. O `0x06` reseta o teclado.
+- O `0x05` da tabela é um comando dentro do report `0x13`. Não é o
+  [report `0x05` do cabo](#report-0x05-bootloader), que continua proibido.
+- A interface do report `0x13` também transmite as teclas digitadas.
+
+O incidente relatado foi com uma gravação. As fontes consultadas não relatam dano por
+leitura, o que não prova que ela seja segura.
+
+#### O que foi observado
+
+**Confiança: observado**, em 2026-12-23, com o dongle do teclado de referência. Os dados
+vieram do sysfs, sem abrir o dispositivo.
+
+| Dado | Valor |
+|---|---|
+| Fabricante | `Compx` |
+| Produto | `2.4G Wireless Receiver` |
+| Revisão USB (`bcdDevice`) | `2008` |
+| Interfaces HID | 2, com descritores de 77 e 218 bytes |
+| Interface 1 | Report `0x13` de entrada e saída, com 19 bytes além do número |
+| Bateria no Linux | Não aparece em `/sys/class/power_supply` |
+
+O Aula-Hub não reconheceu o teclado pelo dongle. O registro do Chrome mostra sete
+tentativas de abrir a interface 1, todas recusadas com `FILE_ERROR_ACCESS_DENIED`: no
+Linux, só o root acessa o dongle, e a regra udev do GF75 libera apenas o cabo. Isso
+explica a falha sem indicar defeito. Não se sabe se ele funcionaria com o acesso
+liberado.
+
+A regra udev não deve ser ampliada para esse teste: com acesso, o Aula-Hub também
+poderia gravar pelo dongle.
+
 ### Bluetooth
 
 O f75-studio relata que as respostas chegam incompletas por Bluetooth e que o
@@ -948,6 +1002,7 @@ uma máquina virtual, sem aceitar nenhuma atualização de firmware.
 [daschinmoy]: https://github.com/daschinmoy21/aula-f75-linux/blob/45f2b037aa2ac432b1fc0dd2e432112be5d735c6/docs/effect-colours.md
 [nithin]: https://github.com/Nithin1777/aula-f75-linux-control/blob/58215bcebaf82547f145b42c581a3d620234467f/aula_f75/hid_protocol.py
 [rrishi]: https://github.com/rrishi0309/f75-macos-app/blob/c03b8d99a799bee0c55f404d904cb67eec8ac7c1/Sources/F75/LightingHardware.swift
+[rrishi-dongle]: https://github.com/rrishi0309/f75-macos-app/blob/c03b8d99a799bee0c55f404d904cb67eec8ac7c1/Sources/F75/Receiver.swift
 [daschinmoy-fn]: https://github.com/daschinmoy21/aula-f75-linux/blob/45f2b037aa2ac432b1fc0dd2e432112be5d735c6/docs/fn-layer-fix.md
 [oem]: https://github.com/cloudglides/aula-f75-linux/blob/3387dcc7e3bc76c29b75519e728daadc3cd482a3/docs/PERKEY-AND-DONGLE-NOTES.md
 [aulamanager]: https://github.com/free-soldier28/Aula-Manager/blob/b98c0afad7ae57bbd4f073230c1ee1cb87006318/docs/PROTOCOL.md
