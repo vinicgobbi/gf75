@@ -172,6 +172,26 @@ O `gf75-core` impõe os limites, e não só a interface. Em uma revisão não te
 - Nenhum quadro do modo direto é enviado, e a reação ao áudio não começa.
 - A leitura prévia e a conferência depois da gravação continuam valendo.
 
+#### Resultado da detecção
+
+Conferência feita pelo mantenedor em 2026-12-23, no teclado de referência, com a
+interface do app ([#54](https://github.com/vinicgobbi/gf75/issues/54)). As duas últimas
+linhas usaram versões do app com `f75.toml` alterado de propósito, porque não há outro
+teclado para testar.
+
+| Teste | Resultado |
+|---|---|
+| Teclado de referência | Reconhecido, com a revisão `1100` como testada |
+| Cor fixa, brilho, liga/desliga, efeitos nativos e reação ao áudio | Funcionaram |
+| Desconectar e reconectar o cabo | A janela acompanhou |
+| Dongle e Bluetooth | Só detectados, sem poder aplicar |
+| Digitação | Normal |
+| Revisão trocada por `9999` | Aviso de revisão não testada. Cor e brilho funcionaram; efeitos e reação ficaram desativados |
+| Resposta ao `0x82` trocada por `03 00 00 00 03 5c` | Aviso de modelo não reconhecido. Nada pôde ser aplicado |
+
+A ausência de envios pelo dongle e pelo Bluetooth é garantida pelo código e pelos testes
+automáticos. O tráfego USB não foi capturado.
+
 #### Relatar uma revisão nova
 
 Abra uma [issue](https://github.com/vinicgobbi/gf75/issues) com o modelo comprado, o
