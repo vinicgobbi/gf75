@@ -4,7 +4,7 @@
 
 use std::sync::OnceLock;
 
-use gf75_core::Error;
+use gf75_core::{Error, Mismatch};
 use gtk::glib;
 
 /// Escolhe o texto do idioma em uso: português, ou inglês em todos os outros.
@@ -46,10 +46,25 @@ fn describe_in_english(error: &Error) -> String {
         Error::PermissionDenied(node) => {
             format!("no permission to access {node}; install the GF75 udev rule")
         }
-        Error::UnexpectedDescriptor => {
-            "the HID descriptor is not the one expected for the F75".into()
+        Error::Unrecognized(mismatch) => {
+            let reason = match mismatch {
+                Mismatch::Manufacturer(name) => {
+                    format!(
+                        "unexpected USB manufacturer: {}",
+                        name.as_deref().unwrap_or("none")
+                    )
+                }
+                Mismatch::Product(name) => {
+                    format!(
+                        "unexpected USB product: {}",
+                        name.as_deref().unwrap_or("none")
+                    )
+                }
+                Mismatch::Descriptor => "unexpected HID descriptor".into(),
+                Mismatch::Reply(signature) => format!("unknown model signature: {signature}"),
+            };
+            format!("the keyboard is not a supported F75: {reason}")
         }
-        Error::UnknownModel(signature) => format!("unknown model signature: {signature}"),
         Error::ShortReply { .. }
         | Error::HeaderMismatch { .. }
         | Error::MissingTrailer { .. }
@@ -99,6 +114,10 @@ mod tests {
         assert_eq!(
             describe_in_english(&Error::Ambiguous(2)),
             "2 compatible keyboards found; connect only one"
+        );
+        assert_eq!(
+            describe_in_english(&Error::Unrecognized(Mismatch::Product(Some("X".into())))),
+            "the keyboard is not a supported F75: unexpected USB product: X"
         );
     }
 }

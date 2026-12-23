@@ -9,7 +9,8 @@ use std::{fmt, io, thread, time::Duration};
 use hidapi::{HidApi, HidDevice, MAX_REPORT_DESCRIPTOR_SIZE};
 
 use crate::Error;
-use crate::detect::lighting_nodes;
+use crate::identity::UsbIdentity;
+use crate::model::{Mismatch, Model, Revision};
 use crate::protocol::Report;
 
 /// Intervalo antes de cada mensagem. Sem ele, o teclado já devolveu resposta inválida.
@@ -17,13 +18,6 @@ const REQUEST_GAP: Duration = Duration::from_millis(100);
 const REPLY_DELAY: Duration = Duration::from_millis(25);
 /// O firmware reaplica a iluminação algum tempo depois da gravação.
 const WRITE_DELAY: Duration = Duration::from_millis(400);
-
-/// Coleção do fabricante com o feature report `0x06` de 519 bytes.
-const LIGHTING_COLLECTION: [u8; 39] = [
-    0x06, 0x00, 0xff, 0x09, 0x01, 0xa1, 0x01, 0x85, 0x06, 0x15, 0x00, 0x26, 0xff, 0x00, 0x75, 0x08,
-    0x95, 0x07, 0x09, 0x02, 0x81, 0x00, 0x15, 0x00, 0x26, 0xff, 0x00, 0x19, 0x01, 0x29, 0x02, 0x75,
-    0x08, 0x96, 0x07, 0x02, 0xb1, 0x02, 0xc0,
-];
 
 /// Troca de mensagens com o teclado, substituível por uma simulação nos testes.
 pub(crate) trait Transport {
@@ -38,22 +32,46 @@ pub(crate) trait Transport {
     fn stream(&mut self, request: &Report) -> Result<(), Error>;
 }
 
-/// Nó hidraw do canal de iluminação, no cabo USB.
+/// Nó hidraw do canal de iluminação, no cabo USB, de um teclado cujos dados do
+/// sysfs correspondem à assinatura do F75.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DeviceNode(CString);
+pub struct DeviceNode {
+    path: CString,
+    revision: Revision,
+}
 
 impl DeviceNode {
     /// Procura o teclado nos dados do sistema, sem abrir o dispositivo.
     pub fn locate() -> Result<Self, Error> {
-        Self::single(lighting_nodes()?)
+        Self::select(&UsbIdentity::collect()?)
     }
 
-    fn single(mut paths: Vec<String>) -> Result<Self, Error> {
-        match paths.len() {
-            0 => Err(Error::NotFound),
-            1 => CString::new(paths.remove(0))
-                .map(Self)
-                .map_err(|error| Error::Hid(error.to_string())),
+    pub fn revision(&self) -> &Revision {
+        &self.revision
+    }
+
+    /// Exige exatamente um teclado que corresponda à assinatura. Os que ainda não
+    /// têm a interface de iluminação são ignorados.
+    fn select(keyboards: &[UsbIdentity]) -> Result<Self, Error> {
+        let mut found = Vec::new();
+        let mut mismatch = None;
+        for keyboard in keyboards {
+            let Some(interface) = Model::f75().lighting(keyboard) else {
+                continue;
+            };
+            match keyboard.check() {
+                Ok(revision) => found.push((&interface.node, revision)),
+                Err(reason) => mismatch = mismatch.or(Some(reason)),
+            }
+        }
+        match found.len() {
+            0 => Err(mismatch.map_or(Error::NotFound, Error::Unrecognized)),
+            1 => {
+                let (node, revision) = found.remove(0);
+                let path = CString::new(format!("/dev/{node}"))
+                    .map_err(|error| Error::Hid(error.to_string()))?;
+                Ok(Self { path, revision })
+            }
             count => Err(Error::Ambiguous(count)),
         }
     }
@@ -61,7 +79,7 @@ impl DeviceNode {
 
 impl fmt::Display for DeviceNode {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0.to_string_lossy())
+        f.write_str(&self.path.to_string_lossy())
     }
 }
 
@@ -70,12 +88,13 @@ pub(crate) struct HidTransport(HidDevice);
 impl HidTransport {
     pub(crate) fn open(node: &DeviceNode) -> Result<Self, Error> {
         let device = HidApi::new()?
-            .open_path(&node.0)
+            .open_path(&node.path)
             .map_err(|error| open_error(node, error.into()))?;
         let mut descriptor = [0; MAX_REPORT_DESCRIPTOR_SIZE];
         let len = device.get_report_descriptor(&mut descriptor)?;
-        if !has_lighting_collection(&descriptor[..len]) {
-            return Err(Error::UnexpectedDescriptor);
+        // O nó pode ter passado a outro dispositivo depois da conferência no sysfs.
+        if !Model::f75().has_collection(&descriptor[..len]) {
+            return Err(Error::Unrecognized(Mismatch::Descriptor));
         }
         Ok(Self(device))
     }
@@ -105,7 +124,7 @@ impl Transport for HidTransport {
 
 /// A hidapi só informa a causa em texto; aqui ela é identificada pelo sistema.
 fn open_error(node: &DeviceNode, original: Error) -> Error {
-    let path = Path::new(OsStr::from_bytes(node.0.as_bytes()));
+    let path = Path::new(OsStr::from_bytes(node.path.as_bytes()));
     match OpenOptions::new().read(true).write(true).open(path) {
         Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
             Error::PermissionDenied(node.to_string())
@@ -115,31 +134,48 @@ fn open_error(node: &DeviceNode, original: Error) -> Error {
     }
 }
 
-fn has_lighting_collection(descriptor: &[u8]) -> bool {
-    descriptor
-        .windows(LIGHTING_COLLECTION.len())
-        .any(|window| window == LIGHTING_COLLECTION)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn exige_exatamente_um_teclado() {
-        let node = DeviceNode::single(vec!["/dev/hidraw1".into()]);
-        assert_eq!(node.unwrap().to_string(), "/dev/hidraw1");
-        assert_eq!(DeviceNode::single(vec![]), Err(Error::NotFound));
+        let f75 = |node: &str| UsbIdentity::sample(node);
+        let node = DeviceNode::select(&[f75("hidraw1")]).unwrap();
+        assert_eq!(node.to_string(), "/dev/hidraw1");
+        assert!(node.revision().known);
+        assert_eq!(DeviceNode::select(&[]), Err(Error::NotFound));
         assert_eq!(
-            DeviceNode::single(vec!["/dev/hidraw1".into(), "/dev/hidraw5".into()]),
+            DeviceNode::select(&[f75("hidraw1"), f75("hidraw5")]),
             Err(Error::Ambiguous(2))
         );
     }
 
     #[test]
+    fn so_localiza_teclado_que_corresponde_a_assinatura() {
+        let f75 = UsbIdentity::sample("hidraw1");
+        let mut other = UsbIdentity::sample("hidraw5");
+        other.product = Some("Outro".into());
+        assert_eq!(
+            DeviceNode::select(&[other.clone()]),
+            Err(Error::Unrecognized(Mismatch::Product(Some("Outro".into()))))
+        );
+        let node = DeviceNode::select(&[other, f75.clone()]).unwrap();
+        assert_eq!(node.to_string(), "/dev/hidraw1");
+
+        // A interface de iluminação aparece por último ao conectar o cabo.
+        let mut connecting = f75;
+        connecting.interfaces.pop();
+        assert_eq!(DeviceNode::select(&[connecting]), Err(Error::NotFound));
+    }
+
+    #[test]
     fn identifica_a_causa_da_falha_ao_abrir() {
         let original = || Error::Hid("falha".into());
-        let node = |path: &str| DeviceNode(CString::new(path).unwrap());
+        let node = |path: &str| DeviceNode {
+            path: CString::new(path).unwrap(),
+            revision: Revision::default(),
+        };
 
         assert_eq!(
             open_error(&node("/nao/existe"), original()),
@@ -155,16 +191,5 @@ mod tests {
                 Error::PermissionDenied(protected.into())
             );
         }
-    }
-
-    #[test]
-    fn exige_o_canal_de_iluminacao_no_descritor() {
-        let mut descriptor = vec![0x05, 0x01];
-        descriptor.extend(LIGHTING_COLLECTION);
-        assert!(has_lighting_collection(&descriptor));
-
-        descriptor[36] ^= 1;
-        assert!(!has_lighting_collection(&descriptor));
-        assert!(!has_lighting_collection(&[]));
     }
 }

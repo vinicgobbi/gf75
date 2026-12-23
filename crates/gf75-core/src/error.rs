@@ -2,7 +2,8 @@
 
 use std::fmt;
 
-use crate::protocol::{ReadCommand, Signature, WriteCommand};
+use crate::model::Mismatch;
+use crate::protocol::{ReadCommand, WriteCommand};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Error {
@@ -12,10 +13,9 @@ pub enum Error {
     Ambiguous(usize),
     /// O usuário não tem acesso ao dispositivo; falta a regra udev.
     PermissionDenied(String),
-    /// O descritor HID não tem o canal de iluminação esperado.
-    UnexpectedDescriptor,
-    /// A assinatura não é a do F75.
-    UnknownModel(Signature),
+    /// O teclado não corresponde à assinatura do F75. Exceto pela leitura do modelo,
+    /// em [`Mismatch::Reply`], nada foi enviado.
+    Unrecognized(Mismatch),
     ShortReply {
         command: ReadCommand,
         received: usize,
@@ -65,11 +65,8 @@ impl fmt::Display for Error {
                 f,
                 "sem permissão para acessar {node}; instale a regra udev do GF75"
             ),
-            Self::UnexpectedDescriptor => {
-                write!(f, "o descritor HID não corresponde ao esperado para o F75")
-            }
-            Self::UnknownModel(signature) => {
-                write!(f, "assinatura de modelo desconhecida: {signature}")
+            Self::Unrecognized(mismatch) => {
+                write!(f, "o teclado não é um F75 suportado: {mismatch}")
             }
             Self::ShortReply {
                 command,

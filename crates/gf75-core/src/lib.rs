@@ -18,6 +18,7 @@ mod identity;
 mod keyboard;
 mod layout;
 mod media;
+mod model;
 mod policy;
 mod preview;
 mod protocol;
@@ -40,6 +41,7 @@ pub use media::{
     DEFAULT_SILENCE_TIMEOUT, MediaDetector, MediaError, MediaEvent, MediaState, MprisMonitor,
     POSITION_INTERVAL, PlaybackStatus, PlayerPhase, Suspension,
 };
+pub use model::{Mismatch, Revision};
 pub use policy::{Activation, ReactionPolicy};
 pub use preview::{Accuracy, Frame, Led, Scene, StaticScene};
 pub use protocol::{Config, DirectFrame, Palette, ReadCommand, Signature, WriteCommand};

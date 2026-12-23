@@ -4,6 +4,7 @@
 
 use std::fmt;
 
+use crate::model::Model;
 use crate::{Effect, Error, Rgb};
 
 pub(crate) const REPORT_LEN: usize = 520;
@@ -281,7 +282,10 @@ impl DirectFrame {
 pub struct Signature(pub(crate) [u8; 6]);
 
 impl Signature {
-    pub const F75: Self = Self([0x03, 0x00, 0x00, 0x00, 0x00, 0xcd]);
+    /// A do F75, conforme `data/devices/f75.toml`.
+    pub fn f75() -> Self {
+        Model::f75().reply()
+    }
 
     pub const fn as_bytes(&self) -> &[u8; 6] {
         &self.0
@@ -437,7 +441,7 @@ pub struct Palette(pub(crate) [u8; 512]);
 impl Palette {
     /// Recria um bloco salvo em backup.
     pub fn from_bytes(bytes: [u8; 512]) -> Result<Self, Error> {
-        if bytes[506..508] != TRAILER || bytes[483..489] != Signature::F75.0 {
+        if bytes[506..508] != TRAILER || bytes[483..489] != Signature::f75().0 {
             return Err(Error::InvalidBlock(WriteCommand::Palette));
         }
         Ok(Self(bytes))
@@ -715,7 +719,7 @@ mod tests {
         let mut palette = [0; 512];
         palette[506..508].copy_from_slice(&TRAILER);
         assert!(Palette::from_bytes(palette).is_err(), "falta o modelo");
-        palette[483..489].copy_from_slice(&Signature::F75.0);
+        palette[483..489].copy_from_slice(&Signature::f75().0);
         assert!(Palette::from_bytes(palette).is_ok());
     }
 

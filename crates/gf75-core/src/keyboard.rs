@@ -5,6 +5,7 @@ use std::time::Instant;
 
 use crate::direct::{Pace, Pacer};
 
+use crate::model::{Mismatch, Revision};
 use crate::protocol::{
     Config, DirectFrame, EffectAccess, Palette, REPORT_LEN, ReadCommand, Signature, WriteCommand,
 };
@@ -22,6 +23,7 @@ pub struct Keyboard {
     read_attempts: usize,
     effects: EffectAccess,
     pacer: Pacer,
+    revision: Revision,
 }
 
 /// Estado da iluminação em um dado momento.
@@ -383,7 +385,14 @@ impl Keyboard {
 
     /// Abre o teclado e lê a assinatura. Falha se não for a do F75.
     pub fn open(node: &DeviceNode) -> Result<Self, Error> {
-        Self::identify(Box::new(HidTransport::open(node)?))
+        let mut keyboard = Self::identify(Box::new(HidTransport::open(node)?))?;
+        keyboard.revision = node.revision().clone();
+        Ok(keyboard)
+    }
+
+    /// Revisão do teclado e se ela é conhecida.
+    pub fn revision(&self) -> &Revision {
+        &self.revision
     }
 
     fn identify(transport: Box<dyn Transport>) -> Result<Self, Error> {
@@ -393,10 +402,11 @@ impl Keyboard {
             read_attempts: READ_ATTEMPTS,
             effects: EffectAccess::Validated,
             pacer: Pacer::new(),
+            revision: Revision::default(),
         };
         let signature = Signature(keyboard.read(ReadCommand::Signature)?);
-        if signature != Signature::F75 {
-            return Err(Error::UnknownModel(signature));
+        if signature != Signature::f75() {
+            return Err(Error::Unrecognized(Mismatch::Reply(signature)));
         }
         Ok(keyboard)
     }
@@ -746,7 +756,7 @@ mod tests {
         let (transport, sent) = simulate(vec![signature(0xc6)]);
         assert!(matches!(
             Keyboard::identify(transport),
-            Err(Error::UnknownModel(_))
+            Err(Error::Unrecognized(Mismatch::Reply(_)))
         ));
         assert_eq!(commands(&sent), [0x82]);
     }

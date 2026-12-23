@@ -8,7 +8,8 @@ use std::path::{Path, PathBuf};
 use std::{fs, io};
 
 use crate::Error;
-use crate::detect::{CABLE, HIDRAW_CLASS, parse_id, property};
+use crate::detect::{HIDRAW_CLASS, parse_id, property};
+use crate::model::{Mismatch, Model, Revision};
 
 /// Um teclado com o `258a:010c`, que outros modelos também usam.
 ///
@@ -26,6 +27,8 @@ pub struct UsbIdentity {
 /// Uma interface HID do teclado.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HidInterface {
+    /// Nome do nó, como `hidraw1`.
+    pub node: String,
     pub number: u8,
     /// Descritor HID completo.
     pub descriptor: Vec<u8>,
@@ -35,6 +38,12 @@ impl UsbIdentity {
     /// Todos os teclados com o `258a:010c` conectados pelo cabo.
     pub fn collect() -> Result<Vec<Self>, Error> {
         collect(Path::new(HIDRAW_CLASS))
+    }
+
+    /// Confere os dados com a assinatura do F75. Mesmo que correspondam, o modelo só
+    /// é confirmado ao abrir o [`Keyboard`](crate::Keyboard).
+    pub fn check(&self) -> Result<Revision, Mismatch> {
+        Model::f75().check(self)
     }
 
     fn read(usb: &Path, mut interfaces: Vec<HidInterface>) -> Self {
@@ -58,7 +67,7 @@ fn collect(root: &Path) -> Result<Vec<UsbIdentity>, Error> {
     // Um nó pode sumir durante a leitura; nesse caso, é ignorado.
     for (usb, interface) in entries
         .flatten()
-        .filter_map(|entry| read_interface(&entry.path().join("device")))
+        .filter_map(|entry| read_interface(&entry.path()))
     {
         keyboards.entry(usb).or_default().push(interface);
     }
@@ -70,15 +79,16 @@ fn collect(root: &Path) -> Result<Vec<UsbIdentity>, Error> {
 
 /// Diretório do teclado no sysfs e a interface a que o nó pertence. O dispositivo
 /// HID fica dentro da interface USB, que fica dentro do teclado.
-fn read_interface(device: &Path) -> Option<(PathBuf, HidInterface)> {
-    let device = device.canonicalize().ok()?;
+fn read_interface(node: &Path) -> Option<(PathBuf, HidInterface)> {
+    let device = node.join("device").canonicalize().ok()?;
     let uevent = fs::read_to_string(device.join("uevent")).ok()?;
-    (parse_id(property(&uevent, "HID_ID")?)? == CABLE).then_some(())?;
+    (parse_id(property(&uevent, "HID_ID")?)? == Model::f75().id()).then_some(())?;
     let interface = device.parent()?;
     let number = attribute(interface, "bInterfaceNumber")?;
     Some((
         interface.parent()?.to_owned(),
         HidInterface {
+            node: node.file_name()?.to_str()?.to_owned(),
             number: u8::from_str_radix(&number, 16).ok()?,
             descriptor: fs::read(device.join("report_descriptor")).ok()?,
         },
@@ -89,6 +99,27 @@ fn attribute(dir: &Path, name: &str) -> Option<String> {
     let text = fs::read_to_string(dir.join(name)).ok()?;
     let text = text.trim();
     (!text.is_empty()).then(|| text.to_owned())
+}
+
+#[cfg(test)]
+impl UsbIdentity {
+    /// Dados do teclado de referência, com a iluminação no nó indicado.
+    pub(crate) fn sample(node: &str) -> Self {
+        let interface = |node: &str, number, descriptor: &[u8]| HidInterface {
+            node: node.into(),
+            number,
+            descriptor: descriptor.to_vec(),
+        };
+        Self {
+            manufacturer: Some("BY Tech".into()),
+            product: Some("Gaming Keyboard".into()),
+            revision: Some("1100".into()),
+            interfaces: vec![
+                interface("hidraw0", 0, include_bytes!("../testdata/f75-input0.bin")),
+                interface(node, 1, include_bytes!("../testdata/f75-input1.bin")),
+            ],
+        }
+    }
 }
 
 #[cfg(test)]
@@ -153,8 +184,8 @@ mod tests {
     fn reune_os_dados_do_teclado_de_referencia() {
         let sys = FakeSys::new();
         sys.interface("hidraw2", "1-1", F75, "01", LIGHTS);
-        sys.interface("hidraw3", "1-1", F75, "00", KEYS);
-        sys.interface("hidraw0", "1-2", "0003:0000046D:0000B034", "00", KEYS);
+        sys.interface("hidraw0", "1-1", F75, "00", KEYS);
+        sys.interface("hidraw3", "1-2", "0003:0000046D:0000B034", "00", KEYS);
         sys.attributes(
             "1-1",
             &[
@@ -163,19 +194,7 @@ mod tests {
                 ("bcdDevice", "1100"),
             ],
         );
-        let interface = |number, descriptor: &[u8]| HidInterface {
-            number,
-            descriptor: descriptor.to_vec(),
-        };
-        assert_eq!(
-            sys.collect(),
-            [UsbIdentity {
-                manufacturer: Some("BY Tech".into()),
-                product: Some("Gaming Keyboard".into()),
-                revision: Some("1100".into()),
-                interfaces: vec![interface(0, KEYS), interface(1, LIGHTS)],
-            }]
-        );
+        assert_eq!(sys.collect(), [UsbIdentity::sample("hidraw2")]);
     }
 
     #[test]

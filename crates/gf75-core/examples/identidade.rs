@@ -19,7 +19,9 @@ fn main() -> ExitCode {
         }
         Ok(keyboards) => {
             keyboards.iter().for_each(show);
-            println!("Outros modelos usam o 258a:010c: estes dados não confirmam que é um F75.");
+            println!(
+                "Outros modelos podem ter os mesmos dados: só a leitura do modelo confirma o F75."
+            );
             println!("Nada foi enviado ao teclado.");
             ExitCode::SUCCESS
         }
@@ -46,6 +48,13 @@ fn show(keyboard: &UsbIdentity) {
             let row: Vec<String> = row.iter().map(|byte| format!("{byte:02x}")).collect();
             println!("    {}", row.join(" "));
         }
+    }
+    match keyboard.check() {
+        Ok(revision) if revision.known => {
+            println!("  Corresponde ao F75, em uma revisão conhecida")
+        }
+        Ok(_) => println!("  Corresponde ao F75, em uma revisão desconhecida"),
+        Err(mismatch) => println!("  Não corresponde ao F75: {mismatch}"),
     }
     println!();
 }

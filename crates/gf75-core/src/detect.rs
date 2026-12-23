@@ -8,20 +8,19 @@ use std::time::Duration;
 use std::{fs, io, thread};
 
 use crate::Error;
+use crate::model::Model;
 
 pub(crate) const HIDRAW_CLASS: &str = "/sys/class/hidraw";
 const POLL_INTERVAL: Duration = Duration::from_secs(2);
 
-const BUS_USB: u32 = 0x03;
+pub(crate) const BUS_USB: u32 = 0x03;
 const BUS_BLUETOOTH: u32 = 0x05;
-pub(crate) const CABLE: Id = (BUS_USB, 0x258a, 0x010c);
 const RECEIVER: Id = (BUS_USB, 0x3554, 0xfa09);
 /// "AULA-F75 5.0 KB" e "AULA-F75 3.0 KB".
 const BLUETOOTH: [Id; 2] = [
     (BUS_BLUETOOTH, 0x3554, 0xfa07),
     (BUS_BLUETOOTH, 0x3554, 0xfa08),
 ];
-const LIGHTING_INTERFACE: &str = "/input1";
 
 /// Barramento, fabricante e produto.
 pub(crate) type Id = (u32, u32, u32);
@@ -93,16 +92,6 @@ fn watch(
     Watcher(sender)
 }
 
-/// Nós hidraw do canal de iluminação, como `/dev/hidraw1`.
-pub(crate) fn lighting_nodes() -> Result<Vec<String>, Error> {
-    let nodes = scan(Path::new(HIDRAW_CLASS))?;
-    Ok(nodes
-        .iter()
-        .filter(|node| node.is_lighting())
-        .map(|node| format!("/dev/{}", node.name))
-        .collect())
-}
-
 /// Um dispositivo hidraw do F75.
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct Node {
@@ -115,7 +104,8 @@ struct Node {
 
 impl Node {
     fn is_lighting(&self) -> bool {
-        self.id == CABLE && self.phys.ends_with(LIGHTING_INTERFACE)
+        let model = Model::f75();
+        self.id == model.id() && self.phys.ends_with(&format!("/input{}", model.interface()))
     }
 }
 
@@ -132,7 +122,7 @@ fn scan(root: &Path) -> Result<Vec<Node>, Error> {
             let device = entry.path().join("device");
             let uevent = fs::read_to_string(device.join("uevent")).ok()?;
             let id = parse_id(property(&uevent, "HID_ID")?)?;
-            (id == CABLE || id == RECEIVER || BLUETOOTH.contains(&id)).then_some(())?;
+            (id == Model::f75().id() || id == RECEIVER || BLUETOOTH.contains(&id)).then_some(())?;
             Some(Node {
                 name: entry.file_name().into_string().ok()?,
                 id,
@@ -276,7 +266,7 @@ mod tests {
         assert_eq!(parse_id("0003:258A"), None);
         assert_eq!(parse_id("0003:258A:010C:1"), None);
         assert_eq!(parse_id("x:258A:010C"), None);
-        assert_eq!(parse_id("0003:0000258A:0000010C"), Some(CABLE));
+        assert_eq!(parse_id("0003:0000258A:0000010C"), Some(Model::f75().id()));
 
         let sys = FakeSys::with(&[("lixo", ""), CABLE_LIGHTS]);
         fs::create_dir(sys.class().join("hidraw9")).unwrap();
