@@ -16,6 +16,11 @@ ALLOWED_EXCEPTIONS = {"LLVM-exception"}
 # Publicadas sem o texto. São usadas sob a Apache-2.0, uma das opções que oferecem,
 # e vão junto do texto padrão dela.
 APACHE_WITHOUT_TEXT = {"basic-udev"}
+# Publicadas sem o texto, que fica no repositório delas. A cópia em packaging/licenses
+# vale só para a versão conferida: outra versão volta a falhar até ser conferida.
+#   cookie-factory 0.3.3: LICENSES/MIT.txt de github.com/rust-bakery/cookie-factory, d36b805
+TEXT_FROM_UPSTREAM = {("cookie-factory", "0.3.3")}
+UPSTREAM = pathlib.Path(__file__).parent / "licenses"
 FILES = re.compile(r"^(licen[cs]e|copying|copyright|notice|unlicense)", re.IGNORECASE)
 
 metadata = json.loads(
@@ -52,6 +57,8 @@ for package in sorted((packages[id] for id in used if packages[id]["source"]), k
         problems.append(f"{name}: licença não conferida: {license or 'ausente'}")
     root = pathlib.Path(package["manifest_path"]).parent
     files = sorted(file for file in root.iterdir() if file.is_file() and FILES.match(file.name))
+    if not files and (package["name"], package["version"]) in TEXT_FROM_UPSTREAM:
+        files = [UPSTREAM / f"{package['name']}-{package['version']}.txt"]
     if not files and package["name"] in APACHE_WITHOUT_TEXT and "Apache-2.0" in terms:
         apache.append(f"{name} (usada sob Apache-2.0; autoria: {', '.join(package['authors'])})")
     elif not files:
