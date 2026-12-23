@@ -169,6 +169,8 @@ trait Device {
     /// Se o modo direto ainda pode estar segurando os LEDs. Enquanto isso, nada
     /// é lido nem gravado.
     fn holds_leds(&mut self) -> bool;
+    /// Se a reação ao áudio foi testada na revisão do teclado. Não abre o teclado.
+    fn supports_frames(&mut self) -> bool;
 }
 
 /// A reação ao áudio, substituível nos testes.
@@ -224,7 +226,7 @@ impl Cable {
 
 impl Device for Cable {
     fn read(&mut self) -> Result<Lighting, Error> {
-        retry(OPEN_INTERVAL, || Ok(Self::open()?.snapshot()?.lighting()))
+        retry(OPEN_INTERVAL, || Self::open()?.lighting())
     }
 
     fn apply(&mut self, change: &Change) -> Result<(), Error> {
@@ -259,6 +261,10 @@ impl Device for Cable {
             self.streaming = None;
         }
         holds
+    }
+
+    fn supports_frames(&mut self) -> bool {
+        DeviceNode::locate().is_ok_and(|node| node.revision().features.direct)
     }
 }
 
@@ -306,6 +312,7 @@ fn serve(
 
         // Junta o que se acumulou enquanto o teclado estava ocupado.
         let mut announce = false;
+        let mut check_frames = false;
         let mut change: Option<Change> = None;
         let mut finished = None;
         let mut requests = 0;
@@ -319,10 +326,13 @@ fn serve(
                     if let Some((_, count)) = deferred.take() {
                         writes.fetch_sub(count, Ordering::SeqCst);
                     }
-                    reactor.set_cable(connection == Connection::Cable);
+                    check_frames = true;
                 }
-                Event::Retry => announce = true,
-                Event::Refresh => {}
+                Event::Retry => {
+                    announce = true;
+                    check_frames = true;
+                }
+                Event::Refresh => check_frames = true,
                 Event::Apply(new) => {
                     requests += 1;
                     change = Some(change.unwrap_or_default().then(new));
@@ -334,6 +344,10 @@ fn serve(
             }
         }
 
+        if check_frames {
+            // Sem suporte, a reação nem começa: senão ela bloquearia os ajustes.
+            reactor.set_cable(connection == Connection::Cable && device.supports_frames());
+        }
         if connection == Connection::Cable {
             if announce {
                 on_status(Status::Reading);
@@ -524,6 +538,8 @@ mod tests {
         frames: usize,
         /// Se o modo direto ainda segura os LEDs, controlado pelo teste.
         holding: Arc<AtomicBool>,
+        /// Revisão em que a reação não foi testada.
+        untested: bool,
         /// Avisa o teste de cada operação, para ele esperar sem pausas fixas.
         signal: Option<Sender<&'static str>>,
     }
@@ -565,6 +581,10 @@ mod tests {
 
         fn holds_leds(&mut self) -> bool {
             self.holding.load(Ordering::SeqCst)
+        }
+
+        fn supports_frames(&mut self) -> bool {
+            !self.untested
         }
     }
 
@@ -739,6 +759,28 @@ mod tests {
             activation,
             ..ReactionSettings::default()
         })
+    }
+
+    #[test]
+    fn revisao_nao_testada_aplica_ajustes_sem_iniciar_a_reacao() {
+        let mut device = Fake {
+            untested: true,
+            ..Fake::default()
+        };
+        let mut reactor = FakeReactor::on();
+        let statuses = run_with(
+            &mut device,
+            &mut reactor,
+            vec![
+                Event::Connection(Connection::Cable),
+                Event::Refresh,
+                Event::Apply(COLOR),
+            ],
+        );
+        assert!(!reactor.is_running());
+        assert_eq!(device.frames, 0);
+        assert_eq!(device.applied, [COLOR]);
+        assert_eq!(statuses, [Status::Reading, Status::Ready(LIGHTING)]);
     }
 
     #[test]
