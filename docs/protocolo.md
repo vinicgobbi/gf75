@@ -28,6 +28,7 @@ enviar ao teclado.
 O projeto ainda não fez capturas próprias do software oficial. As informações vêm
 da documentação e do código dos projetos abaixo, consultados em 2026-12-21, e do
 descritor HID do teclado de referência, lido do sistema sem abrir o dispositivo.
+O OpenRGB foi consultado em 2026-12-23.
 
 | Fonte | Método declarado | Licença |
 |---|---|---|
@@ -39,6 +40,7 @@ descritor HID do teclado de referência, lido do sistema sem abrir o dispositivo
 | [f75-macos-app][rrishi] | Projetos anteriores e testes no teclado | MIT |
 | [Aula-Manager][aulamanager] | Testes no teclado | MIT |
 | [sinowealth-kb-tool][skt] | Ferramenta de leitura e gravação de firmware | MIT |
+| [OpenRGB][openrgb] | Tabela de modelos com layout próprio para cada um | GPL-2.0-or-later |
 
 As fontes servem como referência de fatos. Nenhum código foi copiado, inclusive
 porque algumas não têm licença.
@@ -66,8 +68,26 @@ reduz a dúvida, mas não equivale a confirmações independentes.
 | Bluetooth, `AULA-F75 5.0 KB` | `3554:fa07` | Observado | Apenas detecção |
 | Bluetooth, `AULA-F75 3.0 KB` | `3554:fa08` | Médio | Apenas detecção |
 
-No teclado de referência, o cabo aparece como `BY Tech Gaming Keyboard`, com
-`bcdDevice` igual a `1100`.
+O cabo do teclado de referência informa os dados abaixo, lidos do sysfs.
+**Confiança: observado.**
+
+| Dado | Valor |
+|---|---|
+| Fabricante | `BY Tech` |
+| Produto | `Gaming Keyboard` |
+| Revisão USB (`bcdDevice`) | `1100` |
+| Interfaces HID | 2, com descritores de 67 e 240 bytes |
+
+Os nomes são genéricos e não citam o F75. É **hipótese**, sem confirmação, que o
+`bcdDevice` mude entre versões de firmware
+([#50](https://github.com/vinicgobbi/gf75/issues/50)).
+
+A ferramenta `identidade` mostra esses dados e os descritores completos. Ela lê só o
+sysfs: não abre o dispositivo, não envia nada e dispensa a regra udev.
+
+```sh
+cargo run -p gf75-core --example identidade
+```
 
 Segundo o cloudglides, o teclado só aparece na porta USB quando a chave lateral
 está no modo com fio.
@@ -81,17 +101,37 @@ O F75 também tem variantes. O keylux recebeu o relato de um "F75 Wired" com
 `1a2c:9407`. Não há comprovação de que ele use este protocolo, portanto **não é
 suportado**.
 
-Para diferenciar os modelos, o f75-macos-app lê uma assinatura de 6 bytes com o
-comando `0x82` e aceita apenas estes valores:
+O que diferencia os modelos é a resposta de 6 bytes ao comando `0x82`. O OpenRGB
+escolhe o modelo pelo último byte dela, e o software oficial compara os 6 bytes,
+segundo a [análise estática][oem] do cloudglides.
 
-| Assinatura | Significado | Confiança |
+**Confirmado** no teclado de referência:
+
+| Resposta | Modelo | Confiança |
 |---|---|---|
-| `03 00 00 00 00 cd` | F75 padrão | Observado |
-| `03 00 00 00 00 c6` | Aceita pela fonte, sem indicar o modelo | Baixo |
+| `03 00 00 00 00 cd` | F75 | Observado |
 
-Não há comprovação de que os outros modelos com `258a:010c` respondam com valores
-diferentes. O GF75 só deve aceitar a assinatura confirmada no teclado de
-referência.
+**Relatado por outras fontes**, sem teste do projeto:
+
+| Resposta | Modelo | Fonte | Confiança |
+|---|---|---|---|
+| final `a4` | Aula F99 | [OpenRGB][openrgb] | Médio |
+| final `0b` | Aula F87 Pro | [OpenRGB][openrgb] | Médio |
+| final `a3` | Leobog Hi75C Pro | [OpenRGB][openrgb] | Médio |
+| final `20` ou `05` | Redragon K686 Eisa Pro | [OpenRGB][openrgb] | Médio |
+| final `be` | Kreo Swarm | [OpenRGB][openrgb] | Médio |
+| `03 00 00 00 01 58` | Aula F99 Pro | [OpenRGB, MR !3882][openrgb-f99pro], ainda aberto | Médio |
+| final `e1` | F75 só com fio | [Análise estática][oem] do cloudglides | Baixo |
+| `03 00 00 00 01 91` | F75KR | [Análise estática][oem] do cloudglides | Baixo |
+| `03 00 00 00 00 c6` | Aceita pelo f75-macos-app, sem indicar o modelo | [f75-macos-app][rrishi] | Baixo |
+| `03 00 00 00 03 66` | Não está claro se é do F75 ou do F87 | [Aula-Manager][aulamanager] | Baixo |
+
+O GF75 só aceita a resposta confirmada, com os 6 bytes iguais. Todas as outras são
+recusadas, inclusive as das variantes do F75: nenhuma foi testada, e o layout ou os
+blocos podem ser diferentes.
+
+O `0x82` só lê, mas o pedido é enviado ao teclado. Por isso os dados do sysfs devem
+ser conferidos antes ([#49](https://github.com/vinicgobbi/gf75/issues/49)).
 
 ### Interfaces HID
 
@@ -715,6 +755,8 @@ uma máquina virtual, sem aceitar nenhuma atualização de firmware.
 [rrishi]: https://github.com/rrishi0309/f75-macos-app/blob/c03b8d99a799bee0c55f404d904cb67eec8ac7c1/Sources/F75/LightingHardware.swift
 [oem]: https://github.com/cloudglides/aula-f75-linux/blob/3387dcc7e3bc76c29b75519e728daadc3cd482a3/docs/PERKEY-AND-DONGLE-NOTES.md
 [aulamanager]: https://github.com/free-soldier28/Aula-Manager/blob/b98c0afad7ae57bbd4f073230c1ee1cb87006318/docs/PROTOCOL.md
+[openrgb]: https://gitlab.com/CalcProgrammer1/OpenRGB/-/blob/a4d6ce27d8c031390cefa133e18d0257e3b898f2/Controllers/SinowealthController/SinowealthKeyboard10cController/SinowealthKeyboard10cDevices.cpp
+[openrgb-f99pro]: https://gitlab.com/CalcProgrammer1/OpenRGB/-/merge_requests/3882
 [skt]: https://github.com/carlossless/sinowealth-kb-tool/blob/8290646f382900d77cdbecd139e9669f07fd5d96/src/device_spec.rs
 [studio-efeitos]: https://github.com/trenbolone1122/aula-f75-linux/blob/4f7cebe04ad6a70345e7d1df72c1ce17786c14c4/src/protocol.rs
 [cloudglides-efeitos]: https://github.com/cloudglides/aula-f75-linux/blob/3387dcc7e3bc76c29b75519e728daadc3cd482a3/web/src/lib/protocol.ts
