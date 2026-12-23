@@ -14,6 +14,7 @@ mod draft;
 mod effect;
 mod engine;
 mod error;
+mod identity;
 mod keyboard;
 mod layout;
 mod media;
@@ -32,6 +33,7 @@ pub use draft::Draft;
 pub use effect::Effect;
 pub use engine::{Backend, MediaSource, ReactionEngine, ReactionSettings, SystemBackend};
 pub use error::Error;
+pub use identity::{HidInterface, UsbIdentity};
 pub use keyboard::{Change, Keyboard, Lighting, Mode, Settings, Snapshot, Style};
 pub use layout::{Case, Key, Knob, Layout, LayoutError, Rect};
 pub use media::{

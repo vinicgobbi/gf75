@@ -9,12 +9,12 @@ use std::{fs, io, thread};
 
 use crate::Error;
 
-const HIDRAW_CLASS: &str = "/sys/class/hidraw";
+pub(crate) const HIDRAW_CLASS: &str = "/sys/class/hidraw";
 const POLL_INTERVAL: Duration = Duration::from_secs(2);
 
 const BUS_USB: u32 = 0x03;
 const BUS_BLUETOOTH: u32 = 0x05;
-const CABLE: Id = (BUS_USB, 0x258a, 0x010c);
+pub(crate) const CABLE: Id = (BUS_USB, 0x258a, 0x010c);
 const RECEIVER: Id = (BUS_USB, 0x3554, 0xfa09);
 /// "AULA-F75 5.0 KB" e "AULA-F75 3.0 KB".
 const BLUETOOTH: [Id; 2] = [
@@ -24,7 +24,7 @@ const BLUETOOTH: [Id; 2] = [
 const LIGHTING_INTERFACE: &str = "/input1";
 
 /// Barramento, fabricante e produto.
-type Id = (u32, u32, u32);
+pub(crate) type Id = (u32, u32, u32);
 
 /// Como o teclado está conectado.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -150,14 +150,14 @@ fn scan(root: &Path) -> Result<Vec<Node>, Error> {
     Ok(nodes)
 }
 
-fn property<'a>(uevent: &'a str, name: &str) -> Option<&'a str> {
+pub(crate) fn property<'a>(uevent: &'a str, name: &str) -> Option<&'a str> {
     uevent
         .lines()
         .find_map(|line| line.strip_prefix(name)?.strip_prefix('='))
 }
 
 /// Converte, por exemplo, `0003:0000258A:0000010C`.
-fn parse_id(text: &str) -> Option<Id> {
+pub(crate) fn parse_id(text: &str) -> Option<Id> {
     let mut parts = text.split(':').map(|part| u32::from_str_radix(part, 16));
     let id = (
         parts.next()?.ok()?,
