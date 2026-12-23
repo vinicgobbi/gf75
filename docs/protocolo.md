@@ -389,6 +389,8 @@ repetida duas vezes, e só o byte indicado mudou.
 | Modo do knob | Segurar o knob por 3 a 5 s | 26 | `0` escritório (volume), `1` jogo (brilho) | Observado |
 | Bateria e carga | | | **Não disponível** pelo cabo com os comandos permitidos | |
 
+- O app mostra esses estados nos detalhes do teclado, só na revisão testada e só com um
+  valor desta tabela. Eles vêm da leitura que o app já fazia.
 - O GF75 só pode ler esses bytes. Nenhuma gravação deles foi testada, e o `gf75-core` a
   recusa.
 - O [driver online oficial][online] trata o byte 0 como o modo Mac. No teclado de
