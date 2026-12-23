@@ -130,8 +130,23 @@ O GF75 só aceita a resposta confirmada, com os 6 bytes iguais. Todas as outras 
 recusadas, inclusive as das variantes do F75: nenhuma foi testada, e o layout ou os
 blocos podem ser diferentes.
 
-O `0x82` só lê, mas o pedido é enviado ao teclado. Por isso os dados do sysfs devem
-ser conferidos antes ([#49](https://github.com/vinicgobbi/gf75/issues/49)).
+### Assinatura conferida pelo GF75
+
+A assinatura fica em [`data/devices/f75.toml`](../data/devices/f75.toml), embutida no
+programa. O `0x82` só lê, mas o pedido é enviado ao teclado, por isso ele fica por
+último:
+
+1. No sysfs, sem abrir o dispositivo: VID:PID, interface 1, nomes do fabricante e do
+   produto e a coleção do report `0x06` no descritor. Um dado ausente conta como
+   diferente.
+2. Com o dispositivo aberto, a coleção é conferida de novo, pois o nó pode ter mudado
+   de dono. Nada é enviado.
+3. Resposta ao `0x82`, com os 6 bytes iguais.
+
+Se um passo falhar, os seguintes não são executados e nenhum outro comando é enviado.
+
+O `bcdDevice` e os descritores completos identificam a **revisão**. Uma revisão fora
+do arquivo é informada como desconhecida, sem recusar o teclado.
 
 ### Interfaces HID
 
