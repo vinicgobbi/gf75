@@ -391,6 +391,9 @@ repetida duas vezes, e só o byte indicado mudou.
 
 - O app mostra esses estados nos detalhes do teclado, só na revisão testada e só com um
   valor desta tabela. Eles vêm da leitura que o app já fazia.
+  O mantenedor conferiu no teclado, em 2026-12-23, que a janela acompanha as trocas e
+  que a digitação e a reação ao áudio continuam normais
+  ([#56](https://github.com/vinicgobbi/gf75/issues/56)).
 - O GF75 só pode ler esses bytes. Nenhuma gravação deles foi testada, e o `gf75-core` a
   recusa.
 - O [driver online oficial][online] trata o byte 0 como o modo Mac. No teclado de
