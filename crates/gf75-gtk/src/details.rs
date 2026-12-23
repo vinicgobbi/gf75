@@ -14,6 +14,17 @@ pub const REPORT: (&str, &str) = (
     "/blob/main/docs/protocolo.md#relatar-uma-revis%C3%A3o-nova",
 );
 
+/// Como voltar o teclado à configuração de fábrica, sem o app.
+pub fn reset_hint() -> &'static str {
+    tr(
+        "If the keyboard misbehaves, hold Fn + Esc for 3 seconds. The keyboard resets itself, \
+         without the app: its settings are lost, and macros and remapped keys may be erased.",
+        "Se o teclado se comportar mal, segure Fn + Esc por 3 segundos. O próprio teclado se \
+         restaura, sem o app: a configuração é perdida, e macros e teclas remapeadas podem ser \
+         apagadas.",
+    )
+}
+
 /// Textos da janela, separados dela para serem conferidos sem sessão gráfica.
 #[derive(Debug, PartialEq, Eq)]
 struct Summary {
@@ -21,6 +32,8 @@ struct Summary {
     connection: &'static str,
     revision: Option<String>,
     notice: Option<Notice>,
+    /// O atalho é do F75: não vale para um teclado de outro modelo.
+    reset: bool,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -70,6 +83,7 @@ impl Summary {
                     ),
                     report: false,
                 }),
+                reset: false,
             };
         }
         Self {
@@ -94,6 +108,7 @@ impl Summary {
                     .into(),
                     report: true,
                 }),
+            reset: true,
         }
     }
 }
@@ -113,6 +128,7 @@ pub struct Details {
     notice: adw::PreferencesGroup,
     text: gtk::Label,
     link: adw::PreferencesGroup,
+    reset: adw::PreferencesGroup,
 }
 
 impl Details {
@@ -159,6 +175,10 @@ impl Details {
         page.add(&keyboard);
         page.add(&notice);
         page.add(&link);
+        let reset = adw::PreferencesGroup::builder()
+            .description(reset_hint())
+            .build();
+        page.add(&reset);
         let dialog = adw::PreferencesDialog::builder()
             .title(tr("Keyboard Details", "Detalhes do teclado"))
             .build();
@@ -171,6 +191,7 @@ impl Details {
             notice,
             text,
             link,
+            reset,
         }
     }
 
@@ -181,6 +202,7 @@ impl Details {
         self.revision.set_visible(summary.revision.is_some());
         self.revision
             .set_subtitle(&summary.revision.unwrap_or_default());
+        self.reset.set_visible(summary.reset);
         self.notice.set_visible(summary.notice.is_some());
         self.link
             .set_visible(summary.notice.as_ref().is_some_and(|notice| notice.report));
@@ -212,6 +234,7 @@ mod tests {
         assert_eq!(ready.model, "Epomaker x Aula F75");
         assert!(ready.revision.unwrap().starts_with("1100 ("));
         assert_eq!(ready.notice, None);
+        assert!(ready.reset);
         for status in [
             Status::Reading,
             Status::NoPermission,
@@ -245,6 +268,7 @@ mod tests {
         let mismatch = Mismatch::Product(Some("Outro".into()));
         let summary = Summary::new(&Status::Unrecognized(mismatch), Some(&found));
         assert_eq!(summary.revision.as_deref(), Some("1100"));
+        assert!(!summary.reset, "o atalho é do F75");
         let notice = summary.notice.unwrap();
         assert!(notice.text.contains("Outro") && !notice.report);
     }

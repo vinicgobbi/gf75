@@ -12,6 +12,7 @@ use gf75_core::{Change, Draft, Effect, Frame, Layout, Lighting, Mode, Rgb, Stati
 use gtk::glib;
 
 use crate::accent::Accent;
+use crate::details::reset_hint;
 use crate::i18n::tr;
 use crate::palette::{ColorGrid, color_button, from_rgba, to_rgba};
 use crate::preview::{FrameScene, KeyboardPreview};
@@ -44,6 +45,8 @@ pub struct Controls {
     pub discard: gtk::Button,
     /// Mostra o teclado com os ajustes ainda não aplicados.
     preview: KeyboardPreview,
+    /// Como recuperar o teclado, só depois de uma falha de comunicação.
+    pub reset: adw::PreferencesGroup,
     /// Diz de onde vem o estado mostrado.
     keyboard_row: adw::ActionRow,
     /// Se a base sem o teclado veio de uma leitura, e não do padrão.
@@ -164,8 +167,14 @@ impl Controls {
         let shown = adw::PreferencesGroup::new();
         shown.add(&preview);
 
+        let reset = adw::PreferencesGroup::builder()
+            .description(reset_hint())
+            .visible(false)
+            .build();
+
         let page = adw::PreferencesPage::new();
         page.add(&shown);
+        page.add(&reset);
         page.add(&keyboard);
         page.add(&colors);
         page.add(&level);
@@ -194,6 +203,7 @@ impl Controls {
             apply,
             discard,
             preview,
+            reset,
             keyboard_row,
             remembered: Cell::default(),
             power,

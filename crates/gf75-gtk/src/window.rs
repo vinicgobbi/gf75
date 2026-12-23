@@ -166,6 +166,9 @@ impl Content {
         }
         if !matches!(status, Status::ApplyFailed(_) | Status::Revision(_)) {
             self.status.replace(status.clone());
+            self.controls
+                .reset
+                .set_visible(matches!(status, Status::Failed(_)));
         }
         self.show_status(status);
         if let Some(details) = self.details.borrow().as_ref() {
@@ -895,6 +898,11 @@ mod tests {
             assert!(content.connection.is_revealed(), "{status:?}");
             assert!(!content.connection.title().is_empty());
             assert!(content.controls.apply.is_visible());
+            assert_eq!(
+                content.controls.reset.is_visible(),
+                matches!(status, Status::Failed(_)),
+                "{status:?}"
+            );
         }
         let action = |status| {
             content.show(&status);
