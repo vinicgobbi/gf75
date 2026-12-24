@@ -28,7 +28,7 @@ mod sleep;
 mod states;
 mod transport;
 
-pub use accent::{Accent, AccentError, AccentPortal, SessionPortal};
+pub use accent::{Accent, AccentError, AccentPortal, AccentWatcher, SessionPortal};
 pub use audio::{Analyzer, AudioError, AudioSource, BANDS, Capture, Levels, SILENCE_DB, SPECTRUM};
 pub use color::Rgb;
 pub use detect::{Connection, Watcher};

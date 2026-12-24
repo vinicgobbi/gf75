@@ -6,11 +6,16 @@
 //! do ambiente gráfico. As situações possíveis estão em `docs/accent-color.md`.
 
 use std::fmt;
+use std::sync::Arc;
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-use zbus::{Connection, DBusError, OwnedVariant, Variant};
+use zbus::message::Type;
+use zbus::{Connection, DBusError, MatchRule, MessageStream, OwnedVariant, Variant};
 
 use crate::Rgb;
+use crate::bus::{self, Stop};
 
 const DESTINATION: &str = "org.freedesktop.portal.Desktop";
 const PATH: &str = "/org/freedesktop/portal/desktop";
@@ -19,6 +24,12 @@ const NAMESPACE: &str = "org.freedesktop.appearance";
 const KEY: &str = "accent-color";
 /// A primeira consulta pode iniciar o portal e os backends dele.
 const CALL_TIMEOUT: Duration = Duration::from_secs(10);
+/// Nomes dos backends do portal, que podem iniciar depois dele.
+const BACKENDS: &str = "org.freedesktop.impl.portal.desktop";
+/// Quanto uma falha do portal precisa durar para contar, e não ser só um reinício.
+const RESTART_GRACE: Duration = Duration::from_secs(2);
+/// Sem o portal, de quanto em quanto tempo tentar de novo sem nenhum aviso.
+const RETRY: Duration = Duration::from_secs(60);
 
 /// Se o ambiente fornece a cor de destaque e, sem ela, o motivo.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -130,6 +141,159 @@ impl AccentPortal for SessionPortal {
                 Err(error)
             }
         }
+    }
+}
+
+/// Acompanha a cor de destaque enquanto existir. Descartar este valor encerra os
+/// avisos.
+#[must_use = "a observação termina quando este valor é descartado"]
+pub struct AccentWatcher {
+    wakes: Sender<Wake>,
+    stop: Arc<Stop>,
+    listener: Option<JoinHandle<()>>,
+}
+
+impl AccentWatcher {
+    /// Chama `on_change` com a situação atual e, depois, a cada mudança, em uma
+    /// thread própria.
+    pub fn start(on_change: impl FnMut(Accent) + Send + 'static) -> Self {
+        let stop = Arc::new(Stop::default());
+        let (wakes, receiver) = mpsc::channel();
+        let listener = thread::Builder::new()
+            .name("gf75-destaque-sinais".into())
+            .spawn({
+                let (stop, wakes) = (Arc::clone(&stop), wakes.clone());
+                move || listen(&stop, &wakes)
+            })
+            .ok();
+        // Não é esperada ao encerrar: uma consulta pode levar segundos.
+        let follower = thread::Builder::new()
+            .name("gf75-destaque".into())
+            .spawn(move || {
+                // Só lê depois de escutar, para não perder uma troca entre os dois.
+                if wait(&receiver, None) != Wake::Stopped {
+                    let wait = |timeout| wait(&receiver, timeout);
+                    follow(&mut SessionPortal::new(), wait, on_change);
+                }
+            });
+        if let Err(error) = follower {
+            eprintln!("gf75: cor de destaque indisponível: {error}");
+        }
+        Self {
+            wakes,
+            stop,
+            listener,
+        }
+    }
+}
+
+impl Drop for AccentWatcher {
+    fn drop(&mut self) {
+        let _ = self.wakes.send(Wake::Stopped);
+        self.stop.request();
+        if let Some(listener) = self.listener.take() {
+            let _ = listener.join();
+        }
+    }
+}
+
+/// Por que a espera por uma mudança terminou.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Wake {
+    /// Algo pode ter mudado: é preciso ler de novo.
+    Changed,
+    TimedOut,
+    Stopped,
+}
+
+/// Espera o próximo aviso, juntando os que chegaram seguidos.
+fn wait(wakes: &Receiver<Wake>, timeout: Option<Duration>) -> Wake {
+    let first = match timeout {
+        Some(timeout) => wakes.recv_timeout(timeout),
+        None => wakes.recv().map_err(|_| RecvTimeoutError::Disconnected),
+    };
+    match first {
+        Ok(first) => wakes
+            .try_iter()
+            .chain([first])
+            .find(|wake| *wake == Wake::Stopped)
+            .unwrap_or(Wake::Changed),
+        Err(RecvTimeoutError::Timeout) => Wake::TimedOut,
+        Err(RecvTimeoutError::Disconnected) => Wake::Stopped,
+    }
+}
+
+/// Lê a cor a cada aviso e informa só o que mudou, até a espera ser encerrada.
+///
+/// Uma falha do portal depois de uma resposta só vale se durar mais que
+/// [`RESTART_GRACE`]. Uma cor retirada pelo ambiente ([`Accent::Unset`]) vale na hora.
+fn follow(
+    portal: &mut impl AccentPortal,
+    mut wait: impl FnMut(Option<Duration>) -> Wake,
+    mut on_change: impl FnMut(Accent),
+) {
+    let mut last = Accent::Checking;
+    let mut confirmed = false;
+    loop {
+        let accent = Accent::read(portal);
+        let failed = matches!(accent, Accent::NoPortal | Accent::Unsupported);
+        let doubtful = failed && accent != last && last != Accent::Checking && !confirmed;
+        if accent != last && !doubtful {
+            last = accent;
+            on_change(accent);
+        }
+        let timeout = if doubtful {
+            Some(RESTART_GRACE)
+        } else {
+            (last == Accent::NoPortal).then_some(RETRY)
+        };
+        confirmed = match wait(timeout) {
+            Wake::Changed => false,
+            Wake::TimedOut => doubtful,
+            Wake::Stopped => return,
+        };
+    }
+}
+
+/// Avisa quando a cor pode ter mudado. O valor que vem no sinal não é usado,
+/// porque nem todo ambiente o manda no formato certo.
+fn listen(stop: &Stop, wakes: &Sender<Wake>) {
+    let result: zbus::Result<()> = zbus::block_on(async {
+        let connection = Connection::session().await?;
+        let owner_changed = || {
+            MatchRule::builder()
+                .msg_type(Type::Signal)
+                .sender("org.freedesktop.DBus")
+                .interface("org.freedesktop.DBus")
+                .member("NameOwnerChanged")
+        };
+        let rules = [
+            MatchRule::builder()
+                .msg_type(Type::Signal)
+                .path(PATH)
+                .interface(INTERFACE)
+                .member("SettingChanged")
+                .arg(0, NAMESPACE)
+                .arg(1, KEY)
+                .build()?,
+            owner_changed().arg(0, DESTINATION).build()?,
+            owner_changed().arg0ns(BACKENDS).build()?,
+        ];
+        let mut streams = Vec::with_capacity(rules.len());
+        for rule in rules {
+            streams.push(MessageStream::for_match_rule(rule, &connection, None).await?);
+        }
+        let _ = wakes.send(Wake::Changed);
+        while let Some(message) = bus::next(&mut streams, stop).await {
+            message?;
+            let _ = wakes.send(Wake::Changed);
+        }
+        Ok(())
+    });
+    if let Err(error) = result {
+        eprintln!("gf75: avisos da cor de destaque indisponíveis: {error}");
+        // Mesmo sem os avisos, a situação atual precisa ser lida.
+        let _ = wakes.send(Wake::Changed);
     }
 }
 
@@ -300,5 +464,131 @@ mod tests {
             classify(&zbus::Error::Handshake("sem barramento".into())),
             AccentError::NoPortal(_)
         ));
+    }
+
+    const COLOR: Reply = Ok([0.0, 1.0, 0.5]);
+    const OTHER: Reply = Ok([1.0, 0.0, 0.0]);
+    const UNSET: Reply = Ok([-1.0; 3]);
+    const GREEN: Accent = Accent::Available(Rgb::new(0, 255, 128));
+    const RED: Accent = Accent::Available(Rgb::new(255, 0, 0));
+
+    type Reply = Result<[f64; 3], AccentError>;
+
+    fn no_portal() -> Reply {
+        Err(AccentError::NoPortal(String::new()))
+    }
+
+    fn unsupported() -> Reply {
+        Err(AccentError::Unsupported(String::new()))
+    }
+
+    struct Script(std::vec::IntoIter<Reply>);
+
+    impl AccentPortal for Script {
+        fn read_accent(&mut self) -> Reply {
+            self.0.next().expect("leitura a mais")
+        }
+    }
+
+    /// Segue o roteiro: cada resposta do portal e como terminou a espera depois
+    /// dela. Devolve as mudanças informadas e os prazos pedidos.
+    fn run(steps: Vec<(Reply, Wake)>) -> (Vec<Accent>, Vec<Option<Duration>>) {
+        let (replies, wakes): (Vec<_>, Vec<_>) = steps.into_iter().unzip();
+        let mut wakes = wakes.into_iter();
+        let (mut changes, mut timeouts) = (Vec::new(), Vec::new());
+        follow(
+            &mut Script(replies.into_iter()),
+            |timeout| {
+                timeouts.push(timeout);
+                wakes.next().unwrap_or(Wake::Stopped)
+            },
+            |accent| changes.push(accent),
+        );
+        (changes, timeouts)
+    }
+
+    #[test]
+    fn a_cor_aparece_some_e_volta() {
+        use Wake::{Changed, Stopped};
+        let (changes, timeouts) = run(vec![
+            (UNSET, Changed),
+            (COLOR, Changed),
+            (UNSET, Changed),
+            (COLOR, Changed),
+            (OTHER, Stopped),
+        ]);
+        assert_eq!(changes, [Accent::Unset, GREEN, Accent::Unset, GREEN, RED]);
+        assert_eq!(timeouts, [None; 5], "com o portal, só espera os avisos");
+    }
+
+    #[test]
+    fn aviso_sem_mudanca_nao_e_informado() {
+        use Wake::{Changed, Stopped};
+        let (changes, _) = run(vec![(COLOR, Changed), (COLOR, Changed), (COLOR, Stopped)]);
+        assert_eq!(changes, [GREEN]);
+    }
+
+    #[test]
+    fn reinicio_do_portal_nao_e_perda_da_cor() {
+        use Wake::{Changed, Stopped};
+        let (changes, timeouts) = run(vec![
+            (COLOR, Changed),
+            (no_portal(), Changed),
+            // O portal já responde, mas o backend ainda não.
+            (unsupported(), Changed),
+            (COLOR, Stopped),
+        ]);
+        assert_eq!(changes, [GREEN]);
+        assert_eq!(
+            timeouts,
+            [None, Some(RESTART_GRACE), Some(RESTART_GRACE), None]
+        );
+    }
+
+    #[test]
+    fn falha_que_dura_e_perda_da_cor() {
+        use Wake::{Changed, Stopped, TimedOut};
+        for (failure, expected, timeout) in [
+            (no_portal as fn() -> Reply, Accent::NoPortal, Some(RETRY)),
+            (unsupported, Accent::Unsupported, None),
+        ] {
+            let (changes, timeouts) = run(vec![
+                (COLOR, Changed),
+                (failure(), TimedOut),
+                (failure(), Changed),
+                (COLOR, Stopped),
+            ]);
+            assert_eq!(changes, [GREEN, expected, GREEN]);
+            assert_eq!(timeouts, [None, Some(RESTART_GRACE), timeout, None]);
+        }
+    }
+
+    #[test]
+    fn a_primeira_resposta_vale_na_hora() {
+        use Wake::{Changed, Stopped, TimedOut};
+        // Sem o portal ao abrir, tenta de novo até ele aparecer.
+        let (changes, timeouts) = run(vec![
+            (no_portal(), TimedOut),
+            (no_portal(), Changed),
+            (COLOR, Stopped),
+        ]);
+        assert_eq!(changes, [Accent::NoPortal, GREEN]);
+        assert_eq!(timeouts, [Some(RETRY), Some(RETRY), None]);
+        assert_eq!(run(vec![(unsupported(), Stopped)]).0, [Accent::Unsupported]);
+    }
+
+    #[test]
+    fn a_espera_junta_os_avisos_seguidos() {
+        let (sender, wakes) = mpsc::channel();
+        for _ in 0..3 {
+            sender.send(Wake::Changed).unwrap();
+        }
+        assert_eq!(wait(&wakes, None), Wake::Changed);
+        assert_eq!(wait(&wakes, Some(Duration::ZERO)), Wake::TimedOut);
+        sender.send(Wake::Changed).unwrap();
+        sender.send(Wake::Stopped).unwrap();
+        assert_eq!(wait(&wakes, None), Wake::Stopped);
+        drop(sender);
+        assert_eq!(wait(&wakes, None), Wake::Stopped);
     }
 }
