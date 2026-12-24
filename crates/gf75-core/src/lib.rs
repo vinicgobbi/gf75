@@ -48,7 +48,9 @@ pub use model::{Features, Mismatch, Revision};
 pub use policy::{Activation, ReactionPolicy};
 pub use preview::{Accuracy, Frame, Led, Scene, StaticScene};
 pub use protocol::{Config, DirectFrame, Palette, ReadCommand, Signature, WriteCommand};
-pub use reaction::{ColorSource, IDLE_LEVEL, Reaction, ReactionEffect, ReactionFrame};
+pub use reaction::{
+    ColorSource, DEFAULT_REACTION_COLOR, IDLE_LEVEL, Reaction, ReactionEffect, ReactionFrame,
+};
 pub use sleep::SleepWatcher;
 pub use states::{KnobMode, States, System};
 pub use transport::DeviceNode;

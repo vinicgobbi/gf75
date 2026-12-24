@@ -5,8 +5,8 @@
 use std::time::Duration;
 
 use gf75_core::{
-    Activation, Change, ColorSource, Effect, Lighting, Mode, ReactionEffect, ReactionSettings, Rgb,
-    Settings, Style,
+    Activation, Change, ColorSource, DEFAULT_REACTION_COLOR, Effect, Lighting, Mode,
+    ReactionEffect, ReactionSettings, Rgb, Settings, Style,
 };
 use gtk::prelude::*;
 use gtk::{gio, glib};
@@ -220,6 +220,7 @@ impl Preferences {
             .unwrap_or(10)
             .max(1);
         ReactionSettings {
+            fallback: self.color(REACTION_COLOR).unwrap_or(DEFAULT_REACTION_COLOR),
             activation: settings.string(REACTION).parse().unwrap_or(Activation::Off),
             source,
             effect: settings.string(REACTION_EFFECT).parse().unwrap_or_default(),
@@ -626,6 +627,13 @@ pub mod tests {
         assert_eq!(reaction.source, ColorSource::Custom(RED));
         assert_eq!(reaction.effect, ReactionEffect::Waves);
         assert_eq!(reaction.silence_timeout, Duration::from_secs(30));
+
+        // Com a cor do sistema, a escolhida fica de reserva.
+        assert_eq!(reaction.fallback, RED);
+        settings.set_string(REACTION_SOURCE, "system").unwrap();
+        assert_eq!(preferences.reaction().source, ColorSource::System);
+        assert_eq!(preferences.reaction().fallback, RED);
+        settings.set_string(REACTION_SOURCE, "custom").unwrap();
 
         // Cor definida inválida volta à do sistema.
         settings.set_string(REACTION_COLOR, "vermelho").unwrap();

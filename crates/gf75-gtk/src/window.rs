@@ -279,6 +279,7 @@ impl Content {
     fn set_accent(self: &Rc<Self>, accent: Accent) {
         let first = !self.accent_known.replace(true);
         self.controls.set_accent(accent);
+        self.reaction.set_accent(accent);
         if !self.controls.has_edits() {
             self.dismiss_offer();
         }
@@ -1398,6 +1399,7 @@ mod tests {
             ),
             ("cabo", Status::Ready(lighting)),
             ("sem-cor-do-sistema", Status::Ready(lighting)),
+            ("reacao-sem-cor-do-sistema", Status::Ready(lighting)),
             (
                 "principal",
                 Status::Ready(Lighting {
@@ -1481,6 +1483,9 @@ mod tests {
                 if name == "reacao-ativa" {
                     preferences.set_reaction_effect(gf75_core::ReactionEffect::Spectrum);
                 }
+                if name == "reacao-sem-cor-do-sistema" {
+                    preferences.set_source_kind(crate::preferences::SourceKind::System);
+                }
                 if name == "reacao-cores" {
                     preferences.set_source_kind(crate::preferences::SourceKind::Multicolor);
                 }
@@ -1495,7 +1500,7 @@ mod tests {
             let content = Content::new(preferences, |_| {});
             content.set_accent(match name {
                 "modo-desconhecido" => Accent::NoPortal,
-                "sem-cor-do-sistema" => Accent::Unsupported,
+                "sem-cor-do-sistema" | "reacao-sem-cor-do-sistema" => Accent::Unsupported,
                 _ => Accent::Available(Rgb::new(0x35, 0x84, 0xe4)),
             });
             if name.contains("nao-testada") {
@@ -1560,7 +1565,7 @@ mod tests {
                 .default_height(match name {
                     "larga" => 800,
                     "estreita-alta" => 900,
-                    "reacao-cores" => 1300,
+                    "reacao-cores" | "reacao-sem-cor-do-sistema" => 1300,
                     _ if name.starts_with("estreita") => 360,
                     _ => 700,
                 })

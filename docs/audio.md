@@ -100,10 +100,10 @@ o `Frame` da prévia. Por isso a prévia mostra exatamente o que o teclado mostr
 
 | Fonte de cor | Cor das teclas |
 |---|---|
-| Sistema | A cor de destaque, que a interface lê pelo portal e passa com `set_accent` |
+| Sistema | A cor de destaque, que o app lê pelo portal e passa com `set_accent`. Se ela sumir, vale a última. Se o ambiente nunca a forneceu, vale a reserva (`fallback`): a cor já escolhida pelo usuário ou, sem ela, o azul da paleta. Veja [accent-color.md](accent-color.md) |
 | Definida | Uma cor escolhida pelo usuário |
 | Multicolorido | O multicolorido do teclado: arco-íris da esquerda para a direita, começando no vermelho, pelo centro de cada tecla na largura da caixa. É o mesmo da prévia da iluminação |
-| Várias cores | Gradiente com as cores igualmente espaçadas, da tecla mais à esquerda à mais à direita, pelo centro de cada tecla no layout. Com uma só cor, todas as teclas a usam; sem nenhuma, vale a do sistema |
+| Várias cores | Gradiente com as cores igualmente espaçadas, da tecla mais à esquerda à mais à direita, pelo centro de cada tecla no layout. Com uma só cor, todas as teclas a usam; sem nenhuma, vale a do sistema ou a reserva dela |
 
 O brilho percebido de cada tecla vem do efeito. Ele é elevado ao quadrado antes de
 ir ao teclado, porque o olho percebe o brilho do LED de forma não linear: sem isso,

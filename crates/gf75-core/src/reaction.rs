@@ -43,10 +43,15 @@ const SPARK_MIN: f32 = 0.01;
 /// faíscas não saltam de uma vez.
 const MAX_STEP: Duration = Duration::from_millis(250);
 
+/// Cor da reação enquanto o usuário não escolher outra e o sistema não informar a
+/// dele. É o azul da paleta do app.
+pub const DEFAULT_REACTION_COLOR: Rgb = Rgb::new(0x00, 0x00, 0xff);
+
 /// De onde vem a cor da reação.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ColorSource {
-    /// A cor de destaque do sistema, informada por [`Reaction::set_accent`].
+    /// A cor de destaque do sistema, informada por [`Reaction::set_accent`]. Até a
+    /// primeira, vale a de [`Reaction::set_fallback`].
     System,
     /// Uma cor escolhida pelo usuário.
     Custom(Rgb),
@@ -200,7 +205,10 @@ pub struct Reaction {
     rows: f32,
     positions: Vec<Option<u16>>,
     source: ColorSource,
-    accent: Rgb,
+    /// Última cor do sistema. `None` se ele nunca informou uma.
+    accent: Option<Rgb>,
+    /// Usada no lugar da cor do sistema enquanto ela nunca foi informada.
+    fallback: Rgb,
     effect: ReactionEffect,
     /// Cor de cada tecla para a fonte atual, recalculada só quando ela muda.
     colors: Vec<Rgb>,
@@ -208,7 +216,7 @@ pub struct Reaction {
 }
 
 impl Reaction {
-    pub fn new(layout: &Layout, source: ColorSource, accent: Rgb) -> Self {
+    pub fn new(layout: &Layout, source: ColorSource, accent: impl Into<Option<Rgb>>) -> Self {
         let centers: Vec<f32> = layout
             .keys
             .iter()
@@ -226,7 +234,8 @@ impl Reaction {
             rows,
             positions: layout.keys.iter().map(|key| key.led).collect(),
             source,
-            accent,
+            accent: accent.into(),
+            fallback: DEFAULT_REACTION_COLOR,
             effect: ReactionEffect::default(),
             colors: Vec::new(),
             motion: Motion::new(layout.keys.len()),
@@ -266,8 +275,17 @@ impl Reaction {
     /// Cor de destaque atual do sistema. Só muda o quadro com [`ColorSource::System`]
     /// ou um gradiente vazio.
     pub fn set_accent(&mut self, accent: Rgb) {
-        if accent != self.accent {
-            self.accent = accent;
+        if self.accent != Some(accent) {
+            self.accent = Some(accent);
+            self.paint();
+        }
+    }
+
+    /// Cor usada no lugar da do sistema enquanto ele não informar nenhuma. Depois
+    /// da primeira, vale sempre a última informada.
+    pub fn set_fallback(&mut self, fallback: Rgb) {
+        if fallback != self.fallback {
+            self.fallback = fallback;
             self.paint();
         }
     }
@@ -405,12 +423,13 @@ impl Reaction {
     }
 
     fn paint(&mut self) {
+        let accent = self.accent.unwrap_or(self.fallback);
         self.colors = match &self.source {
-            ColorSource::System => vec![self.accent; self.spread.len()],
+            ColorSource::System => vec![accent; self.spread.len()],
             ColorSource::Custom(color) => vec![*color; self.spread.len()],
             ColorSource::Rainbow => self.rainbow.clone(),
             ColorSource::Gradient(stops) if stops.is_empty() => {
-                vec![self.accent; self.spread.len()]
+                vec![accent; self.spread.len()]
             }
             ColorSource::Gradient(stops) => self
                 .spread
@@ -789,6 +808,23 @@ mod tests {
 
         reaction.set_accent(GREEN);
         assert!(colors(&mut reaction).iter().all(|&color| color == GREEN));
+    }
+
+    #[test]
+    fn sem_a_cor_do_sistema_usa_a_reserva() {
+        let layout = Layout::f75();
+        let mut reaction = Reaction::new(&layout, ColorSource::System, None);
+        let all = |reaction: &mut Reaction, expected| {
+            colors(reaction).iter().all(|&color| color == expected)
+        };
+        assert!(all(&mut reaction, DEFAULT_REACTION_COLOR));
+        reaction.set_fallback(RED);
+        assert!(all(&mut reaction, RED));
+
+        // Depois da primeira cor do sistema, a reserva não volta.
+        reaction.set_accent(GREEN);
+        reaction.set_fallback(BLUE);
+        assert!(all(&mut reaction, GREEN));
     }
 
     #[test]
