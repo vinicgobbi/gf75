@@ -111,6 +111,12 @@ gdbus call --session --dest org.freedesktop.portal.Desktop \
 Três números entre 0 e 1 são a situação 4. Três números fora disso são a situação 3. Um erro
 corresponde às situações 1 e 2, conforme a tabela acima. Se `ReadOne` não existir, use `Read`.
 
+Para ver como o GF75 classifica o ambiente, sem abrir o teclado:
+
+```sh
+cargo run -p gf75-core --example destaque
+```
+
 ## Fontes
 
 - Especificação e portal:
