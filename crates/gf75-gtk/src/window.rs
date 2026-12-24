@@ -5,7 +5,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use adw::prelude::*;
-use gf75_core::{Accent, AccentWatcher, Change, Features, Frame, Revision, States};
+use gf75_core::{Accent, AccentWatcher, Change, ColorSource, Features, Frame, Revision, States};
 use gtk::{gio, glib};
 
 use crate::controls::Controls;
@@ -62,6 +62,12 @@ struct Content {
     /// A cor do sistema mudou ou o cabo foi reconectado, e falta acompanhar.
     sync_due: Cell<bool>,
     accent_known: Cell<bool>,
+    /// Se a última situação tinha uma cor do sistema.
+    accent_present: Cell<bool>,
+    /// A cor do sistema sumiu, e o usuário ainda não foi avisado.
+    loss_due: Cell<bool>,
+    /// Aviso da perda, enquanto estiver na tela.
+    loss: RefCell<Option<adw::Toast>>,
     sync_timer: RefCell<Option<glib::SourceId>>,
     apply: Rc<dyn Fn(Change)>,
 }
@@ -130,6 +136,9 @@ impl Content {
             details: RefCell::default(),
             sync_due: Cell::default(),
             accent_known: Cell::default(),
+            accent_present: Cell::default(),
+            loss_due: Cell::default(),
+            loss: RefCell::default(),
             sync_timer: RefCell::default(),
             apply,
         });
@@ -145,6 +154,12 @@ impl Content {
         content.controls.connect_still(move |lighting| {
             if let Some(reaction) = reaction.upgrade() {
                 reaction.set_still(lighting);
+            }
+        });
+        let weak = Rc::downgrade(&content);
+        content.toasts.connect_map(move |_| {
+            if let Some(content) = weak.upgrade() {
+                content.warn_loss();
             }
         });
         // Descartar a última escolha oferecida é o mesmo que ficar com a atual.
@@ -280,6 +295,15 @@ impl Content {
         let first = !self.accent_known.replace(true);
         self.controls.set_accent(accent);
         self.reaction.set_accent(accent);
+        let present = accent.color().is_some();
+        if self.accent_present.replace(present) != present {
+            self.loss_due.set(!present);
+            // Se a cor voltou, o aviso que ainda estiver na tela já não vale.
+            if let Some(toast) = self.loss.take() {
+                toast.dismiss();
+            }
+            self.warn_loss();
+        }
         if !self.controls.has_edits() {
             self.dismiss_offer();
         }
@@ -298,6 +322,35 @@ impl Content {
         if let Some(previous) = self.sync_timer.replace(Some(timer)) {
             previous.remove();
         }
+    }
+
+    /// Avisa uma vez que a cor do sistema sumiu, se ela estava em uso. Com a janela
+    /// fechada, o aviso espera a próxima abertura.
+    fn warn_loss(self: &Rc<Self>) {
+        if !self.toasts.is_mapped() || !self.loss_due.replace(false) || !self.follows_system() {
+            return;
+        }
+        let toast = adw::Toast::new(tr(
+            "System color unavailable. The last color was kept.",
+            "Cor do sistema indisponível. A última cor foi mantida.",
+        ));
+        let weak = Rc::downgrade(self);
+        toast.connect_dismissed(move |_| {
+            if let Some(content) = weak.upgrade() {
+                content.loss.take();
+            }
+        });
+        self.loss.replace(Some(toast.clone()));
+        self.toasts.add_toast(toast);
+    }
+
+    /// Se a iluminação ou a reação ao áudio em uso segue a cor do sistema.
+    fn follows_system(&self) -> bool {
+        let reaction = self.preferences.reaction();
+        self.preferences.sync()
+            || (reaction.activation.is_enabled()
+                && reaction.source == ColorSource::System
+                && self.reaction.is_supported())
     }
 
     /// Leva a cor do sistema ao teclado sem esperar o clique em "Aplicar".
@@ -1289,6 +1342,121 @@ mod tests {
         assert!(content.controls.has_edits(), "o ajuste continua pendente");
     }
 
+    fn check_loss() {
+        let blue = Rgb::new(0x35, 0x84, 0xe4);
+        let green = Rgb::new(0x3a, 0x94, 0x4a);
+        let ready = |color| {
+            Status::Ready(Lighting {
+                mode: Mode::Fixed,
+                color: Some(color),
+                brightness: 9,
+                custom_slot: color,
+                effects: Default::default(),
+            })
+        };
+        let open = |synced| {
+            let (preferences, _) = crate::preferences::tests::in_memory();
+            preferences.set_sync(synced);
+            let applied = Rc::new(RefCell::new(Vec::new()));
+            let record = applied.clone();
+            let content = Content::new(preferences, move |change: Change| {
+                record.borrow_mut().push(change.color);
+            });
+            let window = adw::Window::builder().content(&content.view()).build();
+            content.show(&ready(blue));
+            (content, applied, window)
+        };
+        let warned = |content: &Content| content.loss.borrow().is_some();
+
+        // Nada é gravado quando a cor some, e o aviso aparece uma vez.
+        let (content, applied, window) = open(true);
+        window.present();
+        wait(Duration::from_millis(200));
+        content.set_accent(Accent::Unsupported);
+        assert!(!warned(&content), "sem cor desde o início não é perda");
+        content.set_accent(Accent::Available(blue));
+        content.set_accent(Accent::Unset);
+        assert!(warned(&content));
+        content.loss.take().unwrap().dismiss();
+        content.set_accent(Accent::NoPortal);
+        assert!(!warned(&content), "a mesma perda só é avisada uma vez");
+        wait(SYNC_DELAY * 2);
+        assert_eq!(applied.take(), []);
+        assert!(content.preferences.sync() && !content.controls.has_edits());
+
+        // De volta, a sincronização continua, e o aviso que restar sai da tela.
+        content.set_accent(Accent::Available(green));
+        wait(SYNC_DELAY * 2);
+        assert_eq!(applied.take(), [Some(green)]);
+        content.show(&ready(green));
+        content.set_accent(Accent::Unset);
+        assert!(warned(&content));
+        content.set_accent(Accent::Available(green));
+        assert!(!warned(&content));
+        wait(SYNC_DELAY * 2);
+        assert_eq!(applied.take(), [], "a mesma cor não é gravada de novo");
+
+        // Uma troca que some antes do envio não é gravada.
+        content.set_accent(Accent::Available(blue));
+        content.set_accent(Accent::Unset);
+        wait(SYNC_DELAY * 2);
+        assert_eq!(applied.take(), []);
+        window.close();
+
+        // Com a janela fechada, o aviso espera a próxima abertura.
+        let (content, _, window) = open(true);
+        content.set_accent(Accent::Available(blue));
+        content.set_accent(Accent::Unset);
+        assert!(!warned(&content));
+        window.present();
+        wait(Duration::from_millis(200));
+        assert!(warned(&content));
+        window.close();
+
+        // Se a cor voltar antes disso, não há o que avisar.
+        let (content, _, window) = open(true);
+        content.set_accent(Accent::Available(blue));
+        content.set_accent(Accent::Unset);
+        content.set_accent(Accent::Available(blue));
+        window.present();
+        wait(Duration::from_millis(200));
+        assert!(!warned(&content));
+        window.close();
+
+        // Sem seguir o sistema, não avisa. A reação que o segue avisa também.
+        let (content, applied, window) = open(false);
+        window.present();
+        wait(Duration::from_millis(200));
+        content.set_accent(Accent::Available(green));
+        content.set_accent(Accent::Unset);
+        assert!(!warned(&content));
+        content
+            .preferences
+            .set_activation(gf75_core::Activation::Always);
+        content.set_accent(Accent::Available(green));
+        content.set_accent(Accent::Unset);
+        assert!(warned(&content));
+
+        // Com a reação ligada, a retomada espera ela ser desligada.
+        let (content, applied_on, other) = open(true);
+        content
+            .preferences
+            .set_activation(gf75_core::Activation::Always);
+        content.set_accent(Accent::Available(blue));
+        content.set_accent(Accent::Unset);
+        content.set_accent(Accent::Available(green));
+        wait(SYNC_DELAY * 2);
+        assert_eq!(applied_on.take(), []);
+        content
+            .preferences
+            .set_activation(gf75_core::Activation::Off);
+        content.sync_if_due();
+        assert_eq!(applied_on.take(), [Some(green)]);
+        assert_eq!(applied.take(), []);
+        window.close();
+        other.close();
+    }
+
     fn check_background() {
         let (preferences, _) = crate::preferences::tests::in_memory();
         let app = adw::Application::builder()
@@ -1355,6 +1523,7 @@ mod tests {
         check_focus();
         check_portal();
         check_sync();
+        check_loss();
         check_background();
         crate::dialog::tests::check_dialog(|| wait(Duration::from_millis(100)));
 
@@ -1398,6 +1567,7 @@ mod tests {
                 Status::Unrecognized(Mismatch::Product(Some("Outro <teclado>".into()))),
             ),
             ("cabo", Status::Ready(lighting)),
+            ("cor-do-sistema-perdida", Status::Ready(lighting)),
             ("sem-cor-do-sistema", Status::Ready(lighting)),
             ("reacao-sem-cor-do-sistema", Status::Ready(lighting)),
             (
@@ -1465,7 +1635,7 @@ mod tests {
                     ..Change::default()
                 });
             }
-            if name == "sem-cor-do-sistema" {
+            if ["sem-cor-do-sistema", "cor-do-sistema-perdida"].contains(&name) {
                 preferences.set_sync(true);
             }
             if name.starts_with("reacao") {
@@ -1575,6 +1745,9 @@ mod tests {
                 window.add_breakpoint(breakpoint);
             }
             window.present();
+            if name == "cor-do-sistema-perdida" {
+                content.set_accent(Accent::Unset);
+            }
             if name == "preferencias" {
                 let (preferences, _) = crate::preferences::tests::in_memory();
                 preferences_dialog(&preferences).present(Some(&window));
