@@ -5,10 +5,9 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use adw::prelude::*;
-use gf75_core::{Change, Features, Frame, Revision, States};
+use gf75_core::{Accent, AccentWatcher, Change, Features, Frame, Revision, States};
 use gtk::{gio, glib};
 
-use crate::accent::Accent;
 use crate::controls::Controls;
 use crate::details::{Details, REPORT};
 use crate::dialog::{about_dialog, preferences_dialog};
@@ -31,6 +30,7 @@ thread_local! {
     /// Conteúdo da janela, acessado só pela thread da interface.
     static CONTENT: OnceCell<Rc<Content>> = const { OnceCell::new() };
     static WORKER: OnceCell<Worker> = const { OnceCell::new() };
+    static ACCENT: OnceCell<AccentWatcher> = const { OnceCell::new() };
 }
 
 struct Content {
@@ -569,18 +569,21 @@ pub fn build(app: &adw::Application, hidden: bool) -> adw::ApplicationWindow {
     content.sync_due.set(hidden);
     content.show(&Status::Reading);
 
-    let accent = Rc::downgrade(&content);
     let reaction_accent = worker.clone();
-    glib::spawn_future_local(async move {
-        Accent::watch(|color| {
-            if let Some(rgb) = color.color() {
-                reaction_accent.set_accent(rgb);
-            }
-            if let Some(content) = accent.upgrade() {
-                content.set_accent(color);
-            }
-        })
-        .await;
+    let accent = AccentWatcher::start(move |accent| {
+        if let Some(color) = accent.color() {
+            reaction_accent.set_accent(color);
+        }
+        glib::idle_add_once(move || {
+            CONTENT.with(|content| {
+                if let Some(content) = content.get() {
+                    content.set_accent(accent);
+                }
+            });
+        });
+    });
+    ACCENT.with(|slot| {
+        let _ = slot.set(accent);
     });
 
     // Escolhas da reação mudadas pela interface ou por fora, como pelo `gsettings`.
@@ -883,7 +886,7 @@ mod tests {
         let content = Content::new(preferences, |_| {});
         content.show(&ready(yellow));
         assert!(content.offer.is_revealed());
-        content.set_accent(Accent::Color(yellow));
+        content.set_accent(Accent::Available(yellow));
         assert!(!content.controls.has_edits());
         assert!(!content.offer.is_revealed());
         assert!(content.preferences.sync());
@@ -1016,8 +1019,8 @@ mod tests {
             Some("win.keyboard")
         );
         assert!(content.controls.preview_lighting().is_some());
-        content.set_accent(Accent::Color(red));
-        content.set_accent(Accent::Color(blue));
+        content.set_accent(Accent::Available(red));
+        content.set_accent(Accent::Available(blue));
         wait(SYNC_DELAY * 2);
         assert_eq!(
             sent.take(),
@@ -1097,7 +1100,7 @@ mod tests {
     fn check_focus() {
         let (preferences, _) = crate::preferences::tests::in_memory();
         let content = Content::new(preferences, |_| {});
-        content.set_accent(Accent::Color(Rgb::new(0x35, 0x84, 0xe4)));
+        content.set_accent(Accent::Available(Rgb::new(0x35, 0x84, 0xe4)));
         content.show(&Status::NoPermission);
         content.controls.offer(Change {
             brightness: Some(3),
@@ -1153,15 +1156,15 @@ mod tests {
         window.close();
     }
 
-    /// O portal desta sessão precisa responder pelo laço principal do GTK.
+    /// Qualquer que seja o ambiente desta sessão, a situação dele chega logo.
     fn check_portal() {
-        let accent = Rc::new(Cell::new(Accent::Loading));
-        let record = accent.clone();
-        let task = glib::spawn_future_local(Accent::watch(move |color| record.set(color)));
-        wait(Duration::from_secs(1));
-        eprintln!("cor de destaque: {:?}", accent.get());
-        assert_ne!(accent.get(), Accent::Loading);
-        task.abort();
+        let (sender, accents) = std::sync::mpsc::channel();
+        let _watcher = AccentWatcher::start(move |accent| {
+            let _ = sender.send(accent);
+        });
+        let accent = accents.recv_timeout(Duration::from_secs(5)).unwrap();
+        eprintln!("cor de destaque: {accent:?}");
+        assert_ne!(accent, Accent::Checking);
     }
 
     fn check_sync() {
@@ -1191,12 +1194,12 @@ mod tests {
         // Ao abrir, a cor só é oferecida. Trocas seguidas geram um só envio.
         let (content, applied) = open(true);
         content.show(&ready(blue));
-        content.set_accent(Accent::Color(orange));
+        content.set_accent(Accent::Available(orange));
         wait(SYNC_DELAY * 2);
         assert_eq!(applied.take(), []);
         assert!(content.controls.has_edits());
         for color in [blue, orange, green] {
-            content.set_accent(Accent::Color(color));
+            content.set_accent(Accent::Available(color));
             // Uma releitura no meio não antecipa o envio.
             content.show(&ready(blue));
         }
@@ -1222,7 +1225,7 @@ mod tests {
 
         // Uma troca com o teclado desconectado vale ao reconectar.
         content.show(&Status::Disconnected);
-        content.set_accent(Accent::Color(orange));
+        content.set_accent(Accent::Available(orange));
         wait(SYNC_DELAY * 2);
         assert_eq!(applied.take(), []);
         content.show(&ready(green));
@@ -1233,14 +1236,14 @@ mod tests {
         content.show(&Status::Disconnected);
         content.show(&ready(blue));
         assert_eq!(applied.take(), []);
-        content.set_accent(Accent::Color(green));
+        content.set_accent(Accent::Available(green));
         assert_eq!(applied.take(), [green]);
 
         // Iniciado sem janela, aplica já na primeira leitura.
         let (content, applied) = open(true);
         content.sync_due.set(true);
         content.show(&Status::Reading);
-        content.set_accent(Accent::Color(green));
+        content.set_accent(Accent::Available(green));
         content.show(&ready(blue));
         assert_eq!(applied.take(), [green]);
 
@@ -1249,7 +1252,7 @@ mod tests {
         content.sync_due.set(true);
         content.show(&ready(blue));
         for color in [green, orange] {
-            content.set_accent(Accent::Color(color));
+            content.set_accent(Accent::Available(color));
         }
         wait(SYNC_DELAY * 2);
         content.show(&Status::Disconnected);
@@ -1266,12 +1269,12 @@ mod tests {
             record.borrow_mut().push(change);
         });
         content.show(&ready(blue));
-        content.set_accent(Accent::Color(blue));
+        content.set_accent(Accent::Available(blue));
         content.controls.offer(Change {
             brightness: Some(2),
             ..Change::default()
         });
-        content.set_accent(Accent::Color(green));
+        content.set_accent(Accent::Available(green));
         wait(SYNC_DELAY * 2);
         assert_eq!(
             sent.take(),
@@ -1394,6 +1397,7 @@ mod tests {
                 Status::Unrecognized(Mismatch::Product(Some("Outro <teclado>".into()))),
             ),
             ("cabo", Status::Ready(lighting)),
+            ("sem-cor-do-sistema", Status::Ready(lighting)),
             (
                 "principal",
                 Status::Ready(Lighting {
@@ -1459,6 +1463,9 @@ mod tests {
                     ..Change::default()
                 });
             }
+            if name == "sem-cor-do-sistema" {
+                preferences.set_sync(true);
+            }
             if name.starts_with("reacao") {
                 preferences.set_activation(if name == "reacao" {
                     gf75_core::Activation::Media
@@ -1487,8 +1494,9 @@ mod tests {
             );
             let content = Content::new(preferences, |_| {});
             content.set_accent(match name {
-                "modo-desconhecido" => Accent::Unavailable,
-                _ => Accent::Color(Rgb::new(0x35, 0x84, 0xe4)),
+                "modo-desconhecido" => Accent::NoPortal,
+                "sem-cor-do-sistema" => Accent::Unsupported,
+                _ => Accent::Available(Rgb::new(0x35, 0x84, 0xe4)),
             });
             if name.contains("nao-testada") {
                 content.show(&untested());
