@@ -46,6 +46,20 @@ Valores inválidos nunca viram cor:
 - tipo diferente de `(ddd)` na leitura: situação 2, porque o backend não implementa a chave
   corretamente.
 
+## Como o app acompanha a cor
+
+O `AccentWatcher`, no módulo `accent` do `gf75-core`, relê a cor sempre que algo pode ter
+mudado:
+
+- **`SettingChanged` da chave:** o valor que vem no sinal é ignorado, porque nem todo
+  ambiente o manda no formato certo.
+- **Entrada ou saída do portal ou de um backend dele:** pelo `NameOwnerChanged`.
+- **Sem o portal:** também tenta de novo a cada 60 s.
+
+Uma cor retirada pelo ambiente (situação 3) vale na hora. Já uma falha do portal (situações 1
+e 2), depois de uma primeira resposta, só vale se durar mais de 2 s, para um reinício não
+contar como perda da cor.
+
 ## Compatibilidade
 
 | Ambiente | Fornece a cor? | A partir de | Backend | Verificação |
@@ -116,6 +130,9 @@ Para ver como o GF75 classifica o ambiente, sem abrir o teclado:
 ```sh
 cargo run -p gf75-core --example destaque
 ```
+
+Com um tempo em segundos no fim, como `-- 60` depois de `destaque`, ele mostra cada mudança
+até o tempo acabar.
 
 ## Fontes
 
