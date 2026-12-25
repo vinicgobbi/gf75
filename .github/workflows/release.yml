@@ -1,6 +1,6 @@
 name: Release
 
-run-name: Release (${{ inputs.simular && 'simulação' || 'publicação' }})
+run-name: Release (${{ inputs.simular && 'simulação' || 'publicação' }}${{ inputs.teste && ', versão de teste' || '' }})
 
 on:
   workflow_dispatch:
@@ -14,6 +14,10 @@ on:
         type: choice
         options: [automático, patch, minor, major]
         default: automático
+      teste:
+        description: Versão de teste (beta), publicada como pre-release
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -50,18 +54,19 @@ jobs:
         id: bump
         env:
           INCREMENTO: ${{ inputs.incremento }}
+          TESTE: ${{ inputs.teste }}
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           cz="$RUNNER_TEMP/cz/bin/cz"
-          case "$INCREMENTO" in
-            automático) "$cz" bump --yes ;;
-            *) "$cz" bump --yes --increment "${INCREMENTO^^}" ;;
-          esac
+          opcoes=(--yes)
+          if [ "$INCREMENTO" != automático ]; then opcoes+=(--increment "${INCREMENTO^^}"); fi
+          if [ "$TESTE" = true ]; then opcoes+=(--prerelease beta); fi
+          "$cz" bump "${opcoes[@]}"
           version=$("$cz" version --project)
           echo "version=$version" >> "$GITHUB_OUTPUT"
           mkdir bump
-          "$cz" changelog "$version" --dry-run > bump/notas.md
+          python3 packaging/release_notes.py "$version" > bump/notas.md
           git bundle create bump/bump.bundle "$GITHUB_SHA..HEAD" "refs/tags/v$version"
           cat bump/notas.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -167,8 +172,11 @@ jobs:
       - name: Criar a release
         env:
           GH_TOKEN: ${{ github.token }}
+          TESTE: ${{ inputs.teste }}
         run: >
           gh release create "v$VERSION"
+          --prerelease="$TESTE"
+          --latest="$([ "$TESTE" = true ] && echo false || echo true)"
           --verify-tag
           --title "GF75 $VERSION"
           --notes-file "$RUNNER_TEMP/release/bump/notas.md"
