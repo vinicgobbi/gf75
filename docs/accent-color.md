@@ -34,7 +34,7 @@ do ambiente responde, então o que decide é o backend, e não a versão do port
 | 1 | Portal indisponível | Sem barramento de sessão; erro `org.freedesktop.DBus.Error.ServiceUnknown` ou `NameHasNoOwner`; sem resposta no prazo | Testado: `ServiceUnknown`, com um nome inexistente |
 | 2a | Nenhum backend com a interface Settings | Erro `org.freedesktop.DBus.Error.UnknownMethod` ("No such interface") | Testado |
 | 2b | O backend não tem a chave | Erro `org.freedesktop.portal.Error.NotFound` | Testado |
-| 3 | A chave existe, sem cor definida | Valor `(ddd)` fora de 0 a 1 | Pesquisado (XApp) |
+| 3 | A chave existe, sem cor definida | Valor `(ddd)` fora de 0 a 1 | Pesquisado (XApp); reação do app **testada** com um portal simulado |
 | 4 | Cor fornecida | Valor `(ddd)` entre 0 e 1 | Testado |
 
 O portal também responde `NotFound` quando o backend tem a chave, mas falha ao responder.
@@ -59,6 +59,15 @@ mudado:
 Uma cor retirada pelo ambiente (situação 3) vale na hora. Já uma falha do portal (situações 1
 e 2), depois de uma primeira resposta, só vale se durar mais de 2 s, para um reinício não
 contar como perda da cor.
+
+Na interface, em qualquer das situações 1 a 3:
+
+- a opção **Usar cor do sistema** fica desativada, com o motivo, na iluminação e na reação ao
+  áudio, e continua ligada se for a escolha guardada;
+- se a cor sumiu com o app aberto, nada é gravado no teclado, a reação mantém a última cor e um
+  aviso aparece uma vez, com a janela aberta;
+- se o ambiente nunca a forneceu, a reação usa a cor já escolhida ou o azul da paleta;
+- quando a cor volta, a sincronização continua.
 
 ## Compatibilidade
 
