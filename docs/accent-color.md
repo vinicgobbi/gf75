@@ -84,6 +84,10 @@ A simulação usou o xdg-desktop-portal 1.21.1 e o `xdg-desktop-portal-gtk` 1.15
 barramento isolado, com `XDG_CURRENT_DESKTOP` igual a `XFCE` e a `Hyprland`. Ela mostra como o
 portal responde com esse backend, mas não substitui um teste no ambiente de verdade.
 
+No GNOME real, com o F75 no cabo, cerca de cinco trocas de cor nas Configurações chegaram ao
+teclado na hora. A troca também funcionou com a janela fechada e na reação ao áudio (testado
+em 2026-12-25, na mesma sessão da tabela).
+
 ### Observações por ambiente
 
 - **GNOME:** o backend converte uma das nove cores do sistema e usa azul para qualquer outro
