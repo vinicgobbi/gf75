@@ -8,6 +8,7 @@
 mod accent;
 mod audio;
 mod bus;
+mod channel;
 mod color;
 mod detect;
 mod direct;
@@ -32,6 +33,7 @@ mod update;
 
 pub use accent::{Accent, AccentError, AccentPortal, AccentWatcher, SessionPortal};
 pub use audio::{Analyzer, AudioError, AudioSource, BANDS, Capture, Levels, SILENCE_DB, SPECTRUM};
+pub use channel::Channel;
 pub use color::Rgb;
 pub use detect::{Connection, Watcher};
 pub use direct::{DEFAULT_FRAME_RATE, MAX_FRAME_RATE, RELEASE_TIME as DIRECT_RELEASE_TIME};
