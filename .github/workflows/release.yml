@@ -101,7 +101,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libgtk-4-dev libadwaita-1-dev libsoup-3.0-dev libpipewire-0.3-dev libclang-dev dpkg-dev file rpm
           rustup toolchain install stable --profile minimal && rustup default stable
-      - run: make build
+      - run: make build CHANNEL=release
       - run: packaging/build.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
