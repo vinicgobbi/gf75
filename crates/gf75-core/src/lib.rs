@@ -5,6 +5,7 @@
 //! O protocolo e os comandos permitidos estão em `docs/protocolo.md`. A API
 //! pública não oferece envio de bytes arbitrários.
 
+mod accent;
 mod audio;
 mod bus;
 mod color;
@@ -27,6 +28,7 @@ mod sleep;
 mod states;
 mod transport;
 
+pub use accent::{Accent, AccentError, AccentPortal, AccentWatcher, SessionPortal};
 pub use audio::{Analyzer, AudioError, AudioSource, BANDS, Capture, Levels, SILENCE_DB, SPECTRUM};
 pub use color::Rgb;
 pub use detect::{Connection, Watcher};
@@ -46,7 +48,9 @@ pub use model::{Features, Mismatch, Revision};
 pub use policy::{Activation, ReactionPolicy};
 pub use preview::{Accuracy, Frame, Led, Scene, StaticScene};
 pub use protocol::{Config, DirectFrame, Palette, ReadCommand, Signature, WriteCommand};
-pub use reaction::{ColorSource, IDLE_LEVEL, Reaction, ReactionEffect, ReactionFrame};
+pub use reaction::{
+    ColorSource, DEFAULT_REACTION_COLOR, IDLE_LEVEL, Reaction, ReactionEffect, ReactionFrame,
+};
 pub use sleep::SleepWatcher;
 pub use states::{KnobMode, States, System};
 pub use transport::DeviceNode;

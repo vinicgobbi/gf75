@@ -8,13 +8,14 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use adw::prelude::*;
-use gf75_core::{Change, Draft, Effect, Frame, Layout, Lighting, Mode, Rgb, StaticScene, Style};
+use gf75_core::{
+    Accent, Change, Draft, Effect, Frame, Layout, Lighting, Mode, Rgb, StaticScene, Style,
+};
 use gtk::glib;
 
-use crate::accent::Accent;
 use crate::details::reset_hint;
 use crate::i18n::tr;
-use crate::palette::{ColorGrid, color_button, from_rgba, to_rgba};
+use crate::palette::{ColorGrid, accent_description, color_button, from_rgba, to_rgba};
 use crate::preview::{FrameScene, KeyboardPreview};
 
 /// Nomes dos efeitos nativos validados, pelo número. São os do Aula-Hub, do
@@ -234,7 +235,7 @@ impl Controls {
             effects_allowed: Cell::new(true),
         });
         controls.connect(on_apply);
-        controls.set_accent(Accent::Loading);
+        controls.set_accent(Accent::Checking);
         controls
     }
 
@@ -394,7 +395,7 @@ impl Controls {
     /// Se o teclado e a cor do sistema já são conhecidos e nada está sendo gravado.
     pub fn is_ready(&self) -> bool {
         self.draft.borrow().applied().is_some()
-            && self.accent.get() != Accent::Loading
+            && self.accent.get() != Accent::Checking
             && self.page.is_sensitive()
     }
 
@@ -406,29 +407,13 @@ impl Controls {
         self.draft.borrow().follow_change()
     }
 
-    /// Sem uma cor do sistema, a opção fica desativada e explica o motivo.
+    /// Sem uma cor do sistema, a opção fica desativada e explica o motivo. Ela
+    /// continua ligada se a preferência estiver salva, porque será retomada.
     pub fn set_accent(&self, accent: Accent) {
         self.accent.set(accent);
         self.draft.borrow_mut().set_follow(self.follow());
         self.sync.set_sensitive(accent.color().is_some());
-        self.sync.set_subtitle(match accent {
-            Accent::Color(_) => tr(
-                "Follows the accent color chosen in Settings",
-                "Segue a cor de destaque definida nas Configurações",
-            ),
-            Accent::Loading => tr(
-                "Checking the accent color…",
-                "Consultando a cor de destaque…",
-            ),
-            Accent::Unset => tr(
-                "The system does not provide an accent color",
-                "O sistema não informa uma cor de destaque",
-            ),
-            Accent::Unavailable => tr(
-                "The system portal, which provides the accent color, is not available",
-                "O portal do sistema, que informa a cor de destaque, não está disponível",
-            ),
-        });
+        self.sync.set_subtitle(accent_description(accent));
         self.render();
     }
 
@@ -509,7 +494,7 @@ impl Controls {
     /// Mostra nos controles o estado lido com os ajustes por cima.
     fn render(&self) {
         self.updating.set(true);
-        self.sync.set_active(self.follow().is_some());
+        self.sync.set_active(self.synced.get());
         self.updating.set(false);
         // Copiado antes de mexer nos controles, que avisam quando mudam.
         let (applied, preview, style, dirty, connected) = {
@@ -722,6 +707,14 @@ pub mod tests {
     }
 
     /// Chamado pelo teste com sessão gráfica, em `window`.
+    /// As situações em que o ambiente não fornece a cor de destaque.
+    const MISSING: [Accent; 4] = [
+        Accent::Checking,
+        Accent::NoPortal,
+        Accent::Unsupported,
+        Accent::Unset,
+    ];
+
     pub fn check_controls() {
         let sent = Rc::new(Cell::new(Vec::new()));
         let record = sent.clone();
@@ -850,15 +843,29 @@ pub mod tests {
 
         // Sem cor do sistema, a opção não pode ser usada e o resto funciona.
         controls.update(&lighting(Mode::Fixed, Some(PRESETS[2].1), 9));
-        for accent in [Accent::Loading, Accent::Unset, Accent::Unavailable] {
+        let mut reasons = Vec::new();
+        for accent in MISSING {
             controls.set_accent(accent);
             assert!(!controls.sync.is_sensitive() && !controls.sync.is_active());
-            assert!(!controls.sync.subtitle().unwrap().is_empty());
+            reasons.push(controls.sync.subtitle().unwrap());
             assert!(!controls.has_edits() && controls.page.is_sensitive());
+            controls.presets[5].0.emit_clicked();
+            move_to(3.0);
+            assert_eq!(controls.edits().color, Some(PRESETS[5].1));
+            assert_eq!(controls.edits().brightness, Some(3));
+            assert_eq!(synced.take(), None);
+            controls.discard_edits();
         }
+        reasons.sort();
+        reasons.dedup();
+        assert_eq!(
+            reasons.len(),
+            MISSING.len(),
+            "cada situação tem o seu motivo"
+        );
 
         // Ligar a opção oferece a cor do sistema; escolher outra a desliga.
-        controls.set_accent(Accent::Color(blue));
+        controls.set_accent(Accent::Available(blue));
         assert!(controls.sync.is_sensitive() && !controls.has_edits());
         controls.sync.set_active(true);
         assert_eq!(synced.take(), Some(true));
@@ -879,11 +886,27 @@ pub mod tests {
         synced.take();
         forget(&controls);
         controls.update(&lighting(Mode::Fixed, Some(PRESETS[2].1), 9));
-        controls.set_accent(Accent::Unavailable);
+        for accent in MISSING {
+            controls.set_accent(accent);
+            assert!(controls.sync.is_active() && !controls.sync.is_sensitive());
+            assert!(!controls.has_edits(), "sem a cor, nada a aplicar");
+            assert_eq!(controls.sync_change(), None);
+            controls.set_accent(Accent::Available(blue));
+            assert!(controls.sync.is_active() && controls.sync.is_sensitive());
+            assert_eq!(synced.take(), None);
+        }
+
+        // Escolher outra cor deixa de seguir a do sistema, mesmo sem ela.
+        controls.set_accent(Accent::Unsupported);
+        controls.presets[5].0.emit_clicked();
         assert!(!controls.sync.is_active());
-        controls.set_accent(Accent::Color(blue));
-        assert!(controls.sync.is_active());
-        assert_eq!(synced.take(), None);
+        assert_eq!(synced.take(), Some(false));
+        controls.set_accent(Accent::Available(blue));
+        assert!(!controls.sync.is_active());
+        assert_eq!(controls.edits().color, Some(PRESETS[5].1));
+        controls.discard_edits();
+        controls.sync.set_active(true);
+        synced.take();
 
         // Só acompanha uma cor fixa acesa e diferente.
         let follow = Some(Change {
@@ -1070,7 +1093,7 @@ pub mod tests {
         assert_eq!(controls.request().power, Some(true));
 
         // A cor do sistema também vale para os efeitos que aceitam cor.
-        controls.set_accent(Accent::Color(blue));
+        controls.set_accent(Accent::Available(blue));
         reset(state(Mode::Effect(effect(6)), Some(red)));
         controls.sync.set_active(true);
         let follow = Change {

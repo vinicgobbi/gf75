@@ -121,7 +121,11 @@ impl Draft {
     }
 
     /// Cor que deve prevalecer sobre a escolhida, ou `None` para usar a escolhida.
+    /// Sem ela, a cor seguida que ainda não foi aplicada deixa de ser ajuste.
     pub fn set_follow(&mut self, color: Option<Rgb>) {
+        if color.is_none() && self.follow.is_some() {
+            self.edits.color = None;
+        }
         self.follow = color;
         self.normalize();
     }
@@ -687,5 +691,23 @@ mod tests {
         draft.set_applied(real);
         draft.set_known(fixed(Mode::Off, None, 1));
         assert_eq!(draft.base(), Some(&real));
+    }
+
+    #[test]
+    fn sem_a_cor_seguida_ela_deixa_de_ser_ajuste() {
+        let mut draft = Draft::new();
+        draft.set_applied(fixed(Mode::Fixed, Some(RED), 9));
+        draft.edit(|edits| edits.brightness = Some(3));
+        draft.set_follow(Some(BLUE));
+        assert_eq!(draft.edits().color, Some(BLUE));
+        draft.set_follow(None);
+        assert_eq!(draft.edits().color, None);
+        assert_eq!(draft.edits().brightness, Some(3), "os outros ficam");
+        assert_eq!(draft.follow_change(), None);
+
+        // Uma cor escolhida depois não é apagada.
+        draft.edit(|edits| edits.color = Some(GREEN));
+        draft.set_follow(None);
+        assert_eq!(draft.edits().color, Some(GREEN));
     }
 }
