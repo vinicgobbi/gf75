@@ -9,6 +9,9 @@ set -eu
 
 cd "$(dirname "$0")/.."
 version=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)
+# Nos pacotes, o til ordena uma versão de teste antes da final. Os nomes dos arquivos
+# ficam com o hífen, porque o GitHub troca o til por ponto.
+package_version=$(printf %s "$version" | tr - '~')
 maintainer='Vinícius Gobbi <vinicgobbi@gmail.com>'
 work=$(pwd)/target/packaging
 out=$(pwd)/target/packages
@@ -32,7 +35,7 @@ depends=$(cd "$work" && dpkg-shlibdeps -O deb/usr/bin/gf75 | sed -n 's/^shlibs:D
 [ -n "$depends" ]
 cat >"$deb/DEBIAN/control" <<EOF
 Package: gf75
-Version: $version
+Version: $package_version
 Architecture: amd64
 Maintainer: $maintainer
 Installed-Size: $(du -sk "$root" | cut -f1)
@@ -60,8 +63,8 @@ dpkg-deb --root-owner-group --build "$deb" "$out/gf75_${version}_amd64.deb"
 rpmbuild -bb --target x86_64 \
 	--define "_topdir $work/rpm" \
 	--define "_rpmdir $out" \
-	--define '_build_name_fmt %%{NAME}-%%{VERSION}-%%{RELEASE}.%%{ARCH}.rpm' \
-	--define "app_version $version" \
+	--define "_build_name_fmt %%{NAME}-$version-%%{RELEASE}.%%{ARCH}.rpm" \
+	--define "app_version $package_version" \
 	--define "app_root $root" \
 	--define "app_license $(pwd)/LICENSE" \
 	--define "app_third_party $work/THIRD-PARTY-LICENSES" \

@@ -6,10 +6,15 @@
 #
 # Empacotadores usam PREFIX=/usr e DESTDIR. No Flatpak, UDEVDIR= (vazio) deixa
 # a regra udev de fora, porque ela só funciona no sistema.
+#
+# CHANNEL diz ao app quem cuida das atualizações. Pacotes mantidos por uma
+# distribuição usam `make build CHANNEL=distro`, que desliga a verificação de
+# versões novas. Os pacotes da página de releases usam CHANNEL=release.
 
 PREFIX ?= /usr/local
 UDEVDIR ?= /usr/lib/udev/rules.d
 DESTDIR ?=
+CHANNEL ?=
 
 ID := br.dev.vinicgobbi.gf75
 BIN := $(DESTDIR)$(PREFIX)/bin/gf75
@@ -26,7 +31,7 @@ RULE := $(if $(UDEVDIR),$(DESTDIR)$(UDEVDIR)/70-gf75.rules)
 .PHONY: build install uninstall check-data refresh
 
 build:
-	cargo build --release --locked -p gf75-gtk
+	GF75_CHANNEL='$(CHANNEL)' cargo build --release --locked -p gf75-gtk
 
 install:
 	install -Dm755 target/release/gf75 $(BIN)

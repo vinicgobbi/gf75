@@ -4,11 +4,13 @@ mod controls;
 mod details;
 mod dialog;
 mod i18n;
+mod news;
 mod palette;
 mod preferences;
 mod preview;
 mod reaction;
 mod session;
+mod update;
 mod window;
 mod worker;
 

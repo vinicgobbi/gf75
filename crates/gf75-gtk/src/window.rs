@@ -5,15 +5,20 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use adw::prelude::*;
-use gf75_core::{Accent, AccentWatcher, Change, ColorSource, Features, Frame, Revision, States};
+use gf75_core::{
+    Accent, AccentWatcher, Change, ColorSource, Features, Frame, Revision, States, UpdateError,
+    Updates,
+};
 use gtk::{gio, glib};
 
 use crate::controls::Controls;
 use crate::details::{Details, REPORT};
 use crate::dialog::{about_dialog, preferences_dialog};
 use crate::i18n::{is_portuguese, tr};
+use crate::news;
 use crate::preferences::Preferences;
 use crate::reaction::ReactionPage;
+use crate::update::{self, Updater};
 use crate::worker::{Status, Worker};
 
 const HELP: &str = "https://github.com/vinicgobbi/gf75";
@@ -25,6 +30,9 @@ const TABS_BELOW: &str = "max-width: 560sp";
 
 /// Trocas seguidas da cor do sistema viram uma gravação só.
 const SYNC_DELAY: Duration = Duration::from_millis(500);
+
+/// Posição de "Verificar atualizações" no menu, depois dos detalhes do teclado.
+const UPDATE_ITEM: i32 = 2;
 
 thread_local! {
     /// Conteúdo da janela, acessado só pela thread da interface.
@@ -53,6 +61,15 @@ struct Content {
     offer: adw::Banner,
     /// Explica por que não dá para aplicar, enquanto o teclado não está no cabo.
     connection: adw::Banner,
+    /// Versão nova do app. Dá lugar aos outros avisos, que são sobre o teclado.
+    update: adw::Banner,
+    updater: OnceCell<Rc<Updater>>,
+    /// O usuário pediu a verificação e espera o resultado.
+    asked: Cell<bool>,
+    /// Mensagem de verificação em andamento.
+    checking: RefCell<Option<adw::Toast>>,
+    menu: gio::Menu,
+    menu_button: gtk::MenuButton,
     /// Última situação do teclado, para a janela de detalhes.
     status: RefCell<Status>,
     revision: RefCell<Option<Revision>>,
@@ -130,6 +147,18 @@ impl Content {
                 .button_label(tr("Keep Current", "Manter atual"))
                 .build(),
             connection: adw::Banner::builder().use_markup(false).build(),
+            update: adw::Banner::builder()
+                .button_label(tr("See What’s New", "Ver novidades"))
+                .action_name("win.news")
+                .build(),
+            updater: OnceCell::new(),
+            asked: Cell::default(),
+            checking: RefCell::default(),
+            menu: gio::Menu::new(),
+            menu_button: gtk::MenuButton::builder()
+                .icon_name("open-menu-symbolic")
+                .primary(true)
+                .build(),
             status: RefCell::new(Status::Reading),
             revision: RefCell::default(),
             states: Cell::default(),
@@ -162,6 +191,14 @@ impl Content {
                 content.warn_loss();
             }
         });
+        for banner in [&content.connection, &content.offer, &content.reacting] {
+            let weak = Rc::downgrade(&content);
+            banner.connect_revealed_notify(move |_| {
+                if let Some(content) = weak.upgrade() {
+                    content.show_update();
+                }
+            });
+        }
         // Descartar a última escolha oferecida é o mesmo que ficar com a atual.
         let weak = Rc::downgrade(&content);
         content.controls.discard.connect_clicked(move |_| {
@@ -430,7 +467,7 @@ impl Content {
 
     fn view(&self) -> adw::ToolbarView {
         let header = adw::HeaderBar::new();
-        let menu = gio::Menu::new();
+        let menu = &self.menu;
         menu.append(
             Some(tr("Preferences", "Preferências")),
             Some("win.preferences"),
@@ -445,14 +482,9 @@ impl Content {
         );
         menu.append(Some(tr("About GF75", "Sobre o GF75")), Some("win.about"));
         menu.append(Some(tr("Quit", "Encerrar")), Some("app.quit"));
-        header.pack_end(
-            &gtk::MenuButton::builder()
-                .icon_name("open-menu-symbolic")
-                .tooltip_text(tr("Main Menu", "Menu principal"))
-                .menu_model(&menu)
-                .primary(true)
-                .build(),
-        );
+        header.pack_end(&self.menu_button);
+        self.menu_button.set_menu_model(Some(menu));
+        self.show_update();
         let title = gtk::Box::new(gtk::Orientation::Horizontal, 0);
         title.append(&self.switcher);
         title.append(&self.title);
@@ -464,8 +496,145 @@ impl Content {
         view.add_top_bar(&self.connection);
         view.add_top_bar(&self.offer);
         view.add_top_bar(&self.reacting);
+        view.add_top_bar(&self.update);
         view.add_bottom_bar(&self.switcher_bar);
         view
+    }
+
+    fn set_updater(self: &Rc<Self>, updater: Rc<Updater>) {
+        let weak = Rc::downgrade(self);
+        self.preferences.connect_updates(move || {
+            if let Some(content) = weak.upgrade() {
+                content.show_update();
+            }
+        });
+        let _ = self.updater.set(updater);
+    }
+
+    /// Avisa da versão nova, se houver uma. Com outro aviso na janela, fica só a
+    /// marca no menu.
+    fn show_update(&self) {
+        let updates = self.updater.get().map(|updater| updater.updates());
+        let version = updates
+            .as_ref()
+            .filter(|updates| updates.notify)
+            .and_then(Updates::latest);
+        let busy = [&self.connection, &self.offer, &self.reacting]
+            .iter()
+            .any(|banner| banner.is_revealed());
+        self.update.set_revealed(version.is_some() && !busy);
+
+        let label = version
+            .map(|version| format!("GF75 {version} {}", tr("is available", "está disponível")));
+        if let Some(label) = &label {
+            self.update.set_title(label);
+            self.menu_button.add_css_class("accent");
+        } else {
+            self.menu_button.remove_css_class("accent");
+        }
+        self.menu_button.set_tooltip_text(Some(&match &label {
+            Some(label) => format!("{} · {label}", tr("Main Menu", "Menu principal")),
+            None => tr("Main Menu", "Menu principal").to_owned(),
+        }));
+        if self.updater.get().is_none() || self.menu.n_items() <= UPDATE_ITEM {
+            return;
+        }
+        // Um item ou o outro, sempre na mesma posição.
+        let shown = self
+            .menu
+            .item_attribute_value(UPDATE_ITEM, gio::MENU_ATTRIBUTE_ACTION, None)
+            .and_then(|action| action.get::<String>());
+        if shown.is_some_and(|action| ["win.news", "win.check-updates"].contains(&&*action)) {
+            self.menu.remove(UPDATE_ITEM);
+        }
+        match &label {
+            Some(label) => self.menu.insert(UPDATE_ITEM, Some(label), Some("win.news")),
+            None => self.menu.insert(
+                UPDATE_ITEM,
+                Some(tr("Check for Updates", "Verificar atualizações")),
+                Some("win.check-updates"),
+            ),
+        }
+    }
+
+    /// Procura versões novas. Sem o usuário pedir (`asked`), no máximo uma vez por
+    /// dia, e as falhas ficam só no log.
+    fn check_updates(self: &Rc<Self>, asked: bool) {
+        let Some(updater) = self.updater.get().cloned() else {
+            return;
+        };
+        if asked {
+            // Repetir o pedido não repete a mensagem.
+            if !self.asked.replace(true) {
+                let toast = self.toast(tr("Checking for updates…", "Verificando atualizações…"));
+                self.checking.replace(Some(toast));
+            }
+        } else if !updater.is_due() {
+            return;
+        }
+        // Se já houver uma em andamento, é ela que responde ao usuário.
+        if updater.is_checking() {
+            return;
+        }
+        let weak = Rc::downgrade(self);
+        glib::spawn_future_local(async move {
+            let result = updater.check().await;
+            if let Some(content) = weak.upgrade() {
+                content.show_update();
+                content.finish_check(result);
+            }
+        });
+    }
+
+    fn finish_check(self: &Rc<Self>, result: Result<(), UpdateError>) {
+        if let Err(error) = result {
+            glib::g_info!("gf75", "Verificação de atualizações: {error}");
+        }
+        if !self.asked.take() {
+            return;
+        }
+        if let Some(toast) = self.checking.take() {
+            toast.dismiss();
+        }
+        if let Err(error) = result {
+            self.toast(&update::describe(error));
+        } else if !self.open_news() {
+            self.toast(&format!(
+                "{} ({})",
+                tr(
+                    "You have the latest version",
+                    "Você já tem a versão mais recente"
+                ),
+                update::installed()
+            ));
+        }
+    }
+
+    fn toast(&self, title: &str) -> adw::Toast {
+        let toast = adw::Toast::new(title);
+        toast.set_use_markup(false);
+        self.toasts.add_toast(toast.clone());
+        toast
+    }
+
+    /// Abre a janela de novidades. Devolve `false` se não há versão nova.
+    fn open_news(self: &Rc<Self>) -> bool {
+        let Some(updater) = self.updater.get() else {
+            return false;
+        };
+        let updates = updater.updates();
+        if updates.releases.is_empty() {
+            return false;
+        }
+        let ignoring = updater.clone();
+        news::dialog(
+            &updates,
+            &updater.installed,
+            update::channel(),
+            move |version| ignoring.ignore(version),
+        )
+        .present(Some(&self.toasts));
+        true
     }
 
     /// Explica por que os ajustes não podem ser aplicados agora, ou por que só
@@ -655,6 +824,9 @@ pub fn build(app: &adw::Application, hidden: bool) -> adw::ApplicationWindow {
         }
     });
 
+    if let Some(updater) = Updater::new(preferences.clone()) {
+        content.set_updater(updater);
+    }
     let view = content.view();
     let window = adw::ApplicationWindow::builder()
         .application(app)
@@ -668,6 +840,14 @@ pub fn build(app: &adw::Application, hidden: bool) -> adw::ApplicationWindow {
     for breakpoint in content.breakpoints() {
         window.add_breakpoint(breakpoint);
     }
+    // Ao iniciar, mesmo sem mostrar a janela, e sempre que ela reaparecer.
+    content.check_updates(false);
+    let weak = Rc::downgrade(&content);
+    window.connect_map(move |_| {
+        if let Some(content) = weak.upgrade() {
+            content.check_updates(false);
+        }
+    });
     CONTENT.with(|slot| {
         let _ = slot.set(content);
     });
@@ -708,6 +888,24 @@ pub fn build(app: &adw::Application, hidden: bool) -> adw::ApplicationWindow {
                 CONTENT.with(|content| {
                     if let Some(content) = content.get() {
                         content.open_details(window);
+                    }
+                });
+            })
+            .build(),
+        gio::ActionEntry::builder("check-updates")
+            .activate(|_, _, _| {
+                CONTENT.with(|content| {
+                    if let Some(content) = content.get() {
+                        content.check_updates(true);
+                    }
+                });
+            })
+            .build(),
+        gio::ActionEntry::builder("news")
+            .activate(|_, _, _| {
+                CONTENT.with(|content| {
+                    if let Some(content) = content.get() {
+                        content.open_news();
                     }
                 });
             })
@@ -1457,6 +1655,66 @@ mod tests {
         other.close();
     }
 
+    /// Versão nova: aviso, marca no menu, novidades e "Ignorar esta versão".
+    fn check_updates() {
+        use crate::update::tests::{RESPONSE, offline};
+        let action = |content: &Content| {
+            content
+                .menu
+                .item_attribute_value(UPDATE_ITEM, gio::MENU_ATTRIBUTE_ACTION, None)
+                .and_then(|action| action.get::<String>())
+        };
+        let open = |body: &str| {
+            let (preferences, _) = crate::preferences::tests::in_memory();
+            let content = Content::new(preferences.clone(), |_| {});
+            content.set_updater(Rc::new(offline(preferences, body)));
+            let window = adw::Window::builder().content(&content.view()).build();
+            window.present();
+            (content, window)
+        };
+
+        // Nada novo: só a opção no menu.
+        let (content, window) = open("[]");
+        assert!(!content.update.is_revealed());
+        assert_eq!(action(&content).as_deref(), Some("win.check-updates"));
+        assert!(!content.open_news());
+        // Uma falha só aparece para quem pediu a verificação.
+        content.check_updates(false);
+        content.check_updates(true);
+        content.check_updates(true);
+        assert!(content.asked.get());
+        wait(Duration::from_millis(500));
+        assert!(!content.asked.get());
+        assert!(content.checking.borrow().is_none());
+        assert!(!content.updater.get().unwrap().is_checking());
+        window.close();
+
+        // Versão nova: o aviso dá lugar aos do teclado, mas o menu fica marcado.
+        let (content, window) = open(RESPONSE);
+        let items = content.menu.n_items();
+        content.show(&Status::Disconnected);
+        assert!(!content.update.is_revealed());
+        assert!(content.menu_button.has_css_class("accent"));
+        assert_eq!(action(&content).as_deref(), Some("win.news"));
+        content.connection.set_revealed(false);
+        assert!(content.update.is_revealed());
+        assert!(content.update.title().contains("1.3.0"));
+        assert!(content.open_news());
+
+        // Ignorada: tudo volta ao normal, mas a lista ainda pode ser aberta.
+        content
+            .updater
+            .get()
+            .unwrap()
+            .ignore(&gf75_core::Version::new(1, 3, 0));
+        assert!(!content.update.is_revealed());
+        assert!(!content.menu_button.has_css_class("accent"));
+        assert_eq!(action(&content).as_deref(), Some("win.check-updates"));
+        assert_eq!(content.menu.n_items(), items);
+        assert!(content.open_news());
+        window.close();
+    }
+
     fn check_background() {
         let (preferences, _) = crate::preferences::tests::in_memory();
         let app = adw::Application::builder()
@@ -1525,6 +1783,7 @@ mod tests {
         check_sync();
         check_loss();
         check_background();
+        check_updates();
         crate::dialog::tests::check_dialog(|| wait(Duration::from_millis(100)));
 
         let lighting = Lighting {
@@ -1585,6 +1844,8 @@ mod tests {
             ("ultima-escolha", Status::Ready(lighting)),
             ("preferencias", Status::Ready(lighting)),
             ("sobre", Status::Ready(lighting)),
+            ("atualizacao", Status::Ready(lighting)),
+            ("novidades", Status::Ready(lighting)),
             ("atalhos", Status::Ready(lighting)),
             ("estreita", Status::Ready(lighting)),
             (
@@ -1725,6 +1986,13 @@ mod tests {
                     ..Change::default()
                 });
             }
+            if ["atualizacao", "novidades"].contains(&name) {
+                let updater = crate::update::tests::offline(
+                    content.preferences.clone(),
+                    crate::update::tests::RESPONSE,
+                );
+                content.set_updater(Rc::new(updater));
+            }
             let window = adw::Window::builder()
                 .title("GF75")
                 .default_width(match name {
@@ -1754,6 +2022,9 @@ mod tests {
             }
             if name.starts_with("detalhes") {
                 content.open_details(&window);
+            }
+            if name == "novidades" {
+                content.open_news();
             }
             if name == "sobre" {
                 about_dialog().present(Some(&window));

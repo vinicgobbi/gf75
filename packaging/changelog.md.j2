@@ -1,0 +1,20 @@
+{# O modelo padrão do commitizen, com destaque para as quebras de compatibilidade. #}
+{% for entry in tree %}
+
+## {{ entry.version }}{% if entry.date %} ({{ entry.date }}){% endif %}
+
+{% for change_key, changes in entry.changes.items() %}
+
+{% if change_key %}
+### {{ change_key }}
+{% endif %}
+
+{% for change in changes %}
+{% if change.scope %}
+- **{{ change.scope }}**: {% if change.breaking %}**quebra de compatibilidade:** {% endif %}{{ change.message }}
+{% elif change.message %}
+- {% if change.breaking %}**Quebra de compatibilidade:** {% endif %}{{ change.message }}
+{% endif %}
+{% endfor %}
+{% endfor %}
+{% endfor %}
