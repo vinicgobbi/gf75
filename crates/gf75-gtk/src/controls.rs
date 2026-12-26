@@ -425,6 +425,11 @@ impl Controls {
         bar
     }
 
+    /// Se um pedido foi enviado e o teclado ainda não foi relido.
+    pub fn is_writing(&self) -> bool {
+        self.writing.get()
+    }
+
     /// Libera os controles depois de uma gravação, que pode ter falhado ou sido
     /// interrompida.
     fn release(&self) {

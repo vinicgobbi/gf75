@@ -102,6 +102,8 @@ struct Content {
     loss: RefCell<Option<adw::Toast>>,
     sync_timer: RefCell<Option<glib::SourceId>>,
     apply: Rc<dyn Fn(Change)>,
+    #[cfg(test)]
+    announced: RefCell<Vec<String>>,
 }
 
 impl Content {
@@ -189,6 +191,8 @@ impl Content {
             loss: RefCell::default(),
             sync_timer: RefCell::default(),
             apply,
+            #[cfg(test)]
+            announced: RefCell::default(),
         });
         content
             .controls
@@ -312,7 +316,16 @@ impl Content {
         }
         match status {
             Status::Ready(lighting) => {
+                let wrote = self.controls.is_writing();
                 self.controls.update(lighting);
+                // Na tela, os botões mudam. Se falhou, os ajustes continuam pendentes,
+                // e o aviso da falha já foi anunciado.
+                if wrote && !self.controls.has_edits() {
+                    self.announce(tr(
+                        "Changes applied to the keyboard",
+                        "Ajustes aplicados ao teclado",
+                    ));
+                }
                 self.show_connection(status);
                 self.preferences
                     .remember_original_slot(lighting.custom_slot);
@@ -556,6 +569,15 @@ impl Content {
             self.quit_item
                 .append(Some(tr("Quit", "Encerrar")), Some("app.quit"));
         }
+    }
+
+    /// Diz algo só ao leitor de tela.
+    fn announce(&self, message: &str) {
+        self.toasts
+            .upcast_ref::<gtk::Widget>()
+            .announce(message, gtk::AccessibleAnnouncementPriority::Medium);
+        #[cfg(test)]
+        self.announced.borrow_mut().push(message.to_owned());
     }
 
     /// Mostra a janela, que pode estar escondida em segundo plano, para uma
@@ -1189,7 +1211,14 @@ mod tests {
 
         content.controls.apply_action.activate(None);
         assert_eq!(applied.get(), Some(choice));
+        // Só o sucesso é anunciado, e uma vez.
+        content.show(&Status::ApplyFailed(Error::Hid("falha".into())));
+        content.show(&ready(yellow));
+        assert!(content.announced.borrow().is_empty());
+        content.controls.apply_action.activate(None);
         content.show(&ready(blue));
+        content.show(&ready(blue));
+        assert_eq!(content.announced.borrow().len(), 1);
         assert!(!content.offer.is_revealed());
 
         // "Manter atual" descarta e esquece.
