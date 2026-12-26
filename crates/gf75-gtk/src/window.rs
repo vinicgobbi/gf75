@@ -1504,6 +1504,13 @@ mod tests {
             .filter(|focus| focus.is_ancestor(&controls.page))
             .count();
         assert!(in_page >= 15, "só {in_page} controles alcançados");
+        // Uma parada por controle: a linha que o contém não recebe foco.
+        for focus in &reached {
+            assert!(
+                !reached.iter().any(|other| other.is_ancestor(focus)),
+                "{focus:?} fica dentro de outra parada"
+            );
+        }
         assert!(
             reached
                 .iter()

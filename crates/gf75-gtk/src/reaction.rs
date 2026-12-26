@@ -50,9 +50,11 @@ pub struct ReactionPage {
     sync: adw::SwitchRow,
     palette: ColorGrid,
     custom: gtk::ColorDialogButton,
-    gradient: adw::ActionRow,
-    /// Marca o gradiente quando ele está em uso.
-    gradient_check: gtk::Image,
+    /// Marcado quando o gradiente está em uso.
+    gradient_check: gtk::CheckButton,
+    /// Par de `gradient_check` que não aparece: representa todas as outras cores,
+    /// para ele ser um botão de opção, que não se desmarca com outro clique.
+    other_check: gtk::CheckButton,
     colors: adw::PreferencesGroup,
     rows: RefCell<Vec<ColorRow>>,
     add: adw::ActionRow,
@@ -135,16 +137,23 @@ impl ReactionPage {
         let custom_row = adw::ActionRow::builder()
             .title(tr("Other Color", "Outra cor"))
             .activatable_widget(&custom)
+            // O foco fica no botão, sem uma segunda parada na linha.
+            .focusable(false)
             .build();
         custom_row.add_suffix(&custom);
-        let gradient_check = gtk::Image::from_icon_name("object-select-symbolic");
+        let other_check = gtk::CheckButton::builder().active(true).build();
+        let gradient_check = gtk::CheckButton::builder()
+            .group(&other_check)
+            .valign(gtk::Align::Center)
+            .build();
         let gradient = adw::ActionRow::builder()
             .title(tr("Several Colors", "Várias cores"))
             .subtitle(tr(
                 "From the left to the right of the keyboard",
                 "Da esquerda para a direita do teclado",
             ))
-            .activatable(true)
+            .activatable_widget(&gradient_check)
+            .focusable(false)
             .build();
         gradient.add_suffix(&gradient_check);
         let colors = adw::PreferencesGroup::builder()
@@ -195,8 +204,8 @@ impl ReactionPage {
             sync,
             palette,
             custom,
-            gradient,
             gradient_check,
+            other_check,
             colors,
             rows: RefCell::default(),
             add,
@@ -295,8 +304,11 @@ impl ReactionPage {
         });
 
         let weak = Rc::downgrade(self);
-        self.gradient.connect_activated(move |_| {
-            if let Some(page) = weak.upgrade() {
+        self.gradient_check.connect_active_notify(move |check| {
+            if let Some(page) = weak.upgrade()
+                && !page.updating.get()
+                && check.is_active()
+            {
                 // A primeira escolha já começa com cores, para a reação mudar na hora.
                 if page.preferences.reaction_choices().colors.len() < MIN_COLORS {
                     page.preferences.set_reaction_colors(&DEFAULT_GRADIENT);
@@ -400,12 +412,11 @@ impl ReactionPage {
             .set_active(choices.source == SourceKind::Multicolor);
         self.custom
             .set_rgba(&to_rgba(choices.color.unwrap_or(DEFAULT_COLOR)));
-        self.gradient_check
-            .set_opacity(if choices.source == SourceKind::Gradient {
-                1.0
-            } else {
-                0.0
-            });
+        if choices.source == SourceKind::Gradient {
+            self.gradient_check.set_active(true);
+        } else {
+            self.other_check.set_active(true);
+        }
         self.show_colors(&choices);
         self.updating.set(false);
     }
@@ -455,6 +466,7 @@ impl ReactionPage {
         let row = adw::ActionRow::builder()
             .title(&title)
             .activatable_widget(&button)
+            .focusable(false)
             .build();
         row.add_suffix(&button);
         row.add_suffix(&remove);
@@ -704,9 +716,9 @@ pub mod tests {
         );
 
         // Várias cores começa com duas, que não podem ser removidas.
-        assert_eq!(page.gradient_check.opacity(), 0.0);
-        page.gradient.emit_by_name::<()>("activated", &[]);
-        assert_eq!(page.gradient_check.opacity(), 1.0);
+        assert!(!page.gradient_check.is_active());
+        page.gradient_check.set_active(true);
+        assert!(page.gradient_check.is_active());
         assert!(!page.sync.is_active());
         assert_eq!(preferences.reaction_choices().colors, DEFAULT_GRADIENT);
         assert_eq!(visible_colors(&page), 2);
@@ -716,6 +728,14 @@ pub mod tests {
                 .iter()
                 .all(|row| !row.remove.is_sensitive())
         );
+
+        // Outra cor o desmarca, e voltar a ele mantém as cores.
+        red_button.emit_clicked();
+        assert!(!page.gradient_check.is_active() && red_button.is_active());
+        assert_eq!(visible_colors(&page), 0);
+        page.gradient_check.set_active(true);
+        assert!(!red_button.is_active());
+        assert_eq!(visible_colors(&page), 2);
 
         // Adicionar repete a última cor, até o limite.
         page.add.emit_by_name::<()>("activated", &[]);

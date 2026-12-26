@@ -146,6 +146,8 @@ impl Controls {
         let custom_row = adw::ActionRow::builder()
             .title(tr("Other Color", "Outra cor"))
             .activatable_widget(&custom)
+            // O foco fica no botão, sem uma segunda parada na linha.
+            .focusable(false)
             .build();
         custom_row.add_suffix(&custom);
 
@@ -795,6 +797,7 @@ impl Controls {
 /// Controle com uma marca em cada posição possível, do menor ao maior.
 fn scale_row(title: &str, max: f64) -> (adw::ActionRow, gtk::Scale) {
     let scale = gtk::Scale::with_range(gtk::Orientation::Horizontal, 1.0, max, 1.0);
+    // O valor desenhado pelo próprio controle encosta no botão na posição máxima.
     scale.set_draw_value(false);
     scale.set_round_digits(0);
     let mut value = 1.0;
@@ -806,8 +809,25 @@ fn scale_row(title: &str, max: f64) -> (adw::ActionRow, gtk::Scale) {
     scale.set_width_request(150);
     scale.set_hexpand(true);
     scale.update_property(&[gtk::accessible::Property::Label(title)]);
-    let row = adw::ActionRow::builder().title(title).build();
+    let row = adw::ActionRow::builder()
+        .title(title)
+        // O foco fica no controle, sem uma segunda parada na linha.
+        .focusable(false)
+        .build();
+    // O leitor de tela já diz o valor do controle.
+    let label = gtk::Label::builder()
+        .css_classes(["numeric", "dim-label"])
+        .width_chars(1)
+        .accessible_role(gtk::AccessibleRole::Presentation)
+        .build();
+    scale
+        .adjustment()
+        .bind_property("value", &label, "label")
+        .transform_to(|_, value: f64| Some(format!("{value:.0}")))
+        .sync_create()
+        .build();
     row.add_suffix(&scale);
+    row.add_suffix(&label);
     (row, scale)
 }
 
