@@ -181,7 +181,7 @@ fn report(technical: &str, revision: Option<&Revision>) -> String {
     lines.join("\n")
 }
 
-pub struct Details {
+pub struct DetailsDialog {
     pub dialog: adw::PreferencesDialog,
     model: adw::ActionRow,
     connection: adw::ActionRow,
@@ -201,7 +201,7 @@ pub struct Details {
     reset: adw::PreferencesGroup,
 }
 
-impl Details {
+impl DetailsDialog {
     pub fn new() -> Self {
         let row = |title| {
             adw::ActionRow::builder()

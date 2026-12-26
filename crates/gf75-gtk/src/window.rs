@@ -11,13 +11,14 @@ use gf75_core::{
 };
 use gtk::{gio, glib};
 
-use crate::controls::Controls;
-use crate::details::{Details, REPORT};
-use crate::dialog::{about_dialog, preferences_dialog};
+use crate::about_dialog::about_dialog;
+use crate::details_dialog::{DetailsDialog, REPORT};
 use crate::i18n::{apply_failure, is_portuguese, read_failure, tr};
-use crate::news;
-use crate::preferences::Preferences;
-use crate::reaction::ReactionPage;
+use crate::lighting_page::LightingPage;
+use crate::news_dialog::news_dialog;
+use crate::preferences_dialog::preferences_dialog;
+use crate::reaction_page::ReactionPage;
+use crate::settings::Preferences;
 use crate::update::{self, Updater};
 use crate::worker::{Status, Worker};
 
@@ -49,7 +50,7 @@ thread_local! {
 
 struct Content {
     toasts: adw::ToastOverlay,
-    controls: Rc<Controls>,
+    controls: Rc<LightingPage>,
     reaction: Rc<ReactionPage>,
     /// Abas da iluminação, que espera o "Aplicar", e da reação ao áudio.
     stack: adw::ViewStack,
@@ -90,7 +91,7 @@ struct Content {
     /// Última falha desta sessão, para o relato nos detalhes.
     failure: RefCell<Option<Error>>,
     /// Janela de detalhes, enquanto estiver aberta.
-    details: RefCell<Option<Details>>,
+    details: RefCell<Option<DetailsDialog>>,
     /// A cor do sistema mudou ou o cabo foi reconectado, e falta acompanhar.
     sync_due: Cell<bool>,
     accent_known: Cell<bool>,
@@ -114,7 +115,7 @@ impl Content {
             on_apply(change);
         });
         let on_click = apply.clone();
-        let controls = Controls::new(
+        let controls = LightingPage::new(
             preferences.sync(),
             move |on| sync.set_sync(on),
             move |change| on_click(change),
@@ -284,7 +285,7 @@ impl Content {
         self.reaction.set_supported(features.direct);
     }
 
-    fn fill(&self, details: &Details) {
+    fn fill(&self, details: &DetailsDialog) {
         details.show(
             &self.status.borrow(),
             self.revision.borrow().as_ref(),
@@ -294,7 +295,7 @@ impl Content {
     }
 
     fn open_details(self: &Rc<Self>, parent: &impl IsA<gtk::Widget>) {
-        let details = Details::new();
+        let details = DetailsDialog::new();
         self.fill(&details);
         details.set_reacting(self.reacting.is_revealed());
         let weak = Rc::downgrade(self);
@@ -709,7 +710,7 @@ impl Content {
             return false;
         }
         let ignoring = updater.clone();
-        news::dialog(
+        news_dialog(
             &updates,
             &updater.installed,
             update::channel(),
@@ -1178,7 +1179,7 @@ mod tests {
             ..Change::default()
         };
         let open = || {
-            let (preferences, _) = crate::preferences::tests::in_memory();
+            let (preferences, _) = crate::settings::tests::in_memory();
             preferences.save_choice(&choice);
             let applied = Rc::new(Cell::new(None));
             let record = applied.clone();
@@ -1240,7 +1241,7 @@ mod tests {
         assert_eq!(applied.get(), None);
 
         // Com a cor do sistema ligada, ela vale no lugar da última cor.
-        let (preferences, _) = crate::preferences::tests::in_memory();
+        let (preferences, _) = crate::settings::tests::in_memory();
         preferences.save_choice(&choice);
         preferences.set_sync(true);
         let content = Content::new(preferences, |_| {});
@@ -1261,7 +1262,7 @@ mod tests {
             custom_slot: blue,
             effects: Default::default(),
         };
-        let open = |preferences: crate::preferences::Preferences| {
+        let open = |preferences: crate::settings::Preferences| {
             let sent = Rc::new(Cell::new(0));
             let record = sent.clone();
             let content = Content::new(preferences, move |_| record.set(record.get() + 1));
@@ -1269,7 +1270,7 @@ mod tests {
         };
 
         // Sem o teclado, os controles e a prévia aparecem no lugar de uma página.
-        let (preferences, _) = crate::preferences::tests::in_memory();
+        let (preferences, _) = crate::settings::tests::in_memory();
         let (content, sent) = open(preferences.clone());
         let page = content.stack.clone().upcast::<gtk::Widget>();
         for status in [
@@ -1358,7 +1359,7 @@ mod tests {
         };
         // A última escolha com um efeito não é oferecida, e a reação ligada não
         // segura a cor do sistema.
-        let (preferences, _) = crate::preferences::tests::in_memory();
+        let (preferences, _) = crate::settings::tests::in_memory();
         preferences.save_choice(&Change {
             power: Some(true),
             style: Effect::new(6).map(Style::Effect),
@@ -1413,7 +1414,7 @@ mod tests {
     }
 
     fn check_details() {
-        let (preferences, _) = crate::preferences::tests::in_memory();
+        let (preferences, _) = crate::settings::tests::in_memory();
         let content = Content::new(preferences, |_| {});
         let window = adw::Window::builder().content(&content.view()).build();
         let refreshed = Rc::new(Cell::new(0));
@@ -1438,7 +1439,8 @@ mod tests {
         content.show_live(Some(live));
         content.open_details(&window);
         wait(Duration::from_millis(300));
-        let check = |check: &dyn Fn(&Details)| check(content.details.borrow().as_ref().unwrap());
+        let check =
+            |check: &dyn Fn(&DetailsDialog)| check(content.details.borrow().as_ref().unwrap());
         check(&|details| {
             assert!(!details.refresh.is_sensitive());
             assert_eq!(details.system.subtitle().as_deref(), Some("Mac"));
@@ -1466,7 +1468,7 @@ mod tests {
 
     /// Tudo o que é interativo é alcançado com Tab; a prévia, que só mostra, não.
     fn check_focus() {
-        let (preferences, _) = crate::preferences::tests::in_memory();
+        let (preferences, _) = crate::settings::tests::in_memory();
         let content = Content::new(preferences, |_| {});
         content.set_accent(Accent::Available(Rgb::new(0x35, 0x84, 0xe4)));
         content.show(&Status::NoPermission);
@@ -1543,7 +1545,8 @@ mod tests {
         assert!(
             reached
                 .iter()
-                .all(|focus| focus.type_() != crate::preview::KeyboardPreview::static_type()),
+                .all(|focus| focus.type_()
+                    != crate::keyboard_preview::KeyboardPreview::static_type()),
             "a prévia não recebe foco"
         );
         window.close();
@@ -1562,7 +1565,7 @@ mod tests {
                 effects: Default::default(),
             })
         };
-        let (preferences, _) = crate::preferences::tests::in_memory();
+        let (preferences, _) = crate::settings::tests::in_memory();
         let content = Content::new(preferences, |_| {});
         let controls = &content.controls;
         let window = adw::Window::builder()
@@ -1646,9 +1649,9 @@ mod tests {
             settings.set_gtk_xft_dpi(normal * scale / 100);
             for page in ["lighting", "reaction"] {
                 let case = format!("{page} a {scale}%");
-                let (preferences, _) = crate::preferences::tests::in_memory();
+                let (preferences, _) = crate::settings::tests::in_memory();
                 preferences.set_activation(gf75_core::Activation::Media);
-                preferences.set_source_kind(crate::preferences::SourceKind::Gradient);
+                preferences.set_source_kind(crate::settings::SourceKind::Gradient);
                 let content = Content::new(preferences, |_| {});
                 content.show(&Status::NoPermission);
                 content.stack.set_visible_child_name(page);
@@ -1718,7 +1721,7 @@ mod tests {
             })
         };
         let open = |synced| {
-            let (preferences, _) = crate::preferences::tests::in_memory();
+            let (preferences, _) = crate::settings::tests::in_memory();
             preferences.set_sync(synced);
             let applied = Rc::new(RefCell::new(Vec::new()));
             let record = applied.clone();
@@ -1798,7 +1801,7 @@ mod tests {
         assert!(!content.controls.has_edits());
 
         // A cor do sistema vai sozinha, sem levar os ajustes pendentes.
-        let (preferences, _) = crate::preferences::tests::in_memory();
+        let (preferences, _) = crate::settings::tests::in_memory();
         preferences.set_sync(true);
         let sent = Rc::new(RefCell::new(Vec::new()));
         let record = sent.clone();
@@ -1838,7 +1841,7 @@ mod tests {
             })
         };
         let open = |synced| {
-            let (preferences, _) = crate::preferences::tests::in_memory();
+            let (preferences, _) = crate::settings::tests::in_memory();
             preferences.set_sync(synced);
             let applied = Rc::new(RefCell::new(Vec::new()));
             let record = applied.clone();
@@ -1950,7 +1953,7 @@ mod tests {
                 .and_then(|action| action.get::<String>())
         };
         let open = |body: &str| {
-            let (preferences, _) = crate::preferences::tests::in_memory();
+            let (preferences, _) = crate::settings::tests::in_memory();
             let content = Content::new(preferences.clone(), |_| {});
             content.set_updater(Rc::new(offline(preferences, body)));
             let window = adw::Window::builder().content(&content.view()).build();
@@ -2001,7 +2004,7 @@ mod tests {
     }
 
     fn check_background() {
-        let (preferences, _) = crate::preferences::tests::in_memory();
+        let (preferences, _) = crate::settings::tests::in_memory();
         let app = adw::Application::builder()
             .application_id(crate::APP_ID)
             .flags(gio::ApplicationFlags::NON_UNIQUE)
@@ -2039,7 +2042,7 @@ mod tests {
 
     /// "Encerrar" acompanha a opção de segundo plano, no fim do menu.
     fn check_menu() {
-        let (preferences, _) = crate::preferences::tests::in_memory();
+        let (preferences, _) = crate::settings::tests::in_memory();
         let content = Content::new(preferences.clone(), |_| {});
         let window = adw::Window::builder().content(&content.view()).build();
         let actions = || {
@@ -2076,7 +2079,7 @@ mod tests {
     /// O sistema encerra um app em segundo plano pela ação `quit`, com a janela
     /// escondida. A pergunta e o aviso precisam aparecer.
     fn check_quit() {
-        let (preferences, _) = crate::preferences::tests::in_memory();
+        let (preferences, _) = crate::settings::tests::in_memory();
         let app = adw::Application::builder()
             // Diferente do de `check_background`, no mesmo processo.
             .application_id("br.dev.vinicgobbi.gf75.teste")
@@ -2168,9 +2171,9 @@ mod tests {
         check_focus();
         check_focus_return();
         check_sizes();
-        crate::controls::tests::check_controls();
-        crate::preview::tests::check_preview();
-        crate::reaction::tests::check_reaction();
+        crate::lighting_page::tests::check_controls();
+        crate::keyboard_preview::tests::check_preview();
+        crate::reaction_page::tests::check_reaction();
         check_last_choice();
         check_offline();
         check_untested();
@@ -2182,7 +2185,7 @@ mod tests {
         check_updates();
         check_menu();
         check_quit();
-        crate::dialog::tests::check_dialog(|| wait(Duration::from_millis(100)));
+        crate::preferences_dialog::tests::check_dialog(|| wait(Duration::from_millis(100)));
     }
 
     /// Gera uma imagem de cada estado, para conferência visual:
@@ -2311,7 +2314,7 @@ mod tests {
             ("tema-claro-arco-iris", effect(15)),
         ];
         for (name, status) in screens {
-            let (preferences, _) = crate::preferences::tests::in_memory();
+            let (preferences, _) = crate::settings::tests::in_memory();
             if ["ultima-escolha", "estreita-pendente"].contains(&name) {
                 preferences.save_choice(&Change {
                     color: Some(Rgb::new(0, 0, 0xff)),
@@ -2328,7 +2331,7 @@ mod tests {
                 } else {
                     gf75_core::Activation::Always
                 });
-                preferences.set_source_kind(crate::preferences::SourceKind::Gradient);
+                preferences.set_source_kind(crate::settings::SourceKind::Gradient);
                 preferences.set_reaction_colors(&[
                     Rgb::new(0xff, 0x00, 0x00),
                     Rgb::new(0x80, 0x00, 0xff),
@@ -2338,10 +2341,10 @@ mod tests {
                     preferences.set_reaction_effect(gf75_core::ReactionEffect::Spectrum);
                 }
                 if name == "reacao-sem-cor-do-sistema" {
-                    preferences.set_source_kind(crate::preferences::SourceKind::System);
+                    preferences.set_source_kind(crate::settings::SourceKind::System);
                 }
                 if name == "reacao-cores" {
-                    preferences.set_source_kind(crate::preferences::SourceKind::Multicolor);
+                    preferences.set_source_kind(crate::settings::SourceKind::Multicolor);
                 }
             }
             adw::StyleManager::default().set_color_scheme(
@@ -2447,7 +2450,7 @@ mod tests {
                 content.set_accent(Accent::Unset);
             }
             if name == "preferencias" {
-                let (preferences, _) = crate::preferences::tests::in_memory();
+                let (preferences, _) = crate::settings::tests::in_memory();
                 preferences_dialog(&preferences).present(Some(&window));
             }
             if name.starts_with("detalhes") || name.ends_with("detalhes") {

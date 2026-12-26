@@ -13,10 +13,10 @@ use gf75_core::{
 };
 use gtk::{gio, glib};
 
-use crate::details::reset_hint;
+use crate::color_section::{ColorGrid, accent_description, color_button, from_rgba, to_rgba};
+use crate::details_dialog::reset_hint;
 use crate::i18n::tr;
-use crate::palette::{ColorGrid, accent_description, color_button, from_rgba, to_rgba};
-use crate::preview::KeyboardPreview;
+use crate::keyboard_preview::KeyboardPreview;
 
 /// Nomes dos efeitos nativos validados, pelo número. São os do Aula-Hub, do
 /// fabricante, e a tradução deles. O 6, que não está lá, usa o do driver online.
@@ -40,7 +40,7 @@ const EFFECTS: [(u8, (&str, &str)); 14] = [
 /// Quem acompanha uma mudança, registrado depois da criação.
 type Listener<T> = RefCell<Option<Box<dyn Fn(T)>>>;
 
-pub struct Controls {
+pub struct LightingPage {
     pub page: adw::PreferencesPage,
     /// Ficam na barra de título e usam as ações abaixo.
     pub apply: gtk::Button,
@@ -100,7 +100,7 @@ pub struct Controls {
     effects_allowed: Cell<bool>,
 }
 
-impl Controls {
+impl LightingPage {
     /// `on_sync` avisa quando o usuário liga ou desliga a cor do sistema.
     pub fn new(
         synced: bool,
@@ -841,9 +841,9 @@ pub mod tests {
     use gf75_core::Settings;
 
     use super::*;
-    use crate::palette::PRESETS;
+    use crate::color_section::PRESETS;
 
-    impl Controls {
+    impl LightingPage {
         /// Iluminação mostrada na prévia, com os ajustes.
         pub fn preview_lighting(&self) -> Option<Lighting> {
             self.draft.borrow().preview()
@@ -851,7 +851,7 @@ pub mod tests {
     }
 
     /// Desconecta e descarta, para começar cada caso do zero.
-    fn forget(controls: &Controls) {
+    fn forget(controls: &LightingPage) {
         controls.disconnect();
         controls.draft.borrow_mut().discard();
     }
@@ -871,7 +871,7 @@ pub mod tests {
         let synced = Rc::new(Cell::new(None));
         let record_sync = synced.clone();
         let on_sync = move |on| record_sync.set(Some(on));
-        let controls = Controls::new(false, on_sync, move |change| {
+        let controls = LightingPage::new(false, on_sync, move |change| {
             let mut changes: Vec<Change> = record.take();
             changes.push(change);
             record.set(changes);
@@ -1147,7 +1147,7 @@ pub mod tests {
         check_effects(&controls, &sent);
     }
 
-    fn check_effects(controls: &Controls, sent: &Cell<Vec<Change>>) {
+    fn check_effects(controls: &LightingPage, sent: &Cell<Vec<Change>>) {
         let (blue, red) = (Rgb::new(0x35, 0x84, 0xe4), PRESETS[0].1);
         let effect = |number| Effect::new(number).unwrap();
         let style = |number| Some(Style::Effect(effect(number)));

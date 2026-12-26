@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use ashpd::desktop::background::Background;
 use gtk::glib;
 
-use crate::{APP_ID, i18n::tr, preferences::Preferences};
+use crate::{APP_ID, i18n::tr, settings::Preferences};
 
 /// Argumento para abrir o app sem mostrar a janela.
 pub const BACKGROUND_OPTION: &str = "background";

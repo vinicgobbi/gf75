@@ -571,7 +571,7 @@ fn describe_frame(frame: &Frame) -> String {
         format!(
             "{} {}, {} {percent}%",
             tr("All keys in", "Todas as teclas em"),
-            crate::palette::describe_color(first.color),
+            crate::color_section::describe_color(first.color),
             tr("brightness", "brilho"),
         )
     } else {
@@ -659,7 +659,7 @@ pub mod tests {
 
     #[test]
     fn legendas_contrastam_com_todas_as_cores() {
-        let colors = crate::palette::PRESETS.map(|(_, color)| color);
+        let colors = crate::color_section::PRESETS.map(|(_, color)| color);
         for ink in INKS {
             for high_contrast in [false, true] {
                 let palette = Palette::new(&ink, high_contrast);

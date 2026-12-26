@@ -9,10 +9,10 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
+use crate::color_section::{ColorGrid, accent_description, color_button, from_rgba, to_rgba};
 use crate::i18n::tr;
-use crate::palette::{ColorGrid, accent_description, color_button, from_rgba, to_rgba};
-use crate::preferences::{Preferences, ReactionChoices, SourceKind};
-use crate::preview::KeyboardPreview;
+use crate::keyboard_preview::KeyboardPreview;
+use crate::settings::{Preferences, ReactionChoices, SourceKind};
 use adw::prelude::*;
 use gf75_core::{
     Accent, Activation, DEFAULT_REACTION_COLOR as DEFAULT_COLOR, Frame, Layout, Lighting,
@@ -573,7 +573,7 @@ pub mod tests {
     const GREEN: Rgb = Rgb::new(0, 0xff, 0);
 
     fn open() -> (Rc<ReactionPage>, Preferences, gtk::gio::Settings) {
-        let (preferences, settings) = crate::preferences::tests::in_memory();
+        let (preferences, settings) = crate::settings::tests::in_memory();
         (
             ReactionPage::new(preferences.clone()),
             preferences,
@@ -780,7 +780,7 @@ pub mod tests {
         assert_eq!(from_rgba(&page.rows.borrow()[0].button.rgba()), GREEN);
 
         // A prévia mostra o quadro da reação e, quando ela para, o teclado.
-        let lighting = crate::preview::tests::lighting(Mode::Fixed, Some(RED), 9);
+        let lighting = crate::keyboard_preview::tests::lighting(Mode::Fixed, Some(RED), 9);
         page.set_still(lighting);
         let still = page.preview.current_frame().expect("quadro parado");
         assert!(still.leds.iter().all(|led| led.color == RED));
@@ -793,7 +793,7 @@ pub mod tests {
         page.show_live(Some(live.clone()));
         assert_eq!(page.preview.current_frame(), Some(live));
         // O teclado mudou durante a reação: aparece só quando ela para.
-        page.set_still(crate::preview::tests::lighting(Mode::Off, None, 9));
+        page.set_still(crate::keyboard_preview::tests::lighting(Mode::Off, None, 9));
         assert!(page.live.get());
         page.show_live(None);
         let back = page.preview.current_frame().expect("quadro parado");

@@ -15,7 +15,7 @@ use gtk::glib;
 use soup::prelude::*;
 
 use crate::i18n::tr;
-use crate::preferences::Preferences;
+use crate::settings::Preferences;
 
 /// Em segundos.
 const TIMEOUT: u32 = 20;
@@ -236,7 +236,7 @@ pub mod tests {
 
     #[test]
     fn busca_guarda_e_reaproveita_a_resposta() {
-        let (preferences, _) = crate::preferences::tests::in_memory();
+        let (preferences, _) = crate::settings::tests::in_memory();
         let cache = temporary("cache").join("releases.json");
         let (url, serving) = serve("200 OK", RESPONSE);
         let open = |url: &str| {
@@ -298,7 +298,7 @@ pub mod tests {
             ("500 X", "", UpdateError::Server(500), false),
             ("200 OK", "<html>", UpdateError::InvalidResponse, false),
         ] {
-            let (preferences, _) = crate::preferences::tests::in_memory();
+            let (preferences, _) = crate::settings::tests::in_memory();
             let before = preferences.last_check();
             let cache = temporary("falha");
             let (url, serving) = serve(status, body);

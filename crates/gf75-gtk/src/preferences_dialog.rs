@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Janelas de preferências e de informações do app.
+//! Janela de preferências.
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -9,40 +9,14 @@ use adw::prelude::*;
 use gtk::glib;
 
 use crate::i18n::tr;
-use crate::news;
-use crate::preferences::Preferences;
 use crate::session::{self, Request};
+use crate::settings::Preferences;
 use crate::update;
 
 pub fn preferences_dialog(preferences: &Preferences) -> adw::PreferencesDialog {
     let dialog = build(preferences).0;
     if update::channel().checks_updates() {
         add_updates(&dialog, preferences);
-    }
-    dialog
-}
-
-pub fn about_dialog() -> adw::AboutDialog {
-    let version = env!("CARGO_PKG_VERSION");
-    let dialog = adw::AboutDialog::builder()
-        .application_name("GF75")
-        .application_icon(crate::APP_ID)
-        .version(version)
-        .developer_name("Vinícius Gobbi")
-        .comments(tr(
-            "Lighting control for the Epomaker x Aula F75 keyboard.\n\n\
-                 Independent project, not affiliated with Epomaker or Aula.",
-            "Controle da iluminação do teclado Epomaker x Aula F75.\n\n\
-                 Projeto independente, sem vínculo com Epomaker ou Aula.",
-        ))
-        .website("https://github.com/vinicgobbi/gf75")
-        .issue_url("https://github.com/vinicgobbi/gf75/issues")
-        .copyright("© 2026 Vinícius Gobbi")
-        .license_type(gtk::License::Gpl30)
-        .build();
-    if let Some(highlights) = news::highlights(version) {
-        dialog.set_release_notes_version(version);
-        dialog.set_release_notes(&highlights);
     }
     dialog
 }
@@ -183,7 +157,7 @@ pub mod tests {
 
     /// Não mexe no início automático, que criaria um arquivo na conta de quem testa.
     pub fn check_dialog(wait: impl Fn()) {
-        let (preferences, _) = crate::preferences::tests::in_memory();
+        let (preferences, _) = crate::settings::tests::in_memory();
         for on in [true, false] {
             let (_dialog, [row, _]) = build(&preferences);
             assert_eq!(row.is_active(), !on);

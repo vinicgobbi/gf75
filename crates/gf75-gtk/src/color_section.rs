@@ -9,7 +9,7 @@ use gtk::gdk;
 use gtk::prelude::*;
 
 use crate::i18n::tr;
-use crate::preview::HIGH_CONTRAST_EDGE;
+use crate::keyboard_preview::HIGH_CONTRAST_EDGE;
 
 /// Cores puras, que ficam mais fiéis nos LEDs. Com exceção de laranja, roxo e
 /// rosa, todas já existem na paleta de fábrica do teclado.

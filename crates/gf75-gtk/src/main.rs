@@ -1,15 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-mod controls;
-mod details;
-mod dialog;
+mod about_dialog;
+mod color_section;
+mod details_dialog;
 mod i18n;
-mod news;
-mod palette;
-mod preferences;
-mod preview;
-mod reaction;
+mod keyboard_preview;
+mod lighting_page;
+mod news_dialog;
+mod preferences_dialog;
+mod reaction_page;
 mod session;
+mod settings;
 mod update;
 mod window;
 mod worker;

@@ -9,7 +9,7 @@ use gtk::glib;
 use crate::i18n::{is_portuguese, tr};
 
 /// `ignore` recebe a versão mais nova quando o usuário não quer mais o aviso dela.
-pub fn dialog(
+pub fn news_dialog(
     updates: &Updates,
     installed: &Version,
     channel: Channel,
