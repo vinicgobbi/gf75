@@ -61,6 +61,7 @@ Uma tela tem um módulo, um template e um widget, com o mesmo nome:
 | Preferências | `preferences_dialog.rs` | `preferences_dialog.ui` | `Gf75PreferencesDialog` |
 | Detalhes do teclado | `details_dialog.rs` | `details_dialog.ui` | `Gf75DetailsDialog` |
 | Novidades | `news_dialog.rs` | `news_dialog.ui` | `Gf75NewsDialog` |
+| Sobre | `about_dialog.rs` | – (a partir do metainfo) | `AdwAboutDialog` |
 
 Módulos sem tela: `settings.rs` (GSettings), `worker.rs`, `session.rs`, `update.rs` e `i18n.rs`.
 

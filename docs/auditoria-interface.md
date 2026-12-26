@@ -68,14 +68,14 @@ na versão mínima. O guia propõe classes de estilo e a cor de texto do própri
 
 ### HIG-01 · Importante · Falhas mostram detalhes internos
 
-- **Onde:** [i18n.rs](../crates/gf75-gtk/src/i18n.rs) (`describe`, `describe_in_english`),
-  [error.rs](../crates/gf75-core/src/error.rs), usados nos avisos de
-  [window.rs:293](../crates/gf75-gtk/src/window.rs#L293) e
-  [window.rs:642](../crates/gf75-gtk/src/window.rs#L642).
+- **Onde:** [i18n.rs](https://github.com/vinicgobbi/gf75/blob/a23e0703a69b26f21c6dc1787f7185259011695a/crates/gf75-gtk/src/i18n.rs) (`describe`, `describe_in_english`),
+  [error.rs](https://github.com/vinicgobbi/gf75/blob/a23e0703a69b26f21c6dc1787f7185259011695a/crates/gf75-core/src/error.rs), usados nos avisos de
+  [window.rs:293](https://github.com/vinicgobbi/gf75/blob/a23e0703a69b26f21c6dc1787f7185259011695a/crates/gf75-gtk/src/window.rs#L293) e
+  [window.rs:642](https://github.com/vinicgobbi/gf75/blob/a23e0703a69b26f21c6dc1787f7185259011695a/crates/gf75-gtk/src/window.rs#L642).
 - **Problema:** em inglês, o aviso inclui o erro formatado com `{error:?}`. Em português, usa o
   texto do núcleo, como "assinatura 5a a5 ausente em…". Outros textos citam "regra do sistema" e
-  "portal do sistema" ([palette.rs:36](../crates/gf75-gtk/src/palette.rs#L36),
-  [session.rs:127](../crates/gf75-gtk/src/session.rs#L127)).
+  "portal do sistema" ([palette.rs:36](https://github.com/vinicgobbi/gf75/blob/a23e0703a69b26f21c6dc1787f7185259011695a/crates/gf75-gtk/src/palette.rs#L36),
+  [session.rs:127](https://github.com/vinicgobbi/gf75/blob/a23e0703a69b26f21c6dc1787f7185259011695a/crates/gf75-gtk/src/session.rs#L127)).
 - **Correção:** uma frase simples por situação e o que fazer. O detalhe técnico vai para o log e
   para os Detalhes do teclado, com opção de copiar para o relato.
 - **Fonte:** [Writing Style, Terminology](https://developer.gnome.org/hig/guidelines/writing-style.html):
@@ -83,7 +83,7 @@ na versão mínima. O guia propõe classes de estilo e a cor de texto do própri
 
 ### HIG-02 · Importante · Avisos longos ou passageiros demais
 
-- **Onde:** [window.rs:642](../crates/gf75-gtk/src/window.rs#L642) (`show_connection`).
+- **Onde:** [window.rs:642](https://github.com/vinicgobbi/gf75/blob/a23e0703a69b26f21c6dc1787f7185259011695a/crates/gf75-gtk/src/window.rs#L642) (`show_connection`).
 - **Problema:** "Lendo o teclado…" é um estado curto e faz a faixa aparecer e sumir a cada conexão.
   O aviso de revisão não testada ocupa duas linhas em 480 px e três com texto ampliado.
 - **Correção:** mostrar a leitura na linha do teclado, como subtítulo. Encurtar o aviso para
@@ -93,7 +93,7 @@ na versão mínima. O guia propõe classes de estilo e a cor de texto do própri
 
 ### HIG-03 · Importante · Menu principal sem grupos e com "Encerrar"
 
-- **Onde:** [window.rs:468](../crates/gf75-gtk/src/window.rs#L468) (`view`).
+- **Onde:** [window.rs:468](https://github.com/vinicgobbi/gf75/blob/a23e0703a69b26f21c6dc1787f7185259011695a/crates/gf75-gtk/src/window.rs#L468) (`view`).
 - **Problema:** os seis itens ficam em um só grupo, com Preferências no topo. A HIG pede os itens
   padrão juntos, no fim do menu, e diz que o menu não deve ter Fechar nem Encerrar.
 - **Correção:** um grupo com Detalhes do teclado e Verificar atualizações, e outro com
@@ -105,8 +105,8 @@ na versão mínima. O guia propõe classes de estilo e a cor de texto do própri
 
 ### HIG-04 · Importante · Cores fixas na prévia do teclado
 
-- **Onde:** [preview.rs:57](../crates/gf75-gtk/src/preview.rs#L57) (`Palette::new`) e o contorno das
-  amostras em [palette.rs](../crates/gf75-gtk/src/palette.rs) (`swatch`).
+- **Onde:** [preview.rs:57](https://github.com/vinicgobbi/gf75/blob/a23e0703a69b26f21c6dc1787f7185259011695a/crates/gf75-gtk/src/preview.rs#L57) (`Palette::new`) e o contorno das
+  amostras em [palette.rs](https://github.com/vinicgobbi/gf75/blob/a23e0703a69b26f21c6dc1787f7185259011695a/crates/gf75-gtk/src/palette.rs) (`swatch`).
 - **Problema:** gabinete, teclas, bordas e knob usam tons de cinza fixos, um conjunto por tema. Em
   alto contraste, só a espessura das bordas muda: a do gabinete, com 8% de opacidade, quase não
   aparece.
@@ -119,7 +119,7 @@ na versão mínima. O guia propõe classes de estilo e a cor de texto do própri
 
 ### HIG-05 · Importante · Conteúdo cortado em janela estreita com texto ampliado
 
-- **Onde:** [window.rs:739](../crates/gf75-gtk/src/window.rs#L739) (`breakpoints`) e a barra de título.
+- **Onde:** [window.rs:739](https://github.com/vinicgobbi/gf75/blob/a23e0703a69b26f21c6dc1787f7185259011695a/crates/gf75-gtk/src/window.rs#L739) (`breakpoints`) e a barra de título.
 - **Problema:** com 360 px e texto a 150%, Descartar, Aplicar e o menu passam da largura da janela.
   O botão de fechar some, e a prévia e o aviso são cortados. Com texto normal, tudo cabe.
 - **Correção:** abaixo de uma largura em `sp`, levar Descartar e Aplicar para uma barra inferior,
@@ -131,10 +131,10 @@ na versão mínima. O guia propõe classes de estilo e a cor de texto do própri
 
 ### HIG-06 · Sugestão · Pontuação, apóstrofos e capitalização
 
-- **Onde:** [dialog.rs:63](../crates/gf75-gtk/src/dialog.rs#L63) e
-  [:103](../crates/gf75-gtk/src/dialog.rs#L103), [window.rs:435](../crates/gf75-gtk/src/window.rs#L435),
-  [reaction.rs:108](../crates/gf75-gtk/src/reaction.rs#L108) e
-  [:169](../crates/gf75-gtk/src/reaction.rs#L169), [controls.rs:556](../crates/gf75-gtk/src/controls.rs#L556).
+- **Onde:** [dialog.rs:63](https://github.com/vinicgobbi/gf75/blob/a23e0703a69b26f21c6dc1787f7185259011695a/crates/gf75-gtk/src/dialog.rs#L63) e
+  [:103](https://github.com/vinicgobbi/gf75/blob/a23e0703a69b26f21c6dc1787f7185259011695a/crates/gf75-gtk/src/dialog.rs#L103), [window.rs:435](https://github.com/vinicgobbi/gf75/blob/a23e0703a69b26f21c6dc1787f7185259011695a/crates/gf75-gtk/src/window.rs#L435),
+  [reaction.rs:108](https://github.com/vinicgobbi/gf75/blob/a23e0703a69b26f21c6dc1787f7185259011695a/crates/gf75-gtk/src/reaction.rs#L108) e
+  [:169](https://github.com/vinicgobbi/gf75/blob/a23e0703a69b26f21c6dc1787f7185259011695a/crates/gf75-gtk/src/reaction.rs#L169), [controls.rs:556](https://github.com/vinicgobbi/gf75/blob/a23e0703a69b26f21c6dc1787f7185259011695a/crates/gf75-gtk/src/controls.rs#L556).
 - **Problema:** frases únicas com ponto final; apóstrofo reto (`computer's`) em alguns textos e
   curvo (`What’s New`) em outros; itens de lista em inglês com maiúsculas de título (`While Media
   Plays`), que a HIG pede como frase.
@@ -145,21 +145,21 @@ na versão mínima. O guia propõe classes de estilo e a cor de texto do própri
 
 ### HIG-07 · Sugestão · Texto cita o GNOME em qualquer ambiente
 
-- **Onde:** [reaction.rs:86](../crates/gf75-gtk/src/reaction.rs#L86).
+- **Onde:** [reaction.rs:86](https://github.com/vinicgobbi/gf75/blob/a23e0703a69b26f21c6dc1787f7185259011695a/crates/gf75-gtk/src/reaction.rs#L86).
 - **Problema:** "O GNOME o mostra…" também aparece no KDE e em outros ambientes.
 - **Correção:** "O sistema pode mostrá-lo enquanto o som é lido. O microfone não é usado."
 - **Fonte:** [Writing Style](https://developer.gnome.org/hig/guidelines/writing-style.html).
 
 ### HIG-08 · Sugestão · Detalhes do teclado usam a janela de preferências
 
-- **Onde:** [details.rs](../crates/gf75-gtk/src/details.rs) (`Details::new`).
+- **Onde:** [details.rs](https://github.com/vinicgobbi/gf75/blob/a23e0703a69b26f21c6dc1787f7185259011695a/crates/gf75-gtk/src/details.rs) (`Details::new`).
 - **Problema:** `AdwPreferencesDialog` é para preferências, e esta janela só mostra informações.
 - **Correção:** `AdwDialog` com `AdwToolbarView` e a mesma `AdwPreferencesPage`, como nas Novidades.
 - **Fonte:** [`AdwPreferencesDialog`](https://gnome.pages.gitlab.gnome.org/libadwaita/doc/main/class.PreferencesDialog.html).
 
 ### HIG-09 · Sugestão · Grupo sem título nas Preferências
 
-- **Onde:** [dialog.rs](../crates/gf75-gtk/src/dialog.rs) (`build`, `add_updates`).
+- **Onde:** [dialog.rs](https://github.com/vinicgobbi/gf75/blob/a23e0703a69b26f21c6dc1787f7185259011695a/crates/gf75-gtk/src/dialog.rs) (`build`, `add_updates`).
 - **Problema:** só o segundo grupo tem título.
 - **Correção:** chamar o primeiro de "Segundo plano".
 - **Fonte:** [Boxed Lists](https://developer.gnome.org/hig/patterns/containers/boxed-lists.html).
@@ -175,8 +175,8 @@ na versão mínima. O guia propõe classes de estilo e a cor de texto do própri
 
 ### HIG-11 · Importante · Pergunta ao encerrar aberta na janela escondida
 
-- **Onde:** [main.rs](../crates/gf75-gtk/src/main.rs) (`quit`) e
-  [window.rs:431](../crates/gf75-gtk/src/window.rs#L431) (`confirm_discard`, `warn_writing`).
+- **Onde:** [main.rs](https://github.com/vinicgobbi/gf75/blob/a23e0703a69b26f21c6dc1787f7185259011695a/crates/gf75-gtk/src/main.rs) (`quit`) e
+  [window.rs:431](https://github.com/vinicgobbi/gf75/blob/a23e0703a69b26f21c6dc1787f7185259011695a/crates/gf75-gtk/src/window.rs#L431) (`confirm_discard`, `warn_writing`).
 - **Problema:** com a janela escondida e ajustes pendentes, encerrar pela lista de apps em segundo
   plano do sistema abre "Descartar ajustes?" onde ninguém vê, e o app continua aberto. O mesmo vale
   para o aviso de gravação em andamento. Visto no código, ainda sem teste.
@@ -186,7 +186,7 @@ na versão mínima. O guia propõe classes de estilo e a cor de texto do própri
 
 ### HIG-12 · Sugestão · Sem status na lista de apps em segundo plano
 
-- **Onde:** [session.rs](../crates/gf75-gtk/src/session.rs).
+- **Onde:** [session.rs](https://github.com/vinicgobbi/gf75/blob/a23e0703a69b26f21c6dc1787f7185259011695a/crates/gf75-gtk/src/session.rs).
 - **Problema:** no Flatpak, a lista do sistema mostra o app sem dizer o que ele faz.
 - **Correção:** enviar uma frase curta, como "Sincronizando a cor do teclado", com `SetStatus`.
   Opcional.
@@ -196,7 +196,7 @@ na versão mínima. O guia propõe classes de estilo e a cor de texto do própri
 
 ### A11Y-01 · Importante · O foco se perde ao aplicar
 
-- **Onde:** [controls.rs:339](../crates/gf75-gtk/src/controls.rs#L339) (`connect`).
+- **Onde:** [controls.rs:339](https://github.com/vinicgobbi/gf75/blob/a23e0703a69b26f21c6dc1787f7185259011695a/crates/gf75-gtk/src/controls.rs#L339) (`connect`).
 - **Problema:** ao aplicar, o botão e a página inteira ficam desativados. O foco deixa de existir e
   não volta quando o teclado responde. Quem usa só o teclado recomeça do início da janela.
 - **Correção:** guardar o controle em foco e devolvê-lo quando a página for reativada. Só a
@@ -205,8 +205,8 @@ na versão mínima. O guia propõe classes de estilo e a cor de texto do própri
 
 ### A11Y-02 · Importante · Aplicar e Descartar sem ação nem atalho
 
-- **Onde:** [main.rs:48](../crates/gf75-gtk/src/main.rs#L48),
-  [controls.rs:339](../crates/gf75-gtk/src/controls.rs#L339).
+- **Onde:** [main.rs:48](https://github.com/vinicgobbi/gf75/blob/a23e0703a69b26f21c6dc1787f7185259011695a/crates/gf75-gtk/src/main.rs#L48),
+  [controls.rs:339](https://github.com/vinicgobbi/gf75/blob/a23e0703a69b26f21c6dc1787f7185259011695a/crates/gf75-gtk/src/controls.rs#L339).
 - **Problema:** as duas ações principais existem só como clique de botão. A lista de atalhos tem
   quatro itens e não inclui F10.
 - **Correção:** ações `win.apply` (Ctrl+S, o atalho padrão para salvar) e `win.discard`
@@ -228,7 +228,7 @@ na versão mínima. O guia propõe classes de estilo e a cor de texto do própri
 
 ### A11Y-04 · Importante · Legendas da prévia com pouco contraste
 
-- **Onde:** [preview.rs](../crates/gf75-gtk/src/preview.rs) (`draw`, `legend`).
+- **Onde:** [preview.rs](https://github.com/vinicgobbi/gf75/blob/a23e0703a69b26f21c6dc1787f7185259011695a/crates/gf75-gtk/src/preview.rs) (`draw`, `legend`).
 - **Problema:** a legenda é misturada com a cor da luz. Com brilho máximo, o contraste calculado vai
   de 2,7:1 (branco, amarelo, ciano, verde) a 3,7:1 (azul), abaixo dos 4,5:1 da WCAG para texto
   pequeno. O tamanho é uma fração da tecla, cerca de 6 px na janela padrão, e não acompanha o texto
@@ -240,7 +240,7 @@ na versão mínima. O guia propõe classes de estilo e a cor de texto do própri
 
 ### A11Y-05 · Importante · Gradiente em uso só é indicado visualmente
 
-- **Onde:** [reaction.rs:138](../crates/gf75-gtk/src/reaction.rs#L138).
+- **Onde:** [reaction.rs:138](https://github.com/vinicgobbi/gf75/blob/a23e0703a69b26f21c6dc1787f7185259011695a/crates/gf75-gtk/src/reaction.rs#L138).
 - **Problema:** a linha "Várias cores" mostra a escolha pela opacidade de um ícone. Pelo código, o
   leitor de tela não sabe se ela está marcada.
 - **Correção:** usar um `GtkCheckButton` em grupo com as outras cores, ou expor o estado com
@@ -249,7 +249,7 @@ na versão mínima. O guia propõe classes de estilo e a cor de texto do própri
 
 ### A11Y-06 · Sugestão · Descrição da prévia muda a cada quadro
 
-- **Onde:** [preview.rs:206](../crates/gf75-gtk/src/preview.rs#L206) (`set_scene`).
+- **Onde:** [preview.rs:206](https://github.com/vinicgobbi/gf75/blob/a23e0703a69b26f21c6dc1787f7185259011695a/crates/gf75-gtk/src/preview.rs#L206) (`set_scene`).
 - **Problema:** com a reação ao áudio, a descrição acessível é refeita até 15 vezes por segundo, nas
   duas abas. O brilho máximo faz parte do texto, então ele muda quase sempre. O efeito no Orca não
   foi medido.
@@ -258,7 +258,7 @@ na versão mínima. O guia propõe classes de estilo e a cor de texto do própri
 
 ### A11Y-07 · Sugestão · Cor lida em hexadecimal
 
-- **Onde:** [preview.rs:493](../crates/gf75-gtk/src/preview.rs#L493) (`describe_frame`).
+- **Onde:** [preview.rs:493](https://github.com/vinicgobbi/gf75/blob/a23e0703a69b26f21c6dc1787f7185259011695a/crates/gf75-gtk/src/preview.rs#L493) (`describe_frame`).
 - **Problema:** fora das cores predefinidas, a leitura é "Todas as teclas em #3584E4".
 - **Correção:** dizer a cor predefinida mais próxima, como "tom de azul".
 - **Fonte:** [Accessibility](https://developer.gnome.org/hig/guidelines/accessibility.html) (nomes
@@ -266,7 +266,7 @@ na versão mínima. O guia propõe classes de estilo e a cor de texto do própri
 
 ### A11Y-08 · Sugestão · Duas paradas de Tab para o mesmo controle
 
-- **Onde:** [controls.rs:672](../crates/gf75-gtk/src/controls.rs#L672) (`scale_row`) e "Outra cor".
+- **Onde:** [controls.rs:672](https://github.com/vinicgobbi/gf75/blob/a23e0703a69b26f21c6dc1787f7185259011695a/crates/gf75-gtk/src/controls.rs#L672) (`scale_row`) e "Outra cor".
 - **Problema:** a linha e o controle dentro dela recebem foco. O brilho e a velocidade também não
   mostram o valor em número.
 - **Correção:** tirar o foco da linha quando ela tem um controle próprio e mostrar o valor ao lado.
@@ -275,7 +275,7 @@ na versão mínima. O guia propõe classes de estilo e a cor de texto do própri
 
 ### A11Y-09 · Sugestão · Nada avisa que os ajustes foram aplicados
 
-- **Onde:** [window.rs](../crates/gf75-gtk/src/window.rs) (`show_status`).
+- **Onde:** [window.rs](https://github.com/vinicgobbi/gf75/blob/a23e0703a69b26f21c6dc1787f7185259011695a/crates/gf75-gtk/src/window.rs) (`show_status`).
 - **Problema:** o sucesso só é percebido porque os botões mudam.
 - **Correção:** anunciar com `gtk_accessible_announce`, disponível na versão mínima (GTK 4.14).
 - **Fonte:** [`announce`](https://docs.gtk.org/gtk4/method.Accessible.announce.html).
@@ -284,9 +284,9 @@ na versão mínima. O guia propõe classes de estilo e a cor de texto do própri
 
 ### GTK-01 · Importante · Interface toda montada em código
 
-- **Onde:** [controls.rs](../crates/gf75-gtk/src/controls.rs), [reaction.rs](../crates/gf75-gtk/src/reaction.rs),
-  [details.rs](../crates/gf75-gtk/src/details.rs), [dialog.rs](../crates/gf75-gtk/src/dialog.rs),
-  [news.rs](../crates/gf75-gtk/src/news.rs), [window.rs](../crates/gf75-gtk/src/window.rs).
+- **Onde:** [controls.rs](https://github.com/vinicgobbi/gf75/blob/a23e0703a69b26f21c6dc1787f7185259011695a/crates/gf75-gtk/src/controls.rs), [reaction.rs](https://github.com/vinicgobbi/gf75/blob/a23e0703a69b26f21c6dc1787f7185259011695a/crates/gf75-gtk/src/reaction.rs),
+  [details.rs](https://github.com/vinicgobbi/gf75/blob/a23e0703a69b26f21c6dc1787f7185259011695a/crates/gf75-gtk/src/details.rs), [dialog.rs](https://github.com/vinicgobbi/gf75/blob/a23e0703a69b26f21c6dc1787f7185259011695a/crates/gf75-gtk/src/dialog.rs),
+  [news.rs](https://github.com/vinicgobbi/gf75/blob/a23e0703a69b26f21c6dc1787f7185259011695a/crates/gf75-gtk/src/news.rs), [window.rs](https://github.com/vinicgobbi/gf75/blob/a23e0703a69b26f21c6dc1787f7185259011695a/crates/gf75-gtk/src/window.rs).
 - **Problema:** não há template nem GResource. As telas são structs com `Rc` e callbacks, e a janela
   de atalhos é um XML montado com `format!`. Só a prévia é uma subclasse. O estado chega aos widgets
   por atualização manual em `render` e `refresh`.
@@ -296,7 +296,7 @@ na versão mínima. O guia propõe classes de estilo e a cor de texto do própri
 
 ### GTK-02 · Importante · Textos sem gettext
 
-- **Onde:** [i18n.rs](../crates/gf75-gtk/src/i18n.rs) e quase 200 usos de `tr(inglês, português)`.
+- **Onde:** [i18n.rs](https://github.com/vinicgobbi/gf75/blob/a23e0703a69b26f21c6dc1787f7185259011695a/crates/gf75-gtk/src/i18n.rs) e quase 200 usos de `tr(inglês, português)`.
 - **Problema:** um terceiro idioma exigiria mudar todas as chamadas. Várias frases são montadas por
   partes, como `"{} {}, {} {percent}%"`, o que impede reordenar as palavras. O português de Portugal
   recebe o app em português, mas o `.desktop` e o `metainfo.xml` em inglês.
@@ -310,7 +310,7 @@ na versão mínima. O guia propõe classes de estilo e a cor de texto do própri
 
 ### GTK-03 · Importante · Janela de atalhos descontinuada
 
-- **Onde:** [window.rs:1008](../crates/gf75-gtk/src/window.rs#L1008).
+- **Onde:** [window.rs:1008](https://github.com/vinicgobbi/gf75/blob/a23e0703a69b26f21c6dc1787f7185259011695a/crates/gf75-gtk/src/window.rs#L1008).
 - **Problema:** `GtkShortcutsWindow` está descontinuada desde o GTK 4.18 e sai no GTK 5. É a **única**
   API descontinuada do projeto.
 - **Correção:** `AdwShortcutsDialog` em um `.ui`, carregado só com a libadwaita 1.8 ou mais nova, e
@@ -321,7 +321,7 @@ na versão mínima. O guia propõe classes de estilo e a cor de texto do própri
 
 ### GTK-04 · Sugestão · Preferências sem bindings
 
-- **Onde:** [dialog.rs](../crates/gf75-gtk/src/dialog.rs), [reaction.rs](../crates/gf75-gtk/src/reaction.rs).
+- **Onde:** [dialog.rs](https://github.com/vinicgobbi/gf75/blob/a23e0703a69b26f21c6dc1787f7185259011695a/crates/gf75-gtk/src/dialog.rs), [reaction.rs](https://github.com/vinicgobbi/gf75/blob/a23e0703a69b26f21c6dc1787f7185259011695a/crates/gf75-gtk/src/reaction.rs).
 - **Problema:** o GSettings e o schema próprio já existem, mas cada linha lê e grava à mão. Com o
   diálogo aberto, uma mudança externa não aparece nele.
 - **Correção:** `settings.bind` nas opções diretas: verificação de atualizações, versões de teste e
@@ -331,7 +331,7 @@ na versão mínima. O guia propõe classes de estilo e a cor de texto do própri
 
 ### GTK-05 · Sugestão · Leitura manual do metainfo na janela Sobre
 
-- **Onde:** [news.rs:225](../crates/gf75-gtk/src/news.rs#L225), [dialog.rs](../crates/gf75-gtk/src/dialog.rs).
+- **Onde:** [news.rs:225](https://github.com/vinicgobbi/gf75/blob/a23e0703a69b26f21c6dc1787f7185259011695a/crates/gf75-gtk/src/news.rs#L225), [dialog.rs](https://github.com/vinicgobbi/gf75/blob/a23e0703a69b26f21c6dc1787f7185259011695a/crates/gf75-gtk/src/dialog.rs).
 - **Problema:** as notas são extraídas do XML linha a linha, e nome, versão e links são repetidos em
   código.
 - **Correção:** `AboutDialog::from_appdata`, disponível na libadwaita 1.5, com o metainfo no
@@ -347,8 +347,8 @@ na versão mínima. O guia propõe classes de estilo e a cor de texto do própri
 
 ### GTK-07 · Sugestão · Arquivos pequenos lidos na thread principal
 
-- **Onde:** [update.rs:56](../crates/gf75-gtk/src/update.rs#L56) e
-  [:139](../crates/gf75-gtk/src/update.rs#L139), [session.rs:43](../crates/gf75-gtk/src/session.rs#L43).
+- **Onde:** [update.rs:56](https://github.com/vinicgobbi/gf75/blob/a23e0703a69b26f21c6dc1787f7185259011695a/crates/gf75-gtk/src/update.rs#L56) e
+  [:139](https://github.com/vinicgobbi/gf75/blob/a23e0703a69b26f21c6dc1787f7185259011695a/crates/gf75-gtk/src/update.rs#L139), [session.rs:43](https://github.com/vinicgobbi/gf75/blob/a23e0703a69b26f21c6dc1787f7185259011695a/crates/gf75-gtk/src/session.rs#L43).
 - **Problema:** o cache das versões e o arquivo de início automático usam `std::fs`. São arquivos
   locais e pequenos, sem travamento percebido.
 - **Correção:** `gio::spawn_blocking` ou as funções assíncronas do `gio::File`.
@@ -358,7 +358,7 @@ na versão mínima. O guia propõe classes de estilo e a cor de texto do própri
 
 ### CON-01 · Importante · Verificações da interface fora da CI
 
-- **Onde:** [window.rs](../crates/gf75-gtk/src/window.rs) (`captura_as_telas`), [ci.yml](../.github/workflows/ci.yml).
+- **Onde:** [window.rs](https://github.com/vinicgobbi/gf75/blob/a23e0703a69b26f21c6dc1787f7185259011695a/crates/gf75-gtk/src/window.rs) (`captura_as_telas`), [ci.yml](../.github/workflows/ci.yml).
 - **Problema:** todas as verificações de widgets estão em um teste manual (`#[ignore]`), misturadas
   às capturas. O `check_focus` passou no Broadway, mas falhou no GNOME Shell isolado, onde o Tab real
   funciona: o resultado depende do ambiente. Ele também não usa os breakpoints da janela real.
@@ -368,7 +368,7 @@ na versão mínima. O guia propõe classes de estilo e a cor de texto do própri
 
 ### CON-02 · Importante · Seção de cores duplicada
 
-- **Onde:** [controls.rs](../crates/gf75-gtk/src/controls.rs) e [reaction.rs](../crates/gf75-gtk/src/reaction.rs).
+- **Onde:** [controls.rs](https://github.com/vinicgobbi/gf75/blob/a23e0703a69b26f21c6dc1787f7185259011695a/crates/gf75-gtk/src/controls.rs) e [reaction.rs](https://github.com/vinicgobbi/gf75/blob/a23e0703a69b26f21c6dc1787f7185259011695a/crates/gf75-gtk/src/reaction.rs).
 - **Problema:** cor do sistema, grade e "Outra cor" são montadas e tratadas duas vezes, assim como a
   troca da prévia entre o estado parado e a reação.
 - **Correção:** um widget `ColorSection` e a lógica parado/ao vivo dentro da prévia.
@@ -386,7 +386,7 @@ na versão mínima. O guia propõe classes de estilo e a cor de texto do própri
 
 ### CON-04 · Sugestão · Falha ao abrir links é ignorada
 
-- **Onde:** [window.rs:942](../crates/gf75-gtk/src/window.rs#L942), [news.rs:124](../crates/gf75-gtk/src/news.rs#L124).
+- **Onde:** [window.rs:942](https://github.com/vinicgobbi/gf75/blob/a23e0703a69b26f21c6dc1787f7185259011695a/crates/gf75-gtk/src/window.rs#L942), [news.rs:124](https://github.com/vinicgobbi/gf75/blob/a23e0703a69b26f21c6dc1787f7185259011695a/crates/gf75-gtk/src/news.rs#L124).
 - **Problema:** sem navegador, o clique não faz nada. Os avisos também são criados de quatro formas,
   algumas interpretando marcação.
 - **Correção:** uma função única para abrir links e outra para mostrar toasts, sem marcação.
@@ -394,8 +394,8 @@ na versão mínima. O guia propõe classes de estilo e a cor de texto do própri
 
 ### CON-05 · Sugestão · Comentários fora do lugar
 
-- **Onde:** [controls.rs:5](../crates/gf75-gtk/src/controls.rs#L5) (chamada de `tr` dentro do comentário) e
-  [window.rs:1052](../crates/gf75-gtk/src/window.rs#L1052) (descrição de algo que não existe mais).
+- **Onde:** [controls.rs:5](https://github.com/vinicgobbi/gf75/blob/a23e0703a69b26f21c6dc1787f7185259011695a/crates/gf75-gtk/src/controls.rs#L5) (chamada de `tr` dentro do comentário) e
+  [window.rs:1052](https://github.com/vinicgobbi/gf75/blob/a23e0703a69b26f21c6dc1787f7185259011695a/crates/gf75-gtk/src/window.rs#L1052) (descrição de algo que não existe mais).
 - **Correção:** corrigir junto com CON-03.
 
 ### CON-06 · Sugestão · Documentação e capturas desatualizadas
