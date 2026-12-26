@@ -1,0 +1,222 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<interface>
+  <requires lib="gtk" version="4.14"/>
+  <requires lib="libadwaita" version="1.5"/>
+  <template class="Gf75Window" parent="AdwApplicationWindow">
+    <property name="title">GF75</property>
+    <property name="default-width">480</property>
+    <property name="default-height">700</property>
+    <!-- O que a HIG pede para telas de celular. -->
+    <property name="width-request">360</property>
+    <property name="height-request">294</property>
+    <property name="content">
+      <object class="AdwToolbarView">
+        <child type="top">
+          <object class="AdwHeaderBar">
+            <child type="start">
+              <object class="GtkBox" id="start_actions">
+                <child>
+                  <object class="GtkButton" id="discard_button">
+                    <property name="label" translatable="yes">Discard</property>
+                    <property name="tooltip-text" translatable="yes">Go back to what is on the keyboard</property>
+                    <property name="action-name">win.discard</property>
+                    <property name="visible" bind-source="lighting_page" bind-property="dirty" bind-flags="sync-create"/>
+                  </object>
+                </child>
+              </object>
+            </child>
+            <property name="title-widget">
+              <object class="GtkBox">
+                <child>
+                  <object class="AdwViewSwitcher" id="switcher">
+                    <property name="stack">stack</property>
+                    <property name="policy">wide</property>
+                  </object>
+                </child>
+                <child>
+                  <!-- No lugar das abas, quando elas descem para a barra de baixo. -->
+                  <object class="AdwWindowTitle" id="window_title">
+                    <property name="title">GF75</property>
+                    <property name="visible">false</property>
+                  </object>
+                </child>
+              </object>
+            </property>
+            <child type="end">
+              <object class="GtkMenuButton" id="menu_button">
+                <property name="icon-name">open-menu-symbolic</property>
+                <property name="primary">true</property>
+                <property name="menu-model">primary_menu</property>
+              </object>
+            </child>
+            <child type="end">
+              <object class="GtkBox" id="end_actions">
+                <child>
+                  <object class="GtkButton" id="apply_button">
+                    <property name="label" translatable="yes">Apply</property>
+                    <property name="tooltip-text" bind-source="lighting_page" bind-property="apply-tooltip" bind-flags="sync-create"/>
+                    <property name="action-name">win.apply</property>
+                    <style>
+                      <class name="suggested-action"/>
+                    </style>
+                  </object>
+                </child>
+              </object>
+            </child>
+          </object>
+        </child>
+        <child type="top">
+          <!-- Explica por que não dá para aplicar, com o teclado fora do cabo. -->
+          <object class="AdwBanner" id="connection_banner">
+            <property name="use-markup">false</property>
+            <signal name="notify::revealed" handler="show_update" swapped="true"/>
+          </object>
+        </child>
+        <child type="top">
+          <!-- Aparece enquanto a última escolha está pronta para aplicar. -->
+          <object class="AdwBanner" id="offer_banner">
+            <property name="title" translatable="yes">Your last choice is ready to apply</property>
+            <property name="button-label" translatable="yes">Keep Current</property>
+            <signal name="button-clicked" handler="keep_current" swapped="true"/>
+            <signal name="notify::revealed" handler="show_update" swapped="true"/>
+          </object>
+        </child>
+        <child type="top">
+          <!-- Aparece enquanto a reação ao áudio está com os LEDs. -->
+          <object class="AdwBanner" id="reacting_banner">
+            <property name="title" translatable="yes">The audio reaction is controlling the LEDs</property>
+            <signal name="notify::revealed" handler="show_update" swapped="true"/>
+          </object>
+        </child>
+        <child type="top">
+          <!-- Versão nova do app. Dá lugar aos outros avisos, que são do teclado. -->
+          <object class="AdwBanner" id="update_banner">
+            <property name="button-label" translatable="yes">See What’s New</property>
+            <property name="action-name">win.news</property>
+          </object>
+        </child>
+        <property name="content">
+          <object class="AdwToastOverlay" id="toasts">
+            <signal name="map" handler="warn_loss" swapped="true"/>
+            <property name="child">
+              <object class="AdwViewStack" id="stack">
+                <child>
+                  <object class="AdwViewStackPage">
+                    <property name="name">lighting</property>
+                    <property name="title" translatable="yes">Lighting</property>
+                    <property name="icon-name">keyboard-brightness-symbolic</property>
+                    <property name="needs-attention" bind-source="lighting_page" bind-property="dirty" bind-flags="sync-create"/>
+                    <property name="child">
+                      <object class="Gf75LightingPage" id="lighting_page"/>
+                    </property>
+                  </object>
+                </child>
+                <child>
+                  <object class="AdwViewStackPage">
+                    <property name="name">reaction</property>
+                    <property name="title" translatable="yes">Audio Reaction</property>
+                    <property name="icon-name">audio-speakers-symbolic</property>
+                    <property name="child">
+                      <object class="Gf75ReactionPage" id="reaction_page"/>
+                    </property>
+                  </object>
+                </child>
+              </object>
+            </property>
+          </object>
+        </property>
+        <child type="bottom">
+          <!-- Os mesmos botões da barra de título, só quando não cabem nela. -->
+          <object class="GtkBox" id="bottom_actions">
+            <property name="visible">false</property>
+            <child>
+              <object class="GtkActionBar" id="action_bar">
+                <property name="hexpand">true</property>
+                <property name="revealed" bind-source="lighting_page" bind-property="dirty" bind-flags="sync-create"/>
+                <child type="start">
+                  <object class="GtkButton">
+                    <property name="label" translatable="yes">Discard</property>
+                    <property name="tooltip-text" translatable="yes">Go back to what is on the keyboard</property>
+                    <property name="action-name">win.discard</property>
+                  </object>
+                </child>
+                <child type="end">
+                  <object class="GtkButton">
+                    <property name="label" translatable="yes">Apply</property>
+                    <property name="tooltip-text" bind-source="lighting_page" bind-property="apply-tooltip" bind-flags="sync-create"/>
+                    <property name="action-name">win.apply</property>
+                    <style>
+                      <class name="suggested-action"/>
+                    </style>
+                  </object>
+                </child>
+              </object>
+            </child>
+          </object>
+        </child>
+        <child type="bottom">
+          <object class="AdwViewSwitcherBar" id="switcher_bar">
+            <property name="stack">stack</property>
+          </object>
+        </child>
+      </object>
+    </property>
+    <child>
+      <!-- Os nomes das abas não cabem na barra de título: elas descem. -->
+      <object class="AdwBreakpoint">
+        <condition>max-width: 560sp</condition>
+        <setter object="switcher" property="visible">false</setter>
+        <setter object="window_title" property="visible">true</setter>
+        <setter object="switcher_bar" property="reveal">true</setter>
+      </object>
+    </child>
+    <child>
+      <!-- O título também não cabe com os botões. -->
+      <object class="AdwBreakpoint">
+        <condition>max-width: 420sp</condition>
+        <setter object="switcher" property="visible">false</setter>
+        <setter object="window_title" property="visible">false</setter>
+        <setter object="switcher_bar" property="reveal">true</setter>
+      </object>
+    </child>
+    <child>
+      <!-- Descartar e Aplicar não cabem em cima. Com 360 px, só acontece com o
+           texto ampliado. Sem eles, o título volta a caber. -->
+      <object class="AdwBreakpoint">
+        <condition>max-width: 359sp</condition>
+        <setter object="switcher" property="visible">false</setter>
+        <setter object="window_title" property="visible">true</setter>
+        <setter object="switcher_bar" property="reveal">true</setter>
+        <setter object="start_actions" property="visible">false</setter>
+        <setter object="end_actions" property="visible">false</setter>
+        <setter object="bottom_actions" property="visible">true</setter>
+      </object>
+    </child>
+  </template>
+  <menu id="primary_menu">
+    <!-- Os itens próprios do app. A atualização é incluída pelo código. -->
+    <section id="app_items">
+      <item>
+        <attribute name="label" translatable="yes">Keyboard Details</attribute>
+        <attribute name="action">win.keyboard</attribute>
+      </item>
+    </section>
+    <section>
+      <item>
+        <attribute name="label" translatable="yes">Preferences</attribute>
+        <attribute name="action">win.preferences</attribute>
+      </item>
+      <item>
+        <attribute name="label" translatable="yes">Keyboard Shortcuts</attribute>
+        <attribute name="action">win.shortcuts</attribute>
+      </item>
+      <item>
+        <attribute name="label" translatable="yes">About GF75</attribute>
+        <attribute name="action">win.about</attribute>
+      </item>
+    </section>
+    <!-- "Encerrar" ou vazio, conforme a opção de segundo plano. -->
+    <section id="quit_item"/>
+  </menu>
+</interface>

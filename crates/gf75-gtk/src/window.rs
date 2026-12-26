@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+//! Janela principal: avisos, menu, ações e a ligação das abas com o teclado.
+
 use std::cell::{Cell, OnceCell, RefCell};
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::Duration;
 
 use adw::prelude::*;
@@ -26,16 +29,6 @@ use crate::worker::{Status, Worker};
 
 const HELP: &str = "https://github.com/vinicgobbi/gf75";
 
-/// Menor tamanho da janela, o que a HIG pede para telas de celular.
-const MIN_SIZE: (i32, i32) = (360, 294);
-/// Abaixo desta largura, Descartar e Aplicar não cabem na barra de título. Com
-/// 360 px, isso só acontece com o texto ampliado.
-const ACTIONS_BELOW: &str = "max-width: 359sp";
-/// Abaixo desta largura, a barra de título não comporta o título com os botões.
-const NARROW: &str = "max-width: 420sp";
-/// Abaixo desta largura, os nomes das abas não cabem na barra de título.
-const TABS_BELOW: &str = "max-width: 560sp";
-
 /// Trocas seguidas da cor do sistema viram uma gravação só.
 const SYNC_DELAY: Duration = Duration::from_millis(500);
 
@@ -43,214 +36,302 @@ const SYNC_DELAY: Duration = Duration::from_millis(500);
 /// detalhes do teclado.
 const UPDATE_ITEM: i32 = 1;
 
-thread_local! {
-    /// Conteúdo da janela, acessado só pela thread da interface.
-    static CONTENT: OnceCell<Rc<Content>> = const { OnceCell::new() };
-    static WORKER: OnceCell<Worker> = const { OnceCell::new() };
-    static ACCENT: OnceCell<AccentWatcher> = const { OnceCell::new() };
-}
+/// Leva os ajustes ao teclado.
+type OnApply = Box<dyn Fn(Change)>;
 
-struct Content {
-    toasts: adw::ToastOverlay,
-    controls: LightingPage,
-    reaction: ReactionPage,
-    /// Abas da iluminação, que espera o "Aplicar", e da reação ao áudio.
-    stack: adw::ViewStack,
-    lighting: adw::ViewStackPage,
-    switcher: adw::ViewSwitcher,
-    switcher_bar: adw::ViewSwitcherBar,
-    /// No lugar das abas, quando elas descem para a barra de baixo.
-    title: adw::WindowTitle,
-    /// Descartar e Aplicar na barra de título, cada um de um lado.
-    top_actions: [gtk::Box; 2],
-    /// Os mesmos botões embaixo, só quando não cabem em cima.
-    bottom_actions: gtk::Box,
-    /// Aparece enquanto a reação ao áudio está com os LEDs.
-    reacting: adw::Banner,
-    preferences: Preferences,
-    /// A última escolha só é oferecida na primeira leitura após abrir o app.
-    offered: Cell<bool>,
-    /// Aparece enquanto a última escolha está pronta para aplicar.
-    offer: adw::Banner,
-    /// Explica por que não dá para aplicar, enquanto o teclado não está no cabo.
-    connection: adw::Banner,
-    /// Versão nova do app. Dá lugar aos outros avisos, que são sobre o teclado.
-    update: adw::Banner,
-    updater: OnceCell<Rc<Updater>>,
-    /// O usuário pediu a verificação e espera o resultado.
-    asked: Cell<bool>,
-    /// Mensagem de verificação em andamento.
-    checking: RefCell<Option<adw::Toast>>,
-    /// Primeiro grupo do menu, com os itens próprios do app.
-    app_items: gio::Menu,
-    /// Último grupo, com "Encerrar" ou vazio.
-    quit_item: gio::Menu,
-    menu_button: gtk::MenuButton,
-    /// Última situação do teclado, para a janela de detalhes.
-    status: RefCell<Status>,
-    revision: RefCell<Option<Revision>>,
-    states: Cell<States>,
-    /// Última falha desta sessão, para o relato nos detalhes.
-    failure: RefCell<Option<Error>>,
-    /// Janela de detalhes, enquanto estiver aberta.
-    details: RefCell<Option<DetailsDialog>>,
-    /// A cor do sistema mudou ou o cabo foi reconectado, e falta acompanhar.
-    sync_due: Cell<bool>,
-    accent_known: Cell<bool>,
-    /// Se a última situação tinha uma cor do sistema.
-    accent_present: Cell<bool>,
-    /// A cor do sistema sumiu, e o usuário ainda não foi avisado.
-    loss_due: Cell<bool>,
-    /// Aviso da perda, enquanto estiver na tela.
-    loss: RefCell<Option<adw::Toast>>,
-    sync_timer: RefCell<Option<glib::SourceId>>,
-    apply: Rc<dyn Fn(Change)>,
-    #[cfg(test)]
-    announced: RefCell<Vec<String>>,
-}
+mod imp {
+    use super::*;
 
-impl Content {
-    fn new(preferences: Preferences, on_apply: impl Fn(Change) + 'static) -> Rc<Self> {
-        let (choices, sync) = (preferences.clone(), preferences.clone());
-        let apply: Rc<dyn Fn(Change)> = Rc::new(move |change| {
-            choices.save_choice(&change);
-            on_apply(change);
-        });
-        let on_click = apply.clone();
-        let controls = LightingPage::default();
-        controls.connect_sync(preferences.sync(), move |on| sync.set_sync(on));
-        controls.connect_apply(move |change| on_click(change));
-        let reaction = ReactionPage::default();
-        reaction.set_preferences(preferences.clone());
-        let stack = adw::ViewStack::new();
-        let lighting = stack.add_titled_with_icon(
-            &controls,
-            Some("lighting"),
-            tr("Lighting", "Iluminação"),
-            "keyboard-brightness-symbolic",
-        );
-        stack.add_titled_with_icon(
-            &reaction,
-            Some("reaction"),
-            tr("Audio Reaction", "Reação ao áudio"),
-            "audio-speakers-symbolic",
-        );
-        let switcher = adw::ViewSwitcher::builder()
-            .stack(&stack)
-            .policy(adw::ViewSwitcherPolicy::Wide)
-            .build();
-        let switcher_bar = adw::ViewSwitcherBar::builder().stack(&stack).build();
-        let content = Rc::new(Self {
-            toasts: adw::ToastOverlay::new(),
-            controls,
-            reaction,
-            stack,
-            lighting,
-            switcher,
-            switcher_bar,
-            title: adw::WindowTitle::builder()
-                .title("GF75")
-                .visible(false)
-                .build(),
-            top_actions: [gtk::Box::default(), gtk::Box::default()],
-            bottom_actions: gtk::Box::builder().visible(false).build(),
-            reacting: adw::Banner::new(tr(
-                "The audio reaction is controlling the LEDs",
-                "A reação ao áudio está controlando os LEDs",
-            )),
-            preferences,
-            offered: Cell::default(),
-            offer: adw::Banner::builder()
-                .title(tr(
-                    "Your last choice is ready to apply",
-                    "Última escolha pronta para aplicar",
-                ))
-                .button_label(tr("Keep Current", "Manter atual"))
-                .build(),
-            connection: adw::Banner::builder().use_markup(false).build(),
-            update: adw::Banner::builder()
-                .button_label(tr("See What’s New", "Ver novidades"))
-                .action_name("win.news")
-                .build(),
-            updater: OnceCell::new(),
-            asked: Cell::default(),
-            checking: RefCell::default(),
-            app_items: gio::Menu::new(),
-            quit_item: gio::Menu::new(),
-            menu_button: gtk::MenuButton::builder()
-                .icon_name("open-menu-symbolic")
-                .primary(true)
-                .build(),
-            status: RefCell::new(Status::Reading),
-            revision: RefCell::default(),
-            states: Cell::default(),
-            failure: RefCell::default(),
-            details: RefCell::default(),
-            sync_due: Cell::default(),
-            accent_known: Cell::default(),
-            accent_present: Cell::default(),
-            loss_due: Cell::default(),
-            loss: RefCell::default(),
-            sync_timer: RefCell::default(),
-            apply,
-            #[cfg(test)]
-            announced: RefCell::default(),
-        });
-        content
-            .controls
-            .set_known(content.preferences.last_lighting());
-        content.set_child(content.stack.upcast_ref());
-        let page = content.lighting.clone();
-        content
-            .controls
-            .connect_dirty(move |dirty| page.set_needs_attention(dirty));
-        let reaction = content.reaction.downgrade();
-        content.controls.connect_still(move |lighting| {
-            if let Some(reaction) = reaction.upgrade() {
-                reaction.set_still(lighting);
-            }
-        });
-        let weak = Rc::downgrade(&content);
-        content.toasts.connect_map(move |_| {
-            if let Some(content) = weak.upgrade() {
-                content.warn_loss();
-            }
-        });
-        let weak = Rc::downgrade(&content);
-        content.preferences.connect_background(move || {
-            if let Some(content) = weak.upgrade() {
-                content.show_quit();
-            }
-        });
-        for banner in [&content.connection, &content.offer, &content.reacting] {
-            let weak = Rc::downgrade(&content);
-            banner.connect_revealed_notify(move |_| {
-                if let Some(content) = weak.upgrade() {
-                    content.show_update();
-                }
-            });
-        }
-        // Descartar a última escolha oferecida é o mesmo que ficar com a atual.
-        let weak = Rc::downgrade(&content);
-        content.controls.connect_discard(move || {
-            if let Some(content) = weak.upgrade()
-                && content.offer.is_revealed()
-            {
-                content.preferences.forget_choice();
-                content.dismiss_offer();
-            }
-        });
-        content
+    #[derive(Default, gtk::CompositeTemplate)]
+    #[template(resource = "/br/dev/vinicgobbi/gf75/window.ui")]
+    pub struct Window {
+        #[template_child]
+        pub toasts: TemplateChild<adw::ToastOverlay>,
+        #[template_child]
+        pub stack: TemplateChild<adw::ViewStack>,
+        #[template_child]
+        pub lighting_page: TemplateChild<LightingPage>,
+        #[template_child]
+        pub reaction_page: TemplateChild<ReactionPage>,
+        #[template_child]
+        pub connection_banner: TemplateChild<adw::Banner>,
+        #[template_child]
+        pub offer_banner: TemplateChild<adw::Banner>,
+        #[template_child]
+        pub reacting_banner: TemplateChild<adw::Banner>,
+        #[template_child]
+        pub update_banner: TemplateChild<adw::Banner>,
+        #[template_child]
+        pub discard_button: TemplateChild<gtk::Button>,
+        #[template_child]
+        pub apply_button: TemplateChild<gtk::Button>,
+        #[template_child]
+        pub action_bar: TemplateChild<gtk::ActionBar>,
+        #[template_child]
+        pub switcher_bar: TemplateChild<adw::ViewSwitcherBar>,
+        #[template_child]
+        pub menu_button: TemplateChild<gtk::MenuButton>,
+        #[template_child]
+        pub app_items: TemplateChild<gio::Menu>,
+        #[template_child]
+        pub quit_item: TemplateChild<gio::Menu>,
+        pub preferences: OnceCell<Preferences>,
+        /// Ausente nos testes, que não acessam o teclado.
+        pub worker: OnceCell<Worker>,
+        pub accent_watcher: OnceCell<AccentWatcher>,
+        pub on_apply: RefCell<Option<OnApply>>,
+        /// A última escolha só é oferecida na primeira leitura após abrir o app.
+        pub offered: Cell<bool>,
+        pub updater: OnceCell<Rc<Updater>>,
+        /// O usuário pediu a verificação e espera o resultado.
+        pub asked: Cell<bool>,
+        /// Mensagem de verificação em andamento.
+        pub checking: RefCell<Option<adw::Toast>>,
+        /// Última situação do teclado, para a janela de detalhes.
+        pub status: RefCell<Option<Status>>,
+        pub revision: RefCell<Option<Revision>>,
+        pub states: Cell<States>,
+        /// Última falha desta sessão, para o relato nos detalhes.
+        pub failure: RefCell<Option<Error>>,
+        /// Janela de detalhes, enquanto estiver aberta.
+        pub details: RefCell<Option<DetailsDialog>>,
+        /// A cor do sistema mudou ou o cabo foi reconectado, e falta acompanhar.
+        pub sync_due: Cell<bool>,
+        pub accent_known: Cell<bool>,
+        /// Se a última situação tinha uma cor do sistema.
+        pub accent_present: Cell<bool>,
+        /// A cor do sistema sumiu, e o usuário ainda não foi avisado.
+        pub loss_due: Cell<bool>,
+        /// Aviso da perda, enquanto estiver na tela.
+        pub loss: RefCell<Option<adw::Toast>>,
+        pub sync_timer: RefCell<Option<glib::SourceId>>,
+        #[cfg(test)]
+        pub announced: RefCell<Vec<String>>,
+        /// No lugar do worker, que os testes não têm.
+        #[cfg(test)]
+        pub writing: Cell<bool>,
     }
 
-    fn show(self: &Rc<Self>, status: &Status) {
+    #[glib::object_subclass]
+    impl ObjectSubclass for Window {
+        const NAME: &'static str = "Gf75Window";
+        type Type = super::Window;
+        type ParentType = adw::ApplicationWindow;
+
+        fn class_init(klass: &mut Self::Class) {
+            LightingPage::ensure_type();
+            ReactionPage::ensure_type();
+            klass.bind_template();
+            klass.bind_template_callbacks();
+        }
+
+        fn instance_init(object: &glib::subclass::InitializingObject<Self>) {
+            object.init_template();
+        }
+    }
+
+    impl ObjectImpl for Window {}
+    impl WidgetImpl for Window {}
+    impl WindowImpl for Window {
+        /// Com a opção ligada, fechar só esconde a janela, e a sincronização
+        /// continua. Desligada, fechar encerra o app, o que pode ser impedido.
+        fn close_request(&self) -> glib::Propagation {
+            let window = self.obj();
+            if window.preferences().background() {
+                window.set_visible(false);
+                return glib::Propagation::Stop;
+            }
+            let held = window.hold_quit(glib::clone!(
+                #[weak]
+                window,
+                move || window.destroy()
+            ));
+            if held {
+                glib::Propagation::Stop
+            } else {
+                self.parent_close_request()
+            }
+        }
+    }
+    impl ApplicationWindowImpl for Window {}
+    impl AdwApplicationWindowImpl for Window {}
+
+    #[gtk::template_callbacks]
+    impl Window {
+        #[template_callback]
+        fn show_update(&self) {
+            self.obj().show_update();
+        }
+
+        #[template_callback]
+        fn warn_loss(&self) {
+            self.obj().warn_loss();
+        }
+
+        /// Fica com o que está no teclado, no lugar da última escolha.
+        #[template_callback]
+        fn keep_current(&self) {
+            let window = self.obj();
+            window.preferences().forget_choice();
+            self.lighting_page.keep_current();
+            window.dismiss_offer();
+        }
+    }
+}
+
+glib::wrapper! {
+    pub struct Window(ObjectSubclass<imp::Window>)
+        @extends adw::ApplicationWindow, gtk::ApplicationWindow, gtk::Window, gtk::Widget,
+        @implements gio::ActionGroup, gio::ActionMap, gtk::Accessible, gtk::Buildable,
+            gtk::ConstraintTarget, gtk::Native, gtk::Root, gtk::ShortcutManager;
+}
+
+impl Window {
+    /// A janela sem o teclado: quem a cria liga o worker, em [`build`].
+    fn new(preferences: Preferences) -> Self {
+        let window: Self = glib::Object::new();
+        let imp = window.imp();
+        let _ = imp.preferences.set(preferences.clone());
+        imp.reaction_page.set_preferences(preferences.clone());
+        let sync = preferences.clone();
+        imp.lighting_page
+            .connect_sync(preferences.sync(), move |on| sync.set_sync(on));
+        imp.lighting_page.connect_apply(glib::clone!(
+            #[weak]
+            window,
+            move |change| window.apply(change)
+        ));
+        imp.lighting_page.set_known(preferences.last_lighting());
+        imp.lighting_page.connect_still(glib::clone!(
+            #[weak(rename_to = reaction_page)]
+            imp.reaction_page,
+            move |lighting| reaction_page.set_still(lighting)
+        ));
+        // Descartar a última escolha oferecida é o mesmo que ficar com a atual.
+        imp.lighting_page.connect_discard(glib::clone!(
+            #[weak]
+            window,
+            move || {
+                if window.imp().offer_banner.is_revealed() {
+                    window.preferences().forget_choice();
+                    window.dismiss_offer();
+                }
+            }
+        ));
+        preferences.connect_background(glib::clone!(
+            #[weak]
+            window,
+            move || window.show_quit()
+        ));
+        window.add_actions();
+        window.show_quit();
+        window.show_update();
+        window
+    }
+
+    fn preferences(&self) -> &Preferences {
+        let preferences = self.imp().preferences.get();
+        preferences.expect("definidas em Window::new")
+    }
+
+    /// `on_apply` leva os ajustes ao teclado.
+    fn connect_apply(&self, on_apply: impl Fn(Change) + 'static) {
+        self.imp().on_apply.replace(Some(Box::new(on_apply)));
+    }
+
+    fn apply(&self, change: Change) {
+        self.preferences().save_choice(&change);
+        if let Some(on_apply) = self.imp().on_apply.borrow().as_ref() {
+            on_apply(change);
+        }
+    }
+
+    fn add_actions(&self) {
+        let imp = self.imp();
+        self.add_action(imp.lighting_page.apply_action());
+        self.add_action(imp.lighting_page.discard_action());
+        let entry = |name: &str, run: fn(&Self)| {
+            gio::ActionEntry::builder(name)
+                .activate(move |window: &Self, _, _| run(window))
+                .build()
+        };
+        self.add_action_entries([
+            entry("retry", |window| {
+                if let Some(worker) = window.imp().worker.get() {
+                    worker.retry();
+                }
+            }),
+            entry("refresh", |window| {
+                if let Some(worker) = window.imp().worker.get() {
+                    worker.refresh();
+                }
+            }),
+            entry("preferences", |window| {
+                PreferencesDialog::new(window.preferences()).present(Some(window));
+            }),
+            entry("keyboard", Self::open_details),
+            entry("check-updates", |window| window.check_updates(true)),
+            entry("news", |window| {
+                window.open_news();
+            }),
+            entry("shortcuts", show_shortcuts),
+            entry("about", |window| about_dialog().present(Some(window))),
+            entry("report-revision", |window| {
+                window.open_help(tr(REPORT.0, REPORT.1));
+            }),
+            entry("permission-help", |window| {
+                window.open_help(if is_portuguese() {
+                    "#acesso-ao-teclado"
+                } else {
+                    "#keyboard-access"
+                });
+            }),
+        ]);
+    }
+
+    /// Abre uma parte da página do projeto.
+    fn open_help(&self, part: &str) {
+        gtk::UriLauncher::new(&format!("{HELP}{part}")).launch(
+            Some(self),
+            gio::Cancellable::NONE,
+            |_| {},
+        );
+    }
+
+    /// Se há uma gravação pendente ou em andamento.
+    fn is_writing(&self) -> bool {
+        #[cfg(test)]
+        if self.imp().writing.get() {
+            return true;
+        }
+        self.imp().worker.get().is_some_and(Worker::is_writing)
+    }
+
+    /// Segura o encerramento: recusa durante uma gravação e, com ajustes não
+    /// aplicados, pergunta antes. Devolve `true` se o app não deve encerrar agora;
+    /// `quit` é chamada se o usuário confirmar o descarte.
+    fn hold_quit(&self, quit: impl Fn() + 'static) -> bool {
+        if self.is_writing() {
+            self.warn_writing();
+            return true;
+        }
+        let pending = self.imp().lighting_page.has_edits();
+        if pending {
+            self.confirm_discard(quit);
+        }
+        pending
+    }
+
+    /// Recebe uma situação do teclado.
+    fn receive(&self, status: &Status) {
+        let imp = self.imp();
         match status {
             Status::Disconnected | Status::Receiver | Status::Bluetooth => self.set_revision(None),
             Status::Revision(revision) => self.set_revision(revision.clone()),
-            Status::States(states) => self.states.set(*states),
+            Status::States(states) => imp.states.set(*states),
             Status::Failed(error) | Status::ApplyFailed(error) => {
                 glib::g_warning!("gf75", "Falha no teclado: {error}");
-                self.failure.replace(Some(error.clone()));
+                imp.failure.replace(Some(error.clone()));
             }
             Status::Unrecognized(mismatch) => {
                 glib::g_warning!("gf75", "Teclado não reconhecido: {mismatch}");
@@ -261,18 +342,19 @@ impl Content {
             status,
             Status::ApplyFailed(_) | Status::Revision(_) | Status::States(_)
         ) {
-            self.status.replace(status.clone());
-            self.controls
+            imp.status.replace(Some(status.clone()));
+            imp.lighting_page
                 .show_reset(matches!(status, Status::Failed(_)));
         }
         self.show_status(status);
-        if let Some(details) = self.details.borrow().as_ref() {
+        if let Some(details) = imp.details.borrow().as_ref() {
             self.fill(details);
         }
     }
 
     /// Sem um teclado reconhecido no cabo, tudo pode ser visto na prévia.
     fn set_revision(&self, revision: Option<Revision>) {
+        let imp = self.imp();
         let features = revision.as_ref().map_or(
             Features {
                 effects: true,
@@ -280,64 +362,68 @@ impl Content {
             },
             |revision| revision.features,
         );
-        self.revision.replace(revision);
-        self.controls.set_effects_allowed(features.effects);
-        self.reaction.set_supported(features.direct);
+        imp.revision.replace(revision);
+        imp.lighting_page.set_effects_allowed(features.effects);
+        imp.reaction_page.set_supported(features.direct);
     }
 
     fn fill(&self, details: &DetailsDialog) {
+        let imp = self.imp();
         details.update(
-            &self.status.borrow(),
-            self.revision.borrow().as_ref(),
-            self.states.get(),
-            self.failure.borrow().as_ref(),
+            imp.status.borrow().as_ref().unwrap_or(&Status::Reading),
+            imp.revision.borrow().as_ref(),
+            imp.states.get(),
+            imp.failure.borrow().as_ref(),
         );
     }
 
-    fn open_details(self: &Rc<Self>, parent: &impl IsA<gtk::Widget>) {
+    fn open_details(&self) {
+        let imp = self.imp();
         let details = DetailsDialog::default();
         self.fill(&details);
-        details.set_reacting(self.reacting.is_revealed());
-        let weak = Rc::downgrade(self);
-        details.connect_closed(move |_| {
-            if let Some(content) = weak.upgrade() {
-                content.details.take();
+        details.set_reacting(imp.reacting_banner.is_revealed());
+        details.connect_closed(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            move |_| {
+                window.imp().details.take();
             }
-        });
-        details.present(Some(parent));
-        self.details.replace(Some(details));
+        ));
+        details.present(Some(self));
+        imp.details.replace(Some(details));
     }
 
-    fn show_status(self: &Rc<Self>, status: &Status) {
+    fn show_status(&self, status: &Status) {
+        let imp = self.imp();
         if !matches!(
             status,
             Status::ApplyFailed(_) | Status::Revision(_) | Status::States(_)
         ) {
-            self.controls.set_reading(*status == Status::Reading);
+            imp.lighting_page.set_reading(*status == Status::Reading);
         }
         match status {
             Status::Ready(lighting) => {
-                let wrote = self.controls.is_writing();
-                self.controls.update(lighting);
+                let wrote = imp.lighting_page.is_writing();
+                imp.lighting_page.update(lighting);
                 // Na tela, os botões mudam. Se falhou, os ajustes continuam pendentes,
                 // e o aviso da falha já foi anunciado.
-                if wrote && !self.controls.has_edits() {
+                if wrote && !imp.lighting_page.has_edits() {
                     self.announce(tr(
                         "Changes applied to the keyboard",
                         "Ajustes aplicados ao teclado",
                     ));
                 }
                 self.show_connection(status);
-                self.preferences
+                self.preferences()
                     .remember_original_slot(lighting.custom_slot);
-                self.preferences.save_lighting(lighting);
-                if !self.offered.replace(true) {
+                self.preferences().save_lighting(lighting);
+                if !imp.offered.replace(true) {
                     self.offer_last_choice();
                 }
-                if !self.controls.has_edits() {
+                if !imp.lighting_page.has_edits() {
                     self.dismiss_offer();
                 }
-                if self.sync_timer.borrow().is_none() {
+                if imp.sync_timer.borrow().is_none() {
                     self.sync_if_due();
                 }
             }
@@ -346,16 +432,16 @@ impl Content {
                 let toast = adw::Toast::new(apply_failure(error));
                 // Aparece mesmo com o aviso da última escolha ainda aberto.
                 toast.set_priority(adw::ToastPriority::High);
-                self.toasts.add_toast(toast);
+                imp.toasts.add_toast(toast);
             }
             other => {
                 if matches!(
                     other,
                     Status::Disconnected | Status::Receiver | Status::Bluetooth
                 ) {
-                    self.sync_due.set(true);
+                    imp.sync_due.set(true);
                 }
-                self.controls.disconnect();
+                imp.lighting_page.disconnect();
                 self.dismiss_offer();
                 self.show_connection(other);
             }
@@ -364,80 +450,88 @@ impl Content {
 
     /// Quadro da reação ao áudio no teclado agora, ou `None` quando ela parou.
     fn show_live(&self, frame: Option<Frame>) {
+        let imp = self.imp();
         let live = frame.is_some();
-        if self.reacting.is_revealed() != live {
-            self.reacting.set_revealed(live);
-            if let Some(details) = self.details.borrow().as_ref() {
+        if imp.reacting_banner.is_revealed() != live {
+            imp.reacting_banner.set_revealed(live);
+            if let Some(details) = imp.details.borrow().as_ref() {
                 details.set_reacting(live);
             }
         }
-        self.controls.show_live(frame.clone());
-        self.reaction.show_live(frame);
+        imp.lighting_page.show_live(frame.clone());
+        imp.reaction_page.show_live(frame);
     }
 
     /// A primeira cor, lida ao abrir o app, só é oferecida. As trocas seguintes
     /// vão sozinhas para o teclado.
-    fn set_accent(self: &Rc<Self>, accent: Accent) {
+    fn set_accent(&self, accent: Accent) {
+        let imp = self.imp();
         glib::g_info!("gf75", "Cor do sistema: {accent:?}");
-        let first = !self.accent_known.replace(true);
-        self.controls.set_accent(accent);
-        self.reaction.set_accent(accent);
+        let first = !imp.accent_known.replace(true);
+        imp.lighting_page.set_accent(accent);
+        imp.reaction_page.set_accent(accent);
         let present = accent.color().is_some();
-        if self.accent_present.replace(present) != present {
-            self.loss_due.set(!present);
+        if imp.accent_present.replace(present) != present {
+            imp.loss_due.set(!present);
             // Se a cor voltou, o aviso que ainda estiver na tela já não vale.
-            if let Some(toast) = self.loss.take() {
+            if let Some(toast) = imp.loss.take() {
                 toast.dismiss();
             }
             self.warn_loss();
         }
-        if !self.controls.has_edits() {
+        if !imp.lighting_page.has_edits() {
             self.dismiss_offer();
         }
         if first {
             self.sync_if_due();
             return;
         }
-        self.sync_due.set(true);
-        let weak = Rc::downgrade(self);
-        let timer = glib::timeout_add_local_once(SYNC_DELAY, move || {
-            if let Some(content) = weak.upgrade() {
-                content.sync_timer.take();
-                content.sync_if_due();
-            }
-        });
-        if let Some(previous) = self.sync_timer.replace(Some(timer)) {
+        imp.sync_due.set(true);
+        let timer = glib::timeout_add_local_once(
+            SYNC_DELAY,
+            glib::clone!(
+                #[weak(rename_to = window)]
+                self,
+                move || {
+                    window.imp().sync_timer.take();
+                    window.sync_if_due();
+                }
+            ),
+        );
+        if let Some(previous) = imp.sync_timer.replace(Some(timer)) {
             previous.remove();
         }
     }
 
     /// Avisa uma vez que a cor do sistema sumiu, se ela estava em uso. Com a janela
     /// fechada, o aviso espera a próxima abertura.
-    fn warn_loss(self: &Rc<Self>) {
-        if !self.toasts.is_mapped() || !self.loss_due.replace(false) || !self.follows_system() {
+    fn warn_loss(&self) {
+        let imp = self.imp();
+        if !imp.toasts.is_mapped() || !imp.loss_due.replace(false) || !self.follows_system() {
             return;
         }
         let toast = adw::Toast::new(tr(
             "System color unavailable. The last color was kept.",
             "Cor do sistema indisponível. A última cor foi mantida.",
         ));
-        let weak = Rc::downgrade(self);
-        toast.connect_dismissed(move |_| {
-            if let Some(content) = weak.upgrade() {
-                content.loss.take();
+        toast.connect_dismissed(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            move |_| {
+                window.imp().loss.take();
             }
-        });
-        self.loss.replace(Some(toast.clone()));
-        self.toasts.add_toast(toast);
+        ));
+        imp.loss.replace(Some(toast.clone()));
+        imp.toasts.add_toast(toast);
     }
 
     /// Se a iluminação ou a reação ao áudio em uso segue a cor do sistema.
     fn follows_system(&self) -> bool {
-        let reaction = self.preferences.reaction();
-        self.preferences.sync()
+        let reaction = self.preferences().reaction();
+        self.preferences().sync()
             || (reaction.activation.is_enabled()
                 && reaction.source == ColorSource::System
-                && self.reaction.is_supported())
+                && self.imp().reaction_page.is_supported())
     }
 
     /// Leva a cor do sistema ao teclado sem esperar o clique em "Aplicar".
@@ -446,35 +540,31 @@ impl Content {
     /// e nada é gravado. A sincronização fica pendente para quando a reação for
     /// desligada. Onde a reação não é suportada, ela não segura a sincronização.
     fn sync_if_due(&self) {
-        if self.preferences.reaction().activation.is_enabled() && self.reaction.is_supported() {
+        let imp = self.imp();
+        if self.preferences().reaction().activation.is_enabled() && imp.reaction_page.is_supported()
+        {
             return;
         }
-        if self.controls.is_ready()
-            && self.sync_due.replace(false)
-            && let Some(change) = self.controls.sync_change()
+        if imp.lighting_page.is_ready()
+            && imp.sync_due.replace(false)
+            && let Some(change) = imp.lighting_page.sync_change()
         {
-            (self.apply)(change);
+            self.apply(change);
         }
     }
 
     /// Se o teclado mudou desde a última escolha, deixa-a pronta para aplicar.
-    fn offer_last_choice(self: &Rc<Self>) {
+    fn offer_last_choice(&self) {
+        let imp = self.imp();
         // Ajustes feitos antes da leitura, sem o teclado, valem sobre a última escolha.
-        let edits = self.controls.edits();
-        self.controls.offer(self.preferences.choice().then(edits));
+        let edits = imp.lighting_page.edits();
+        imp.lighting_page
+            .offer(self.preferences().choice().then(edits));
         // O aviso fala da última escolha, não dos ajustes que o usuário já fez.
-        if !self.controls.has_edits() || !edits.is_empty() {
+        if !imp.lighting_page.has_edits() || !edits.is_empty() {
             return;
         }
-        let weak = Rc::downgrade(self);
-        self.offer.connect_button_clicked(move |_| {
-            if let Some(content) = weak.upgrade() {
-                content.preferences.forget_choice();
-                content.controls.keep_current();
-                content.dismiss_offer();
-            }
-        });
-        self.offer.set_revealed(true);
+        imp.offer_banner.set_revealed(true);
     }
 
     /// Pergunta antes de encerrar com ajustes que ainda não foram aplicados.
@@ -498,8 +588,9 @@ impl Content {
                 discard();
             }
         });
-        self.show_window();
-        dialog.present(Some(&self.toasts));
+        // Pode estar escondida em segundo plano, e a pergunta não apareceria.
+        self.present();
+        dialog.present(Some(self));
         dialog
     }
 
@@ -509,131 +600,87 @@ impl Content {
             "Gravando no teclado. Aguarde terminar para encerrar.",
         ));
         toast.set_priority(adw::ToastPriority::High);
-        self.show_window();
-        self.toasts.add_toast(toast);
+        self.present();
+        self.imp().toasts.add_toast(toast);
     }
 
     fn dismiss_offer(&self) {
-        self.offer.set_revealed(false);
-    }
-
-    fn view(&self) -> adw::ToolbarView {
-        let header = adw::HeaderBar::new();
-        self.app_items.append(
-            Some(tr("Keyboard Details", "Detalhes do teclado")),
-            Some("win.keyboard"),
-        );
-        let standard = gio::Menu::new();
-        standard.append(
-            Some(tr("Preferences", "Preferências")),
-            Some("win.preferences"),
-        );
-        standard.append(
-            Some(tr("Keyboard Shortcuts", "Atalhos de teclado")),
-            Some("win.shortcuts"),
-        );
-        standard.append(Some(tr("About GF75", "Sobre o GF75")), Some("win.about"));
-        let menu = gio::Menu::new();
-        for section in [&self.app_items, &standard, &self.quit_item] {
-            menu.append_section(None, section);
-        }
-        header.pack_end(&self.menu_button);
-        self.menu_button.set_menu_model(Some(&menu));
-        self.show_quit();
-        self.show_update();
-        let title = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-        title.append(&self.switcher);
-        title.append(&self.title);
-        header.set_title_widget(Some(&title));
-        let [start, end] = &self.top_actions;
-        start.append(&self.controls.imp().discard);
-        end.append(&self.controls.imp().apply);
-        header.pack_start(start);
-        header.pack_end(end);
-        self.bottom_actions.append(&self.controls.bottom_bar());
-        let view = adw::ToolbarView::builder().content(&self.toasts).build();
-        view.add_top_bar(&header);
-        view.add_top_bar(&self.connection);
-        view.add_top_bar(&self.offer);
-        view.add_top_bar(&self.reacting);
-        view.add_top_bar(&self.update);
-        view.add_bottom_bar(&self.bottom_actions);
-        view.add_bottom_bar(&self.switcher_bar);
-        view
+        self.imp().offer_banner.set_revealed(false);
     }
 
     /// A HIG pede para não oferecer "Encerrar" no menu. Em segundo plano, ele é
     /// necessário: fechar a janela não encerra o app.
     fn show_quit(&self) {
-        self.quit_item.remove_all();
-        if self.preferences.background() {
-            self.quit_item
+        let imp = self.imp();
+        imp.quit_item.remove_all();
+        if self.preferences().background() {
+            imp.quit_item
                 .append(Some(tr("Quit", "Encerrar")), Some("app.quit"));
         }
     }
 
     /// Diz algo só ao leitor de tela.
     fn announce(&self, message: &str) {
-        self.toasts
+        // Não pela janela: a acessibilidade do GtkWindow não tem anúncios, e o GTK
+        // falha ao chamá-la.
+        self.imp()
+            .toasts
             .upcast_ref::<gtk::Widget>()
             .announce(message, gtk::AccessibleAnnouncementPriority::Medium);
         #[cfg(test)]
-        self.announced.borrow_mut().push(message.to_owned());
+        self.imp().announced.borrow_mut().push(message.to_owned());
     }
 
-    /// Mostra a janela, que pode estar escondida em segundo plano, para uma
-    /// pergunta ou um aviso não aparecer onde ninguém vê.
-    fn show_window(&self) {
-        if let Some(window) = self.toasts.root().and_downcast::<gtk::Window>() {
-            window.present();
-        }
-    }
-
-    fn set_updater(self: &Rc<Self>, updater: Rc<Updater>) {
-        let weak = Rc::downgrade(self);
-        self.preferences.connect_updates(move || {
-            if let Some(content) = weak.upgrade() {
-                content.show_update();
-            }
-        });
-        let _ = self.updater.set(updater);
+    fn set_updater(&self, updater: Rc<Updater>) {
+        self.preferences().connect_updates(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            move || window.show_update()
+        ));
+        let _ = self.imp().updater.set(updater);
+        self.show_update();
     }
 
     /// Avisa da versão nova, se houver uma. Com outro aviso na janela, fica só a
     /// marca no menu.
     fn show_update(&self) {
-        let updates = self.updater.get().map(|updater| updater.updates());
+        let imp = self.imp();
+        let updates = imp.updater.get().map(|updater| updater.updates());
         let version = updates
             .as_ref()
             .filter(|updates| updates.notify)
             .and_then(Updates::latest);
-        let busy = [&self.connection, &self.offer, &self.reacting]
-            .iter()
-            .any(|banner| banner.is_revealed());
-        self.update.set_revealed(version.is_some() && !busy);
+        let busy = [
+            &imp.connection_banner,
+            &imp.offer_banner,
+            &imp.reacting_banner,
+        ]
+        .iter()
+        .any(|banner| banner.is_revealed());
+        imp.update_banner.set_revealed(version.is_some() && !busy);
 
         let label = version
             .map(|version| format!("GF75 {version} {}", tr("is available", "está disponível")));
         if let Some(label) = &label {
-            self.update.set_title(label);
-            self.menu_button.add_css_class("accent");
+            imp.update_banner.set_title(label);
+            imp.menu_button.add_css_class("accent");
         } else {
-            self.menu_button.remove_css_class("accent");
+            imp.menu_button.remove_css_class("accent");
         }
-        self.menu_button.set_tooltip_text(Some(&match &label {
+        imp.menu_button.set_tooltip_text(Some(&match &label {
             Some(label) => format!("{} · {label}", tr("Main Menu", "Menu principal")),
             None => tr("Main Menu", "Menu principal").to_owned(),
         }));
-        if self.updater.get().is_none() || self.app_items.n_items() < UPDATE_ITEM {
+        if imp.updater.get().is_none() || imp.app_items.n_items() < UPDATE_ITEM {
             return;
         }
         // Um item ou o outro, no fim do grupo.
-        if self.app_items.n_items() > UPDATE_ITEM {
-            self.app_items.remove(UPDATE_ITEM);
+        if imp.app_items.n_items() > UPDATE_ITEM {
+            imp.app_items.remove(UPDATE_ITEM);
         }
         match &label {
-            Some(label) => self.app_items.append(Some(label), Some("win.news")),
-            None => self.app_items.append(
+            Some(label) => imp.app_items.append(Some(label), Some("win.news")),
+            None => imp.app_items.append(
                 Some(tr("Check for Updates", "Verificar atualizações")),
                 Some("win.check-updates"),
             ),
@@ -642,15 +689,16 @@ impl Content {
 
     /// Procura versões novas. Sem o usuário pedir (`asked`), no máximo uma vez por
     /// dia, e as falhas ficam só no log.
-    fn check_updates(self: &Rc<Self>, asked: bool) {
-        let Some(updater) = self.updater.get().cloned() else {
+    fn check_updates(&self, asked: bool) {
+        let imp = self.imp();
+        let Some(updater) = imp.updater.get().cloned() else {
             return;
         };
         if asked {
             // Repetir o pedido não repete a mensagem.
-            if !self.asked.replace(true) {
+            if !imp.asked.replace(true) {
                 let toast = self.toast(tr("Checking for updates…", "Verificando atualizações…"));
-                self.checking.replace(Some(toast));
+                imp.checking.replace(Some(toast));
             }
         } else if !updater.is_due() {
             return;
@@ -659,24 +707,25 @@ impl Content {
         if updater.is_checking() {
             return;
         }
-        let weak = Rc::downgrade(self);
+        let window = self.downgrade();
         glib::spawn_future_local(async move {
             let result = updater.check().await;
-            if let Some(content) = weak.upgrade() {
-                content.show_update();
-                content.finish_check(result);
+            if let Some(window) = window.upgrade() {
+                window.show_update();
+                window.finish_check(result);
             }
         });
     }
 
-    fn finish_check(self: &Rc<Self>, result: Result<(), UpdateError>) {
+    fn finish_check(&self, result: Result<(), UpdateError>) {
+        let imp = self.imp();
         if let Err(error) = result {
             glib::g_info!("gf75", "Verificação de atualizações: {error}");
         }
-        if !self.asked.take() {
+        if !imp.asked.take() {
             return;
         }
-        if let Some(toast) = self.checking.take() {
+        if let Some(toast) = imp.checking.take() {
             toast.dismiss();
         }
         if let Err(error) = result {
@@ -696,13 +745,13 @@ impl Content {
     fn toast(&self, title: &str) -> adw::Toast {
         let toast = adw::Toast::new(title);
         toast.set_use_markup(false);
-        self.toasts.add_toast(toast.clone());
+        self.imp().toasts.add_toast(toast.clone());
         toast
     }
 
     /// Abre a janela de novidades. Devolve `false` se não há versão nova.
-    fn open_news(self: &Rc<Self>) -> bool {
-        let Some(updater) = self.updater.get() else {
+    fn open_news(&self) -> bool {
+        let Some(updater) = self.imp().updater.get() else {
             return false;
         };
         let updates = updater.updates();
@@ -716,13 +765,14 @@ impl Content {
             update::channel(),
             move |version| ignoring.ignore(version),
         )
-        .present(Some(&self.toasts));
+        .present(Some(self));
         true
     }
 
     /// Explica por que os ajustes não podem ser aplicados agora, ou por que só
     /// alguns podem.
     fn show_connection(&self, status: &Status) {
+        let imp = self.imp();
         let use_cable = tr("Use the USB cable to apply", "Use o cabo USB para aplicar");
         let (title, button) = match status {
             Status::Disconnected => (
@@ -774,7 +824,7 @@ impl Content {
                 Some((tr("Details", "Detalhes"), "win.keyboard")),
             ),
             Status::Ready(_)
-                if self
+                if imp
                     .revision
                     .borrow()
                     .as_ref()
@@ -795,237 +845,101 @@ impl Content {
             | Status::ApplyFailed(_)
             | Status::Revision(_)
             | Status::States(_) => {
-                self.connection.set_revealed(false);
+                imp.connection_banner.set_revealed(false);
                 return;
             }
         };
-        self.connection.set_title(&title);
-        self.connection
+        imp.connection_banner.set_title(&title);
+        imp.connection_banner
             .set_button_label(button.map(|(label, _)| label));
-        self.connection
+        imp.connection_banner
             .set_action_name(button.map(|(_, action)| action));
-        self.connection.set_revealed(true);
-    }
-
-    /// Em janelas médias, as abas descem para a barra de baixo, e o título fica
-    /// no lugar delas. Nas estreitas, o título também sai, para caberem Descartar
-    /// e Aplicar. Se ainda assim não couberem, eles descem para uma barra que só
-    /// aparece com ajustes pendentes.
-    fn breakpoints(&self) -> [adw::Breakpoint; 3] {
-        let breakpoint = |condition: &str, title: bool| {
-            let breakpoint = adw::Breakpoint::new(
-                adw::BreakpointCondition::parse(condition).expect("condição válida"),
-            );
-            breakpoint.add_setter(&self.switcher, "visible", Some(&false.to_value()));
-            breakpoint.add_setter(&self.title, "visible", Some(&title.to_value()));
-            breakpoint.add_setter(&self.switcher_bar, "reveal", Some(&true.to_value()));
-            breakpoint
-        };
-        let medium = breakpoint(TABS_BELOW, true);
-        let narrow = breakpoint(NARROW, false);
-        // Sem os botões em cima, o título volta a caber.
-        let tiny = breakpoint(ACTIONS_BELOW, true);
-        for actions in &self.top_actions {
-            tiny.add_setter(actions, "visible", Some(&false.to_value()));
-        }
-        tiny.add_setter(&self.bottom_actions, "visible", Some(&true.to_value()));
-        [medium, narrow, tiny]
-    }
-
-    /// Mantém os controles no lugar, para não perder o foco a cada atualização.
-    fn set_child(&self, child: &gtk::Widget) {
-        if self.toasts.child().as_ref() != Some(child) {
-            self.toasts.set_child(Some(child));
-        }
+        imp.connection_banner.set_revealed(true);
     }
 }
 
-/// Cria a janela sem mostrá-la. Com `hidden`, a cor do sistema é aplicada na
-/// primeira leitura, porque não há ninguém para clicar em "Aplicar".
-pub fn build(app: &adw::Application, hidden: bool) -> adw::ApplicationWindow {
+/// Cria a janela sem mostrá-la e liga o teclado a ela. Com `hidden`, a cor do
+/// sistema é aplicada na primeira leitura, porque não há ninguém para clicar em
+/// "Aplicar".
+pub fn build(app: &adw::Application, hidden: bool) -> Window {
     let preferences = Preferences::load();
+    let window = Window::new(preferences.clone());
+    window.set_application(Some(app));
+    let imp = window.imp();
+
+    // As outras threads só repassam a referência; quem a usa é a da interface. O
+    // `Arc` evita cloná-la lá: isso seguraria a janela por um instante.
+    let target = Arc::new(glib::SendWeakRef::from(window.downgrade()));
+    let live = target.clone();
+    let accented = target.clone();
     let worker = Worker::start(
         preferences.reaction(),
-        |status| {
+        move |status| {
+            let target = target.clone();
             glib::idle_add_once(move || {
-                CONTENT.with(|content| {
-                    if let Some(content) = content.get() {
-                        content.show(&status);
-                    }
-                });
+                if let Some(window) = target.upgrade() {
+                    window.receive(&status);
+                }
             });
         },
-        |frame| {
+        move |frame| {
+            let target = live.clone();
             glib::idle_add_once(move || {
-                CONTENT.with(|content| {
-                    if let Some(content) = content.get() {
-                        content.show_live(frame);
-                    }
-                });
+                if let Some(window) = target.upgrade() {
+                    window.show_live(frame);
+                }
             });
         },
     );
-
+    let _ = imp.worker.set(worker.clone());
     let changes = worker.clone();
-    let content = Content::new(preferences.clone(), move |change| changes.apply(change));
-    content.sync_due.set(hidden);
-    content.show(&Status::Reading);
+    window.connect_apply(move |change| changes.apply(change));
+    imp.sync_due.set(hidden);
+    window.receive(&Status::Reading);
 
     let reaction_accent = worker.clone();
-    let accent = AccentWatcher::start(move |accent| {
+    let _ = imp.accent_watcher.set(AccentWatcher::start(move |accent| {
         if let Some(color) = accent.color() {
             reaction_accent.set_accent(color);
         }
+        let target = accented.clone();
         glib::idle_add_once(move || {
-            CONTENT.with(|content| {
-                if let Some(content) = content.get() {
-                    content.set_accent(accent);
-                }
-            });
+            if let Some(window) = target.upgrade() {
+                window.set_accent(accent);
+            }
         });
-    });
-    ACCENT.with(|slot| {
-        let _ = slot.set(accent);
-    });
+    }));
 
     // Escolhas da reação mudadas pela interface ou por fora, como pelo `gsettings`.
     let reaction = worker.clone();
-    let reacting = Rc::downgrade(&content);
+    let target = window.downgrade();
     preferences.connect_reaction(move |settings| {
         let enabled = settings.activation.is_enabled();
         reaction.configure(settings);
-        if let Some(content) = reacting.upgrade() {
-            content.reaction.refresh();
+        if let Some(window) = target.upgrade() {
+            window.imp().reaction_page.refresh();
             // Desligada a reação, a cor do sistema volta a ser gravada no teclado.
             if !enabled {
-                content.sync_if_due();
+                window.sync_if_due();
             }
         }
     });
 
-    if let Some(updater) = Updater::new(preferences.clone()) {
-        content.set_updater(updater);
-    }
-    let view = content.view();
-    let window = adw::ApplicationWindow::builder()
-        .application(app)
-        .title("GF75")
-        .default_width(480)
-        .default_height(700)
-        .width_request(MIN_SIZE.0)
-        .height_request(MIN_SIZE.1)
-        .content(&view)
-        .build();
-    for breakpoint in content.breakpoints() {
-        window.add_breakpoint(breakpoint);
+    if let Some(updater) = Updater::new(preferences) {
+        window.set_updater(updater);
     }
     // Ao iniciar, mesmo sem mostrar a janela, e sempre que ela reaparecer.
-    content.check_updates(false);
-    let weak = Rc::downgrade(&content);
-    window.connect_map(move |_| {
-        if let Some(content) = weak.upgrade() {
-            content.check_updates(false);
-        }
-    });
-    let apply = content.controls.apply_action().clone();
-    let discard = content.controls.discard_action().clone();
-    CONTENT.with(|slot| {
-        let _ = slot.set(content);
-    });
-    WORKER.with(|slot| {
-        let _ = slot.set(worker.clone());
-    });
-
-    keep_in_background(&window, preferences.clone(), |window| {
-        let window = window.downgrade();
-        hold_quit(move || {
-            if let Some(window) = window.upgrade() {
-                window.destroy();
-            }
-        })
-    });
-
+    window.check_updates(false);
+    window.connect_map(|window| window.check_updates(false));
     let refresh = worker.clone();
-    let reread = worker.clone();
     window.connect_is_active_notify(move |window| {
         if window.is_active() {
             refresh.refresh();
         }
     });
-    window.add_action(&apply);
-    window.add_action(&discard);
-    window.add_action_entries([
-        gio::ActionEntry::builder("retry")
-            .activate(move |_, _, _| worker.retry())
-            .build(),
-        gio::ActionEntry::builder("preferences")
-            .activate(move |window: &adw::ApplicationWindow, _, _| {
-                PreferencesDialog::new(&preferences).present(Some(window));
-            })
-            .build(),
-        gio::ActionEntry::builder("refresh")
-            .activate(move |_, _, _| reread.refresh())
-            .build(),
-        gio::ActionEntry::builder("keyboard")
-            .activate(|window: &adw::ApplicationWindow, _, _| {
-                CONTENT.with(|content| {
-                    if let Some(content) = content.get() {
-                        content.open_details(window);
-                    }
-                });
-            })
-            .build(),
-        gio::ActionEntry::builder("check-updates")
-            .activate(|_, _, _| {
-                CONTENT.with(|content| {
-                    if let Some(content) = content.get() {
-                        content.check_updates(true);
-                    }
-                });
-            })
-            .build(),
-        gio::ActionEntry::builder("news")
-            .activate(|_, _, _| {
-                CONTENT.with(|content| {
-                    if let Some(content) = content.get() {
-                        content.open_news();
-                    }
-                });
-            })
-            .build(),
-        gio::ActionEntry::builder("report-revision")
-            .activate(|window: &adw::ApplicationWindow, _, _| {
-                gtk::UriLauncher::new(&format!("{HELP}{}", tr(REPORT.0, REPORT.1))).launch(
-                    Some(window),
-                    gio::Cancellable::NONE,
-                    |_| {},
-                );
-            })
-            .build(),
-        gio::ActionEntry::builder("shortcuts")
-            .activate(|window: &adw::ApplicationWindow, _, _| {
-                show_shortcuts(window);
-            })
-            .build(),
-        gio::ActionEntry::builder("about")
-            .activate(|window: &adw::ApplicationWindow, _, _| {
-                about_dialog().present(Some(window));
-            })
-            .build(),
-        gio::ActionEntry::builder("permission-help")
-            .activate(|window: &adw::ApplicationWindow, _, _| {
-                gtk::UriLauncher::new(&format!(
-                    "{HELP}{}",
-                    if is_portuguese() {
-                        "#acesso-ao-teclado"
-                    } else {
-                        "#keyboard-access"
-                    }
-                ))
-                .launch(Some(window), gio::Cancellable::NONE, |_| {});
-            })
-            .build(),
-    ]);
+    // Se o sistema encerrar o app mesmo assim, espera a gravação por alguns
+    // segundos. A janela já pode não existir.
+    app.connect_shutdown(move |_| worker.finish());
     window
 }
 
@@ -1034,70 +948,16 @@ pub fn build(app: &adw::Application, hidden: bool) -> adw::ApplicationWindow {
 pub fn add_quit(app: &adw::Application) {
     app.add_action_entries([gio::ActionEntry::builder("quit")
         .activate(|app: &adw::Application, _, _| {
+            let window = app
+                .windows()
+                .into_iter()
+                .find_map(|window| window.downcast::<Window>().ok());
             let confirmed = app.clone();
-            if !hold_quit(move || confirmed.quit()) {
+            if !window.is_some_and(|window| window.hold_quit(move || confirmed.quit())) {
                 app.quit();
             }
         })
         .build()]);
-}
-
-/// Segura o encerramento: recusa durante uma gravação e, com ajustes não
-/// aplicados, pergunta antes. Devolve `true` se o app não deve encerrar agora;
-/// `quit` é chamada se o usuário confirmar o descarte.
-pub fn hold_quit(quit: impl Fn() + 'static) -> bool {
-    if refuse_while_writing() {
-        return true;
-    }
-    CONTENT.with(|content| {
-        content
-            .get()
-            .filter(|content| content.controls.has_edits())
-            .map(|content| content.confirm_discard(quit))
-            .is_some()
-    })
-}
-
-/// Com uma gravação pendente ou em andamento, avisa na janela e devolve `true`:
-/// o app não deve encerrar no meio dela.
-fn refuse_while_writing() -> bool {
-    let writing = WORKER.with(|worker| worker.get().is_some_and(Worker::is_writing));
-    if writing {
-        CONTENT.with(|content| {
-            if let Some(content) = content.get() {
-                content.warn_writing();
-            }
-        });
-    }
-    writing
-}
-
-/// Se o sistema encerrar o app mesmo assim, espera a gravação por alguns segundos.
-pub fn finish() {
-    WORKER.with(|worker| {
-        if let Some(worker) = worker.get() {
-            worker.finish();
-        }
-    });
-}
-
-/// Com a opção ligada, fechar só esconde a janela, e a sincronização continua.
-/// Desligada, fechar encerra o app, o que `hold` pode impedir.
-fn keep_in_background(
-    window: &adw::ApplicationWindow,
-    preferences: Preferences,
-    hold: impl Fn(&adw::ApplicationWindow) -> bool + 'static,
-) {
-    window.connect_close_request(move |window| {
-        if preferences.background() {
-            window.set_visible(false);
-            glib::Propagation::Stop
-        } else if hold(window) {
-            glib::Propagation::Stop
-        } else {
-            glib::Propagation::Proceed
-        }
-    });
 }
 
 #[cfg(test)]

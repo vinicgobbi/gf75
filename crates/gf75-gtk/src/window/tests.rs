@@ -6,6 +6,16 @@ use gf75_core::{Effect, Lighting, Mismatch, Mode, Rgb, Settings, Style};
 
 use super::*;
 
+/// O mesmo do template.
+const MIN_SIZE: (i32, i32) = (360, 294);
+
+/// A janela de verdade, sem o teclado: `on_apply` recebe o que iria para ele.
+fn open_window(preferences: Preferences, on_apply: impl Fn(Change) + 'static) -> Window {
+    let window = Window::new(preferences);
+    window.connect_apply(on_apply);
+    window
+}
+
 fn check_last_choice() {
     let blue = Rgb::new(0x35, 0x84, 0xe4);
     let yellow = Rgb::new(0xff, 0xff, 0);
@@ -29,74 +39,77 @@ fn check_last_choice() {
         preferences.save_choice(&choice);
         let applied = Rc::new(Cell::new(None));
         let record = applied.clone();
-        let content = Content::new(preferences, move |change| record.set(Some(change)));
-        (content, applied)
+        let window = open_window(preferences, move |change| record.set(Some(change)));
+        (window, applied)
     };
 
     // Teclado igual à última escolha: nada a oferecer, nem depois.
-    let (content, _) = open();
-    content.show(&ready(blue));
-    assert!(!content.offer.is_revealed());
-    content.show(&ready(yellow));
-    assert!(!content.controls.has_edits());
+    let (window, _) = open();
+    window.receive(&ready(blue));
+    assert!(!window.imp().offer_banner.is_revealed());
+    window.receive(&ready(yellow));
+    assert!(!window.imp().lighting_page.has_edits());
 
     // Diferente: fica pronta, mas só é enviada pelo clique.
-    let (content, applied) = open();
-    content.show(&Status::Reading);
-    content.show(&ready(yellow));
-    assert!(content.offer.is_revealed());
+    let (window, applied) = open();
+    window.receive(&Status::Reading);
+    window.receive(&ready(yellow));
+    assert!(window.imp().offer_banner.is_revealed());
     assert_eq!(applied.get(), None);
 
     // Encerrar com ela pendente pergunta antes; só "Descartar" encerra.
     let quit = Rc::new(Cell::new(0));
     for (response, expected) in [("cancel", 0), ("discard", 1)] {
         let count = quit.clone();
-        let dialog = content.confirm_discard(move || count.set(count.get() + 1));
+        let dialog = window.confirm_discard(move || count.set(count.get() + 1));
         dialog.emit_by_name::<()>("response", &[&response]);
         assert_eq!(quit.get(), expected, "{response}");
     }
 
-    content.controls.apply_action().activate(None);
+    window.imp().lighting_page.apply_action().activate(None);
     assert_eq!(applied.get(), Some(choice));
     // Só o sucesso é anunciado, e uma vez.
-    content.show(&Status::ApplyFailed(Error::Hid("falha".into())));
-    content.show(&ready(yellow));
-    assert!(content.announced.borrow().is_empty());
-    content.controls.apply_action().activate(None);
-    content.show(&ready(blue));
-    content.show(&ready(blue));
-    assert_eq!(content.announced.borrow().len(), 1);
-    assert!(!content.offer.is_revealed());
+    window.receive(&Status::ApplyFailed(Error::Hid("falha".into())));
+    window.receive(&ready(yellow));
+    assert!(window.imp().announced.borrow().is_empty());
+    window.imp().lighting_page.apply_action().activate(None);
+    window.receive(&ready(blue));
+    window.receive(&ready(blue));
+    assert_eq!(window.imp().announced.borrow().len(), 1);
+    assert!(!window.imp().offer_banner.is_revealed());
 
     // "Manter atual" descarta e esquece.
-    let (content, applied) = open();
-    content.show(&ready(yellow));
-    content.offer.emit_by_name::<()>("button-clicked", &[]);
-    assert!(!content.controls.has_edits());
-    assert!(!content.offer.is_revealed());
-    assert_eq!(content.preferences.choice(), Change::default());
+    let (window, applied) = open();
+    window.receive(&ready(yellow));
+    window
+        .imp()
+        .offer_banner
+        .emit_by_name::<()>("button-clicked", &[]);
+    assert!(!window.imp().lighting_page.has_edits());
+    assert!(!window.imp().offer_banner.is_revealed());
+    assert_eq!(window.preferences().choice(), Change::default());
     assert_eq!(applied.get(), None);
 
     // "Descartar" também volta ao teclado e esquece a última escolha.
-    let (content, applied) = open();
-    content.show(&ready(yellow));
-    content.controls.discard_action().activate(None);
-    assert!(!content.controls.has_edits());
-    assert!(!content.offer.is_revealed());
-    assert_eq!(content.preferences.choice(), Change::default());
+    let (window, applied) = open();
+    window.receive(&ready(yellow));
+    window.imp().lighting_page.discard_action().activate(None);
+    assert!(!window.imp().lighting_page.has_edits());
+    assert!(!window.imp().offer_banner.is_revealed());
+    assert_eq!(window.preferences().choice(), Change::default());
     assert_eq!(applied.get(), None);
 
     // Com a cor do sistema ligada, ela vale no lugar da última cor.
     let (preferences, _) = crate::settings::tests::in_memory();
     preferences.save_choice(&choice);
     preferences.set_sync(true);
-    let content = Content::new(preferences, |_| {});
-    content.show(&ready(yellow));
-    assert!(content.offer.is_revealed());
-    content.set_accent(Accent::Available(yellow));
-    assert!(!content.controls.has_edits());
-    assert!(!content.offer.is_revealed());
-    assert!(content.preferences.sync());
+    let window = open_window(preferences, |_| {});
+    window.receive(&ready(yellow));
+    assert!(window.imp().offer_banner.is_revealed());
+    window.set_accent(Accent::Available(yellow));
+    assert!(!window.imp().lighting_page.has_edits());
+    assert!(!window.imp().offer_banner.is_revealed());
+    assert!(window.preferences().sync());
 }
 
 fn check_offline() {
@@ -111,14 +124,14 @@ fn check_offline() {
     let open = |preferences: crate::settings::Preferences| {
         let sent = Rc::new(Cell::new(0));
         let record = sent.clone();
-        let content = Content::new(preferences, move |_| record.set(record.get() + 1));
-        (content, sent)
+        let window = open_window(preferences, move |_| record.set(record.get() + 1));
+        (window, sent)
     };
 
     // Sem o teclado, os controles e a prévia aparecem no lugar de uma página.
     let (preferences, _) = crate::settings::tests::in_memory();
-    let (content, sent) = open(preferences.clone());
-    let page = content.stack.clone().upcast::<gtk::Widget>();
+    let (window, sent) = open(preferences.clone());
+    let page = window.imp().stack.clone().upcast::<gtk::Widget>();
     for status in [
         Status::Reading,
         Status::Disconnected,
@@ -128,24 +141,40 @@ fn check_offline() {
         Status::Unrecognized(Mismatch::Descriptor),
         Status::Failed(Error::Ambiguous(2)),
     ] {
-        content.show(&status);
-        assert_eq!(content.toasts.child(), Some(page.clone()), "{status:?}");
+        window.receive(&status);
+        assert_eq!(
+            window.imp().toasts.child(),
+            Some(page.clone()),
+            "{status:?}"
+        );
         // A leitura dura pouco e aparece só na linha do teclado.
         let reading = status == Status::Reading;
-        assert_eq!(content.connection.is_revealed(), !reading, "{status:?}");
-        assert_eq!(content.connection.title().is_empty(), reading);
-        assert_eq!(content.controls.keyboard_subtitle().ends_with('…'), reading);
-        assert!(content.controls.imp().apply.is_visible());
         assert_eq!(
-            content.controls.imp().reset_group.is_visible(),
+            window.imp().connection_banner.is_revealed(),
+            !reading,
+            "{status:?}"
+        );
+        assert_eq!(window.imp().connection_banner.title().is_empty(), reading);
+        assert_eq!(
+            window
+                .imp()
+                .lighting_page
+                .keyboard_subtitle()
+                .ends_with('…'),
+            reading
+        );
+        assert!(window.imp().apply_button.get_visible());
+        assert_eq!(
+            window.imp().lighting_page.imp().reset_group.get_visible(),
             matches!(status, Status::Failed(_)),
             "{status:?}"
         );
     }
     let action = |status| {
-        content.show(&status);
-        content
-            .connection
+        window.receive(&status);
+        window
+            .imp()
+            .connection_banner
             .action_name()
             .map(|name| name.to_string())
     };
@@ -164,26 +193,35 @@ fn check_offline() {
     assert_eq!(action(Status::Bluetooth), None);
 
     // Ajustes feitos sem o teclado esperam o cabo para serem aplicados.
-    content.show(&Status::Disconnected);
-    content.controls.offer(Change {
+    window.receive(&Status::Disconnected);
+    window.imp().lighting_page.offer(Change {
         brightness: Some(3),
         ..Change::default()
     });
-    assert!(content.controls.has_edits());
-    assert!(!content.controls.apply_action().is_enabled());
-    content.controls.apply_action().activate(None);
+    assert!(window.imp().lighting_page.has_edits());
+    assert!(!window.imp().lighting_page.apply_action().is_enabled());
+    window.imp().lighting_page.apply_action().activate(None);
     assert_eq!(sent.get(), 0, "nada é enviado sem o cabo");
-    content.show(&Status::Ready(lighting));
-    assert!(!content.connection.is_revealed());
-    assert!(!content.offer.is_revealed(), "não são da última escolha");
-    assert!(content.controls.has_edits() && content.controls.apply_action().is_enabled());
-    assert_eq!(content.preferences.last_lighting(), Some(lighting));
+    window.receive(&Status::Ready(lighting));
+    assert!(!window.imp().connection_banner.is_revealed());
+    assert!(
+        !window.imp().offer_banner.is_revealed(),
+        "não são da última escolha"
+    );
+    assert!(
+        window.imp().lighting_page.has_edits()
+            && window.imp().lighting_page.apply_action().is_enabled()
+    );
+    assert_eq!(window.preferences().last_lighting(), Some(lighting));
 
     // Abrir de novo mostra o último estado lido, sem o teclado.
-    let (content, _) = open(preferences);
-    content.show(&Status::Disconnected);
-    assert!(!content.controls.has_edits());
-    assert_eq!(content.controls.preview_lighting(), Some(lighting));
+    let (window, _) = open(preferences);
+    window.receive(&Status::Disconnected);
+    assert!(!window.imp().lighting_page.has_edits());
+    assert_eq!(
+        window.imp().lighting_page.preview_lighting(),
+        Some(lighting)
+    );
 }
 
 fn untested() -> Status {
@@ -215,22 +253,22 @@ fn check_untested() {
     preferences.set_sync(true);
     let sent = Rc::new(RefCell::new(Vec::new()));
     let record = sent.clone();
-    let content = Content::new(preferences, move |change: Change| {
+    let window = open_window(preferences, move |change: Change| {
         record.borrow_mut().push(change);
     });
-    content.show(&untested());
-    content.show(&Status::Reading);
-    content.show(&Status::Ready(lighting(Mode::Fixed)));
-    assert!(!content.controls.has_edits() && !content.offer.is_revealed());
-    assert!(!content.reaction.is_supported());
-    assert!(content.connection.is_revealed());
+    window.receive(&untested());
+    window.receive(&Status::Reading);
+    window.receive(&Status::Ready(lighting(Mode::Fixed)));
+    assert!(!window.imp().lighting_page.has_edits() && !window.imp().offer_banner.is_revealed());
+    assert!(!window.imp().reaction_page.is_supported());
+    assert!(window.imp().connection_banner.is_revealed());
     assert_eq!(
-        content.connection.action_name().as_deref(),
+        window.imp().connection_banner.action_name().as_deref(),
         Some("win.keyboard")
     );
-    assert!(content.controls.preview_lighting().is_some());
-    content.set_accent(Accent::Available(red));
-    content.set_accent(Accent::Available(blue));
+    assert!(window.imp().lighting_page.preview_lighting().is_some());
+    window.set_accent(Accent::Available(red));
+    window.set_accent(Accent::Available(blue));
     wait(SYNC_DELAY * 2);
     assert_eq!(
         sent.take(),
@@ -242,12 +280,12 @@ fn check_untested() {
     );
 
     // Sem o cabo, a prévia volta a mostrar tudo.
-    content.show(&Status::Disconnected);
-    assert!(content.reaction.is_supported());
-    assert!(content.revision.borrow().is_none());
+    window.receive(&Status::Disconnected);
+    assert!(window.imp().reaction_page.is_supported());
+    assert!(window.imp().revision.borrow().is_none());
 
     // Na revisão testada, não há aviso.
-    content.show(&Status::Revision(Some(Revision {
+    window.receive(&Status::Revision(Some(Revision {
         known: true,
         features: Features {
             effects: true,
@@ -255,21 +293,19 @@ fn check_untested() {
         },
         ..Revision::default()
     })));
-    content.show(&Status::Ready(lighting(Mode::Fixed)));
-    assert!(!content.connection.is_revealed());
+    window.receive(&Status::Ready(lighting(Mode::Fixed)));
+    assert!(!window.imp().connection_banner.is_revealed());
 }
 
 fn check_details() {
     let (preferences, _) = crate::settings::tests::in_memory();
-    let content = Content::new(preferences, |_| {});
-    let window = adw::Window::builder().content(&content.view()).build();
+    let window = open_window(preferences, |_| {});
     let refreshed = Rc::new(Cell::new(0));
     let count = refreshed.clone();
     let action = gio::SimpleAction::new("refresh", None);
     action.connect_activate(move |_, _| count.set(count.get() + 1));
-    let actions = gio::SimpleActionGroup::new();
-    actions.add_action(&action);
-    window.insert_action_group("win", Some(&actions));
+    // No lugar da ação que leria o teclado.
+    window.add_action(&action);
     window.present();
     let states = |system| {
         Status::States(States {
@@ -278,19 +314,20 @@ fn check_details() {
         })
     };
     let live = Frame::off(&gf75_core::Layout::f75(), gf75_core::Accuracy::Exact);
-    content.show(&states(gf75_core::System::Mac));
-    content.show(&Status::Ready(Lighting::fallback()));
+    window.receive(&states(gf75_core::System::Mac));
+    window.receive(&Status::Ready(Lighting::fallback()));
 
     // Aberta com a reação nos LEDs, não oferece atualizar.
-    content.show_live(Some(live));
-    content.open_details(&window);
+    window.show_live(Some(live));
+    window.open_details();
     wait(Duration::from_millis(300));
-    let check = |check: &dyn Fn(&DetailsDialog)| check(content.details.borrow().as_ref().unwrap());
+    let check =
+        |check: &dyn Fn(&DetailsDialog)| check(window.imp().details.borrow().as_ref().unwrap());
     check(&|details| {
         assert!(!details.refresh_button().is_sensitive());
         assert_eq!(details.system_row().subtitle().as_deref(), Some("Mac"));
     });
-    content.show_live(None);
+    window.show_live(None);
     check(&|details| {
         assert!(details.refresh_button().is_sensitive());
         details.refresh_button().emit_clicked();
@@ -298,51 +335,34 @@ fn check_details() {
     assert_eq!(refreshed.get(), 1);
 
     // Acompanha uma troca, e some sem o cabo.
-    content.show(&states(gf75_core::System::Android));
-    content.show(&Status::Ready(Lighting::fallback()));
+    window.receive(&states(gf75_core::System::Android));
+    window.receive(&Status::Ready(Lighting::fallback()));
     check(&|details| assert_eq!(details.system_row().subtitle().as_deref(), Some("Android")));
-    content.show(&Status::Disconnected);
+    window.receive(&Status::Disconnected);
     check(&|details| assert!(!details.system_row().is_visible()));
 
     // Uma falha ao aplicar continua disponível para copiar depois da releitura.
-    content.show(&Status::ApplyFailed(Error::Hid("sem resposta".into())));
-    content.show(&Status::Ready(Lighting::fallback()));
+    window.receive(&Status::ApplyFailed(Error::Hid("sem resposta".into())));
+    window.receive(&Status::Ready(Lighting::fallback()));
     check(&|details| assert!(details.copied().contains("sem resposta")));
-    window.close();
+    window.destroy();
 }
 
 /// Tudo o que é interativo é alcançado com Tab; a prévia, que só mostra, não.
 fn check_focus() {
     let (preferences, _) = crate::settings::tests::in_memory();
-    let content = Content::new(preferences, |_| {});
-    content.set_accent(Accent::Available(Rgb::new(0x35, 0x84, 0xe4)));
-    content.show(&Status::NoPermission);
-    content.controls.offer(Change {
+    let window = open_window(preferences, |_| {});
+    window.set_accent(Accent::Available(Rgb::new(0x35, 0x84, 0xe4)));
+    window.receive(&Status::NoPermission);
+    window.imp().lighting_page.offer(Change {
         brightness: Some(3),
         ..Change::default()
     });
-    let window = adw::Window::builder()
-        .default_width(480)
-        .default_height(700)
-        .width_request(MIN_SIZE.0)
-        .height_request(MIN_SIZE.1)
-        .content(&content.view())
-        .build();
-    // A janela real tem a ação; sem ela, o botão do aviso fica desativado.
-    let actions = gio::SimpleActionGroup::new();
-    actions.add_action(&gio::SimpleAction::new("permission-help", None));
-    actions.add_action(content.controls.apply_action());
-    actions.add_action(content.controls.discard_action());
-    window.insert_action_group("win", Some(&actions));
-    // Os mesmos da janela real, que dependem do tamanho mínimo dela.
-    for breakpoint in content.breakpoints() {
-        window.add_breakpoint(breakpoint);
-    }
     window.present();
     // Ao aplicar um breakpoint, a libadwaita oculta o conteúdo até o quadro
     // seguinte, e o foco se perde.
     wait_until("a janela se adaptar à largura", || {
-        content.switcher_bar.reveals() && content.controls.is_mapped()
+        window.imp().switcher_bar.reveals() && window.imp().lighting_page.is_mapped()
     });
     // Em uma janela inativa, as listas não passam o foco adiante.
     wait_until("a janela ficar ativa", || window.is_active());
@@ -367,17 +387,23 @@ fn check_focus() {
             .iter()
             .any(|focus| focus == widget || focus.is_ancestor(widget))
     };
-    let controls = &content.controls;
-    assert!(inside(controls.imp().discard.upcast_ref()), "Descartar");
+    let controls = &window.imp().lighting_page;
     assert!(
-        !inside(controls.imp().apply.upcast_ref()),
+        inside(window.imp().discard_button.upcast_ref()),
+        "Descartar"
+    );
+    assert!(
+        !inside(window.imp().apply_button.upcast_ref()),
         "Aplicar desativado fica fora"
     );
-    assert!(inside(content.connection.upcast_ref()), "botão do aviso");
+    assert!(
+        inside(window.imp().connection_banner.upcast_ref()),
+        "botão do aviso"
+    );
     // Liga/desliga, efeito, cor do sistema, 10 cores, outra cor e brilho.
     let in_page = reached
         .iter()
-        .filter(|focus| focus.is_ancestor(controls))
+        .filter(|focus| focus.is_ancestor(&**controls))
         .count();
     assert!(in_page >= 15, "só {in_page} controles alcançados");
     // Uma parada por controle: a linha que o contém não recebe foco.
@@ -393,7 +419,7 @@ fn check_focus() {
             .all(|focus| focus.type_() != crate::keyboard_preview::KeyboardPreview::static_type()),
         "a prévia não recebe foco"
     );
-    window.close();
+    window.destroy();
 }
 
 /// Aplicar e descartar devolvem o foco ao controle de antes, mesmo que tenham
@@ -410,18 +436,10 @@ fn check_focus_return() {
         })
     };
     let (preferences, _) = crate::settings::tests::in_memory();
-    let content = Content::new(preferences, |_| {});
-    let controls = &content.controls;
-    let window = adw::Window::builder()
-        .default_width(700)
-        .default_height(700)
-        .content(&content.view())
-        .build();
-    let actions = gio::SimpleActionGroup::new();
-    actions.add_action(controls.apply_action());
-    actions.add_action(controls.discard_action());
-    window.insert_action_group("win", Some(&actions));
-    content.show(&ready(9));
+    let window = open_window(preferences, |_| {});
+    let controls = &window.imp().lighting_page;
+    window.set_default_size(700, 700);
+    window.receive(&ready(9));
     window.present();
     wait_until("a página aparecer", || controls.is_mapped());
     wait(Duration::from_millis(200));
@@ -433,37 +451,42 @@ fn check_focus_return() {
             ..Change::default()
         });
         wait(Duration::from_millis(100));
-        assert!(controls.imp().apply.is_sensitive() && controls.imp().discard.is_sensitive());
+        assert!(
+            window.imp().apply_button.is_sensitive() && window.imp().discard_button.is_sensitive()
+        );
     };
     assert!(controls.child_focus(gtk::DirectionType::TabForward));
     controls.child_focus(gtk::DirectionType::TabForward);
     let before = focus().expect("um controle em foco");
-    assert!(before.is_ancestor(controls));
+    assert!(before.is_ancestor(&**controls));
 
     // Pelo atalho, com o foco no controle, e pelo botão. A gravação pode dar
     // certo, falhar ou ser interrompida pela desconexão.
     for by_button in [false, true] {
         for end in [ready(3), ready(9), Status::Disconnected] {
             let case = format!("{end:?}, botão: {by_button}");
-            content.show(&ready(9));
+            window.receive(&ready(9));
             edit();
             if by_button {
-                assert!(controls.imp().apply.grab_focus());
-                controls.imp().apply.emit_clicked();
+                assert!(window.imp().apply_button.grab_focus());
+                window.imp().apply_button.emit_clicked();
             } else {
                 controls.apply_action().activate(None);
             }
             wait(Duration::from_millis(100));
-            assert!(!controls.imp().apply.is_sensitive() && !controls.imp().discard.is_sensitive());
-            content.show(&end);
+            assert!(
+                !window.imp().apply_button.is_sensitive()
+                    && !window.imp().discard_button.is_sensitive()
+            );
+            window.receive(&end);
             wait(Duration::from_millis(200));
             assert_eq!(focus().as_ref(), Some(&before), "aplicar: {case}");
         }
-        content.show(&ready(9));
+        window.receive(&ready(9));
         edit();
         if by_button {
-            assert!(controls.imp().discard.grab_focus());
-            controls.imp().discard.emit_clicked();
+            assert!(window.imp().discard_button.grab_focus());
+            window.imp().discard_button.emit_clicked();
         } else {
             controls.discard_action().activate(None);
         }
@@ -475,13 +498,13 @@ fn check_focus_return() {
     // Quem foi para outro lugar durante a gravação continua lá.
     edit();
     controls.apply_action().activate(None);
-    assert!(content.menu_button.grab_focus());
+    assert!(window.imp().menu_button.grab_focus());
     let moved = focus();
-    content.show(&ready(3));
+    window.receive(&ready(3));
     wait(Duration::from_millis(200));
     assert_eq!(focus(), moved);
     assert_ne!(moved.as_ref(), Some(&before));
-    window.close();
+    window.destroy();
 }
 
 /// No menor tamanho, com texto normal e a 150%, nada passa da janela, e
@@ -496,45 +519,35 @@ fn check_sizes() {
             let (preferences, _) = crate::settings::tests::in_memory();
             preferences.set_activation(gf75_core::Activation::Media);
             preferences.set_source_kind(crate::settings::SourceKind::Gradient);
-            let content = Content::new(preferences, |_| {});
-            content.show(&Status::NoPermission);
-            content.stack.set_visible_child_name(page);
-            let view = content.view();
-            let window = adw::Window::builder()
-                .default_width(MIN_SIZE.0)
-                .default_height(MIN_SIZE.1)
-                .width_request(MIN_SIZE.0)
-                .height_request(MIN_SIZE.1)
-                .content(&view)
-                .build();
-            for breakpoint in content.breakpoints() {
-                window.add_breakpoint(breakpoint);
-            }
+            let window = open_window(preferences, |_| {});
+            window.receive(&Status::NoPermission);
+            window.imp().stack.set_visible_child_name(page);
+            window.set_default_size(MIN_SIZE.0, MIN_SIZE.1);
             window.present();
             wait_until("a janela se adaptar à largura", || {
-                content.switcher_bar.reveals() && content.stack.is_mapped()
+                window.imp().switcher_bar.reveals() && window.imp().stack.is_mapped()
             });
             assert_eq!((window.width(), window.height()), MIN_SIZE, "{case}");
 
             // Sem ajustes, a barra de baixo não ocupa espaço.
-            let bar = content.bottom_actions.first_child().unwrap();
-            let bar = bar.downcast::<gtk::ActionBar>().unwrap();
+            let bar = &window.imp().action_bar;
             assert!(!bar.is_revealed(), "{case}");
-            content.controls.offer(Change {
+            window.imp().lighting_page.offer(Change {
                 style: Effect::new(6).map(Style::Effect),
                 brightness: Some(3),
                 ..Change::default()
             });
             wait(Duration::from_millis(400));
             assert_eq!(bar.is_mapped() && bar.is_revealed(), below, "{case}");
-            assert_eq!(content.controls.imp().apply.is_mapped(), !below, "{case}");
-            assert_eq!(content.controls.imp().discard.is_mapped(), !below, "{case}");
+            assert_eq!(window.imp().apply_button.is_mapped(), !below, "{case}");
+            assert_eq!(window.imp().discard_button.is_mapped(), !below, "{case}");
 
+            let view = window.content().unwrap();
             let (width, ..) = view.measure(gtk::Orientation::Horizontal, -1);
             let (height, ..) = view.measure(gtk::Orientation::Vertical, MIN_SIZE.0);
             assert!(width <= MIN_SIZE.0, "{case}: {width} px de largura");
             assert!(height <= MIN_SIZE.1, "{case}: {height} px de altura");
-            window.close();
+            window.destroy();
         }
     }
     settings.set_gtk_xft_dpi(normal);
@@ -569,96 +582,96 @@ fn check_sync() {
         preferences.set_sync(synced);
         let applied = Rc::new(RefCell::new(Vec::new()));
         let record = applied.clone();
-        let content = Content::new(preferences, move |change: Change| {
+        let window = open_window(preferences, move |change: Change| {
             record.borrow_mut().push(change.color.unwrap());
         });
-        (content, applied)
+        (window, applied)
     };
 
     // Ao abrir, a cor só é oferecida. Trocas seguidas geram um só envio.
-    let (content, applied) = open(true);
-    content.show(&ready(blue));
-    content.set_accent(Accent::Available(orange));
+    let (window, applied) = open(true);
+    window.receive(&ready(blue));
+    window.set_accent(Accent::Available(orange));
     wait(SYNC_DELAY * 2);
     assert_eq!(applied.take(), []);
-    assert!(content.controls.has_edits());
+    assert!(window.imp().lighting_page.has_edits());
     for color in [blue, orange, green] {
-        content.set_accent(Accent::Available(color));
+        window.set_accent(Accent::Available(color));
         // Uma releitura no meio não antecipa o envio.
-        content.show(&ready(blue));
+        window.receive(&ready(blue));
     }
     assert_eq!(applied.take(), []);
     wait(SYNC_DELAY * 2);
     assert_eq!(applied.take(), [green]);
 
     // Se falhar, não insiste sozinho.
-    content.show(&Status::ApplyFailed(Error::Hid("falha".into())));
-    content.show(&ready(blue));
-    content.show(&ready(blue));
+    window.receive(&Status::ApplyFailed(Error::Hid("falha".into())));
+    window.receive(&ready(blue));
+    window.receive(&ready(blue));
     assert_eq!(applied.take(), []);
 
     // Reconectar aplica uma vez, e só se a cor for outra.
-    content.show(&Status::Disconnected);
-    content.show(&Status::Reading);
-    content.show(&ready(blue));
-    content.show(&ready(blue));
+    window.receive(&Status::Disconnected);
+    window.receive(&Status::Reading);
+    window.receive(&ready(blue));
+    window.receive(&ready(blue));
     assert_eq!(applied.take(), [green]);
-    content.show(&Status::Bluetooth);
-    content.show(&ready(green));
+    window.receive(&Status::Bluetooth);
+    window.receive(&ready(green));
     assert_eq!(applied.take(), []);
 
     // Uma troca com o teclado desconectado vale ao reconectar.
-    content.show(&Status::Disconnected);
-    content.set_accent(Accent::Available(orange));
+    window.receive(&Status::Disconnected);
+    window.set_accent(Accent::Available(orange));
     wait(SYNC_DELAY * 2);
     assert_eq!(applied.take(), []);
-    content.show(&ready(green));
+    window.receive(&ready(green));
     assert_eq!(applied.take(), [orange]);
 
     // Conectar antes de o portal responder também funciona.
-    let (content, applied) = open(true);
-    content.show(&Status::Disconnected);
-    content.show(&ready(blue));
+    let (window, applied) = open(true);
+    window.receive(&Status::Disconnected);
+    window.receive(&ready(blue));
     assert_eq!(applied.take(), []);
-    content.set_accent(Accent::Available(green));
+    window.set_accent(Accent::Available(green));
     assert_eq!(applied.take(), [green]);
 
     // Iniciado sem janela, aplica já na primeira leitura.
-    let (content, applied) = open(true);
-    content.sync_due.set(true);
-    content.show(&Status::Reading);
-    content.set_accent(Accent::Available(green));
-    content.show(&ready(blue));
+    let (window, applied) = open(true);
+    window.imp().sync_due.set(true);
+    window.receive(&Status::Reading);
+    window.set_accent(Accent::Available(green));
+    window.receive(&ready(blue));
     assert_eq!(applied.take(), [green]);
 
     // Com a opção desligada, nada é enviado.
-    let (content, applied) = open(false);
-    content.sync_due.set(true);
-    content.show(&ready(blue));
+    let (window, applied) = open(false);
+    window.imp().sync_due.set(true);
+    window.receive(&ready(blue));
     for color in [green, orange] {
-        content.set_accent(Accent::Available(color));
+        window.set_accent(Accent::Available(color));
     }
     wait(SYNC_DELAY * 2);
-    content.show(&Status::Disconnected);
-    content.show(&ready(blue));
+    window.receive(&Status::Disconnected);
+    window.receive(&ready(blue));
     assert_eq!(applied.take(), []);
-    assert!(!content.controls.has_edits());
+    assert!(!window.imp().lighting_page.has_edits());
 
     // A cor do sistema vai sozinha, sem levar os ajustes pendentes.
     let (preferences, _) = crate::settings::tests::in_memory();
     preferences.set_sync(true);
     let sent = Rc::new(RefCell::new(Vec::new()));
     let record = sent.clone();
-    let content = Content::new(preferences, move |change: Change| {
+    let window = open_window(preferences, move |change: Change| {
         record.borrow_mut().push(change);
     });
-    content.show(&ready(blue));
-    content.set_accent(Accent::Available(blue));
-    content.controls.offer(Change {
+    window.receive(&ready(blue));
+    window.set_accent(Accent::Available(blue));
+    window.imp().lighting_page.offer(Change {
         brightness: Some(2),
         ..Change::default()
     });
-    content.set_accent(Accent::Available(green));
+    window.set_accent(Accent::Available(green));
     wait(SYNC_DELAY * 2);
     assert_eq!(
         sent.take(),
@@ -668,8 +681,11 @@ fn check_sync() {
             ..Change::default()
         }]
     );
-    content.show(&ready(green));
-    assert!(content.controls.has_edits(), "o ajuste continua pendente");
+    window.receive(&ready(green));
+    assert!(
+        window.imp().lighting_page.has_edits(),
+        "o ajuste continua pendente"
+    );
 }
 
 fn check_loss() {
@@ -689,162 +705,162 @@ fn check_loss() {
         preferences.set_sync(synced);
         let applied = Rc::new(RefCell::new(Vec::new()));
         let record = applied.clone();
-        let content = Content::new(preferences, move |change: Change| {
+        let window = open_window(preferences, move |change: Change| {
             record.borrow_mut().push(change.color);
         });
-        let window = adw::Window::builder().content(&content.view()).build();
-        content.show(&ready(blue));
-        (content, applied, window)
+        window.receive(&ready(blue));
+        (window, applied)
     };
-    let warned = |content: &Content| content.loss.borrow().is_some();
+    let warned = |window: &Window| window.imp().loss.borrow().is_some();
 
     // Nada é gravado quando a cor some, e o aviso aparece uma vez.
-    let (content, applied, window) = open(true);
+    let (window, applied) = open(true);
     window.present();
     wait(Duration::from_millis(200));
-    content.set_accent(Accent::Unsupported);
-    assert!(!warned(&content), "sem cor desde o início não é perda");
-    content.set_accent(Accent::Available(blue));
-    content.set_accent(Accent::Unset);
-    assert!(warned(&content));
-    content.loss.take().unwrap().dismiss();
-    content.set_accent(Accent::NoPortal);
-    assert!(!warned(&content), "a mesma perda só é avisada uma vez");
+    window.set_accent(Accent::Unsupported);
+    assert!(!warned(&window), "sem cor desde o início não é perda");
+    window.set_accent(Accent::Available(blue));
+    window.set_accent(Accent::Unset);
+    assert!(warned(&window));
+    window.imp().loss.take().unwrap().dismiss();
+    window.set_accent(Accent::NoPortal);
+    assert!(!warned(&window), "a mesma perda só é avisada uma vez");
     wait(SYNC_DELAY * 2);
     assert_eq!(applied.take(), []);
-    assert!(content.preferences.sync() && !content.controls.has_edits());
+    assert!(window.preferences().sync() && !window.imp().lighting_page.has_edits());
 
     // De volta, a sincronização continua, e o aviso que restar sai da tela.
-    content.set_accent(Accent::Available(green));
+    window.set_accent(Accent::Available(green));
     wait(SYNC_DELAY * 2);
     assert_eq!(applied.take(), [Some(green)]);
-    content.show(&ready(green));
-    content.set_accent(Accent::Unset);
-    assert!(warned(&content));
-    content.set_accent(Accent::Available(green));
-    assert!(!warned(&content));
+    window.receive(&ready(green));
+    window.set_accent(Accent::Unset);
+    assert!(warned(&window));
+    window.set_accent(Accent::Available(green));
+    assert!(!warned(&window));
     wait(SYNC_DELAY * 2);
     assert_eq!(applied.take(), [], "a mesma cor não é gravada de novo");
 
     // Uma troca que some antes do envio não é gravada.
-    content.set_accent(Accent::Available(blue));
-    content.set_accent(Accent::Unset);
+    window.set_accent(Accent::Available(blue));
+    window.set_accent(Accent::Unset);
     wait(SYNC_DELAY * 2);
     assert_eq!(applied.take(), []);
-    window.close();
+    window.destroy();
 
     // Com a janela fechada, o aviso espera a próxima abertura.
-    let (content, _, window) = open(true);
-    content.set_accent(Accent::Available(blue));
-    content.set_accent(Accent::Unset);
-    assert!(!warned(&content));
+    let (window, _) = open(true);
+    window.set_accent(Accent::Available(blue));
+    window.set_accent(Accent::Unset);
+    assert!(!warned(&window));
     window.present();
     wait(Duration::from_millis(200));
-    assert!(warned(&content));
-    window.close();
+    assert!(warned(&window));
+    window.destroy();
 
     // Se a cor voltar antes disso, não há o que avisar.
-    let (content, _, window) = open(true);
-    content.set_accent(Accent::Available(blue));
-    content.set_accent(Accent::Unset);
-    content.set_accent(Accent::Available(blue));
+    let (window, _) = open(true);
+    window.set_accent(Accent::Available(blue));
+    window.set_accent(Accent::Unset);
+    window.set_accent(Accent::Available(blue));
     window.present();
     wait(Duration::from_millis(200));
-    assert!(!warned(&content));
-    window.close();
+    assert!(!warned(&window));
+    window.destroy();
 
     // Sem seguir o sistema, não avisa. A reação que o segue avisa também.
-    let (content, applied, window) = open(false);
+    let (window, applied) = open(false);
     window.present();
     wait(Duration::from_millis(200));
-    content.set_accent(Accent::Available(green));
-    content.set_accent(Accent::Unset);
-    assert!(!warned(&content));
-    content
-        .preferences
+    window.set_accent(Accent::Available(green));
+    window.set_accent(Accent::Unset);
+    assert!(!warned(&window));
+    window
+        .preferences()
         .set_activation(gf75_core::Activation::Always);
-    content.set_accent(Accent::Available(green));
-    content.set_accent(Accent::Unset);
-    assert!(warned(&content));
+    window.set_accent(Accent::Available(green));
+    window.set_accent(Accent::Unset);
+    assert!(warned(&window));
 
     // Com a reação ligada, a retomada espera ela ser desligada.
-    let (content, applied_on, other) = open(true);
-    content
-        .preferences
+    let (other, applied_on) = open(true);
+    other
+        .preferences()
         .set_activation(gf75_core::Activation::Always);
-    content.set_accent(Accent::Available(blue));
-    content.set_accent(Accent::Unset);
-    content.set_accent(Accent::Available(green));
+    other.set_accent(Accent::Available(blue));
+    other.set_accent(Accent::Unset);
+    other.set_accent(Accent::Available(green));
     wait(SYNC_DELAY * 2);
     assert_eq!(applied_on.take(), []);
-    content
-        .preferences
+    other
+        .preferences()
         .set_activation(gf75_core::Activation::Off);
-    content.sync_if_due();
+    other.sync_if_due();
     assert_eq!(applied_on.take(), [Some(green)]);
     assert_eq!(applied.take(), []);
-    window.close();
-    other.close();
+    window.destroy();
+    other.destroy();
 }
 
 /// Versão nova: aviso, marca no menu, novidades e "Ignorar esta versão".
 fn check_updates() {
     use crate::update::tests::{RESPONSE, offline};
-    let action = |content: &Content| {
-        content
+    let action = |window: &Window| {
+        window
+            .imp()
             .app_items
             .item_attribute_value(UPDATE_ITEM, gio::MENU_ATTRIBUTE_ACTION, None)
             .and_then(|action| action.get::<String>())
     };
     let open = |body: &str| {
         let (preferences, _) = crate::settings::tests::in_memory();
-        let content = Content::new(preferences.clone(), |_| {});
-        content.set_updater(Rc::new(offline(preferences, body)));
-        let window = adw::Window::builder().content(&content.view()).build();
+        let window = open_window(preferences.clone(), |_| {});
+        window.set_updater(Rc::new(offline(preferences, body)));
         window.present();
-        (content, window)
+        window
     };
 
     // Nada novo: só a opção no menu.
-    let (content, window) = open("[]");
-    assert!(!content.update.is_revealed());
-    assert_eq!(action(&content).as_deref(), Some("win.check-updates"));
-    assert!(!content.open_news());
+    let window = open("[]");
+    assert!(!window.imp().update_banner.is_revealed());
+    assert_eq!(action(&window).as_deref(), Some("win.check-updates"));
+    assert!(!window.open_news());
     // Uma falha só aparece para quem pediu a verificação.
-    content.check_updates(false);
-    content.check_updates(true);
-    content.check_updates(true);
-    assert!(content.asked.get());
+    window.check_updates(false);
+    window.check_updates(true);
+    window.check_updates(true);
+    assert!(window.imp().asked.get());
     wait(Duration::from_millis(500));
-    assert!(!content.asked.get());
-    assert!(content.checking.borrow().is_none());
-    assert!(!content.updater.get().unwrap().is_checking());
-    window.close();
+    assert!(!window.imp().asked.get());
+    assert!(window.imp().checking.borrow().is_none());
+    assert!(!window.imp().updater.get().unwrap().is_checking());
+    window.destroy();
 
     // Versão nova: o aviso dá lugar aos do teclado, mas o menu fica marcado.
-    let (content, window) = open(RESPONSE);
-    let items = content.app_items.n_items();
-    content.show(&Status::Disconnected);
-    assert!(!content.update.is_revealed());
-    assert!(content.menu_button.has_css_class("accent"));
-    assert_eq!(action(&content).as_deref(), Some("win.news"));
-    content.connection.set_revealed(false);
-    assert!(content.update.is_revealed());
-    assert!(content.update.title().contains("1.3.0"));
-    assert!(content.open_news());
+    let window = open(RESPONSE);
+    let items = window.imp().app_items.n_items();
+    window.receive(&Status::Disconnected);
+    assert!(!window.imp().update_banner.is_revealed());
+    assert!(window.imp().menu_button.has_css_class("accent"));
+    assert_eq!(action(&window).as_deref(), Some("win.news"));
+    window.imp().connection_banner.set_revealed(false);
+    assert!(window.imp().update_banner.is_revealed());
+    assert!(window.imp().update_banner.title().contains("1.3.0"));
+    assert!(window.open_news());
 
     // Ignorada: tudo volta ao normal, mas a lista ainda pode ser aberta.
-    content
+    window
+        .imp()
         .updater
         .get()
         .unwrap()
         .ignore(&gf75_core::Version::new(1, 3, 0));
-    assert!(!content.update.is_revealed());
-    assert!(!content.menu_button.has_css_class("accent"));
-    assert_eq!(action(&content).as_deref(), Some("win.check-updates"));
-    assert_eq!(content.app_items.n_items(), items);
-    assert!(content.open_news());
-    window.close();
+    assert!(!window.imp().update_banner.is_revealed());
+    assert!(!window.imp().menu_button.has_css_class("accent"));
+    assert_eq!(action(&window).as_deref(), Some("win.check-updates"));
+    assert_eq!(window.imp().app_items.n_items(), items);
+    assert!(window.open_news());
+    window.destroy();
 }
 
 fn check_background() {
@@ -854,10 +870,8 @@ fn check_background() {
         .flags(gio::ApplicationFlags::NON_UNIQUE)
         .build();
     app.register(gio::Cancellable::NONE).unwrap();
-    let window = adw::ApplicationWindow::builder().application(&app).build();
-    let writing = Rc::new(Cell::new(false));
-    let busy = writing.clone();
-    keep_in_background(&window, preferences.clone(), move |_| busy.get());
+    let window = open_window(preferences.clone(), |_| {});
+    window.set_application(Some(&app));
     window.present();
     wait(Duration::from_millis(200));
 
@@ -872,11 +886,11 @@ fn check_background() {
 
     // Desligada, mas gravando: a janela continua aberta.
     preferences.set_background(false);
-    writing.set(true);
+    window.imp().writing.set(true);
     window.close();
     wait(Duration::from_millis(200));
     assert!(window.is_visible());
-    writing.set(false);
+    window.imp().writing.set(false);
 
     // Desligada: fechar remove a única janela, o que encerra o app.
     window.close();
@@ -887,10 +901,9 @@ fn check_background() {
 /// "Encerrar" acompanha a opção de segundo plano, no fim do menu.
 fn check_menu() {
     let (preferences, _) = crate::settings::tests::in_memory();
-    let content = Content::new(preferences.clone(), |_| {});
-    let window = adw::Window::builder().content(&content.view()).build();
+    let window = open_window(preferences.clone(), |_| {});
     let actions = || {
-        let menu = content.menu_button.menu_model().unwrap();
+        let menu = window.imp().menu_button.menu_model().unwrap();
         let groups = (0..menu.n_items()).map(|group| {
             let items = menu
                 .item_link(group, gio::MENU_LINK_SECTION)
@@ -917,7 +930,7 @@ fn check_menu() {
     assert_eq!(actions()[2], ["app.quit"]);
     preferences.set_background(false);
     assert!(actions()[2].is_empty());
-    window.close();
+    window.destroy();
 }
 
 /// O sistema encerra um app em segundo plano pela ação `quit`, com a janela
@@ -931,24 +944,20 @@ fn check_quit() {
         .build();
     app.register(gio::Cancellable::NONE).unwrap();
     add_quit(&app);
-    let content = Content::new(preferences, |_| {});
-    content.show(&Status::Ready(Lighting::fallback()));
-    let window = adw::ApplicationWindow::builder()
-        .application(&app)
-        .content(&content.view())
-        .build();
-    CONTENT.with(|slot| assert!(slot.set(content.clone()).is_ok()));
+    let window = open_window(preferences, |_| {});
+    window.receive(&Status::Ready(Lighting::fallback()));
+    window.set_application(Some(&app));
 
     // Gravando: o aviso mostra a janela, que nunca tinha aparecido.
     assert!(!window.is_visible());
-    content.warn_writing();
+    window.warn_writing();
     assert!(window.is_visible());
 
-    content.controls.offer(Change {
+    window.imp().lighting_page.offer(Change {
         brightness: Some(3),
         ..Change::default()
     });
-    assert!(content.controls.has_edits());
+    assert!(window.imp().lighting_page.has_edits());
     // `run` só termina quando o app encerra.
     let finished = Rc::new(Cell::new(false));
     let (record, target, hidden) = (finished.clone(), app.clone(), window.clone());
@@ -1035,7 +1044,7 @@ fn verifica_a_interface() {
     crate::shortcuts_dialog::tests::check_shortcuts(&window, || {
         wait(Duration::from_millis(300));
     });
-    window.close();
+    window.destroy();
     crate::about_dialog::tests::check_about();
     crate::preferences_dialog::tests::check_dialog(|| wait(Duration::from_millis(100)));
 }
@@ -1213,16 +1222,16 @@ fn captura_as_telas() {
         if name.contains("ampliada") {
             settings.set_gtk_xft_dpi(settings.gtk_xft_dpi() * 3 / 2);
         }
-        let content = Content::new(preferences, |_| {});
-        content.set_accent(match name {
+        let window = open_window(preferences, |_| {});
+        window.set_accent(match name {
             "modo-desconhecido" => Accent::NoPortal,
             "sem-cor-do-sistema" | "reacao-sem-cor-do-sistema" => Accent::Unsupported,
             _ => Accent::Available(Rgb::new(0x35, 0x84, 0xe4)),
         });
         if name.contains("nao-testada") {
-            content.show(&untested());
+            window.receive(&untested());
         } else if name == "detalhes" {
-            content.show(&Status::Revision(Some(Revision {
+            window.receive(&Status::Revision(Some(Revision {
                 usb: Some("1100".into()),
                 known: true,
                 features: Features {
@@ -1232,18 +1241,18 @@ fn captura_as_telas() {
             })));
         }
         if name == "detalhes" {
-            content.show(&Status::States(States {
+            window.receive(&Status::States(States {
                 system: Some(gf75_core::System::Windows),
                 win_locked: Some(false),
                 knob: Some(gf75_core::KnobMode::Office),
             }));
         }
-        content.show(&status);
+        window.receive(&status);
         if name.starts_with("reacao") || name == "nao-testada-reacao" {
-            content.stack.set_visible_child_name("reaction");
+            window.imp().stack.set_visible_child_name("reaction");
         }
         if name == "reacao-ativa" {
-            let settings = content.preferences.reaction();
+            let settings = window.preferences().reaction();
             let mut reaction = gf75_core::Reaction::new(
                 &gf75_core::Layout::f75(),
                 settings.source,
@@ -1262,10 +1271,10 @@ fn captura_as_telas() {
                 ..gf75_core::Levels::default()
             };
             let frame = reaction.frame(&levels, std::time::Duration::ZERO);
-            content.show_live(Some(frame.preview()));
+            window.show_live(Some(frame.preview()));
         }
         if ["pendente", "estreita-ampliada"].contains(&name) {
-            content.controls.offer(Change {
+            window.imp().lighting_page.offer(Change {
                 color: Some(Rgb::new(0xff, 0x40, 0x80)),
                 brightness: Some(6),
                 ..Change::default()
@@ -1273,44 +1282,39 @@ fn captura_as_telas() {
         }
         if ["atualizacao", "novidades"].contains(&name) {
             let updater = crate::update::tests::offline(
-                content.preferences.clone(),
+                window.preferences().clone(),
                 crate::update::tests::RESPONSE,
             );
-            content.set_updater(Rc::new(updater));
+            window.set_updater(Rc::new(updater));
         }
-        let window = adw::Window::builder()
-            .title("GF75")
-            .default_width(match name {
+        window.set_default_size(
+            match name {
                 "larga" => 1200,
                 _ if name.starts_with("estreita") => 360,
                 _ => 480,
-            })
-            .default_height(match name {
+            },
+            match name {
                 "larga" => 800,
                 "estreita-alta" => 900,
                 "reacao-cores" | "reacao-sem-cor-do-sistema" => 1300,
                 _ if name.starts_with("estreita-ampliada") => 640,
                 _ if name.starts_with("estreita") => MIN_SIZE.1,
                 _ => 700,
-            })
-            .content(&content.view())
-            .build();
-        for breakpoint in content.breakpoints() {
-            window.add_breakpoint(breakpoint);
-        }
+            },
+        );
         window.present();
         if name == "cor-do-sistema-perdida" {
-            content.set_accent(Accent::Unset);
+            window.set_accent(Accent::Unset);
         }
         if name == "preferencias" {
             let (preferences, _) = crate::settings::tests::in_memory();
             PreferencesDialog::new(&preferences).present(Some(&window));
         }
         if name.starts_with("detalhes") || name.ends_with("detalhes") {
-            content.open_details(&window);
+            window.open_details();
         }
         if name == "novidades" {
-            content.open_news();
+            window.open_news();
         }
         if name == "sobre" {
             about_dialog().present(Some(&window));
@@ -1336,6 +1340,6 @@ fn captura_as_telas() {
             .render_texture(node, None)
             .save_to_png(dir.join(format!("{name}.png")))
             .unwrap();
-        window.close();
+        window.destroy();
     }
 }

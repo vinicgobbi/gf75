@@ -69,7 +69,6 @@ fn main() -> glib::ExitCode {
         for window in app.windows() {
             window.set_visible(false);
         }
-        window::finish();
     });
     app.run()
 }

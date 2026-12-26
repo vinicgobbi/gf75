@@ -53,7 +53,8 @@ fn styles() -> &'static [Style] {
 mod imp {
     use super::*;
 
-    #[derive(Default, gtk::CompositeTemplate)]
+    #[derive(Default, gtk::CompositeTemplate, glib::Properties)]
+    #[properties(wrapper_type = super::LightingPage)]
     #[template(resource = "/br/dev/vinicgobbi/gf75/lighting_page.ui")]
     pub struct LightingPage {
         /// Mostra o teclado com os ajustes ainda não aplicados.
@@ -81,9 +82,12 @@ mod imp {
         #[template_child]
         pub speed_scale: TemplateChild<gtk::Scale>,
         pub effect_names: gtk::StringList,
-        /// Ficam na barra de título e usam as ações abaixo.
-        pub apply: gtk::Button,
-        pub discard: gtk::Button,
+        /// Se há ajustes não aplicados. A janela mostra os botões conforme ela.
+        #[property(get)]
+        pub dirty: Cell<bool>,
+        /// Dica do botão de aplicar, que explica quando ele não pode ser usado.
+        #[property(get)]
+        pub apply_tooltip: RefCell<String>,
         /// `win.apply` e `win.discard`, que a janela precisa incluir.
         pub apply_action: OnceCell<gio::SimpleAction>,
         pub discard_action: OnceCell<gio::SimpleAction>,
@@ -99,8 +103,6 @@ mod imp {
         pub updating: Cell<bool>,
         /// Avisa quando o usuário liga ou desliga a cor do sistema.
         pub on_sync: Listener<bool>,
-        /// Avisa quando os ajustes pendentes aparecem ou somem.
-        pub on_dirty: Listener<bool>,
         /// Avisa o estado mostrado sem a reação ao áudio, para a outra aba.
         pub on_still: Listener<Lighting>,
         /// Avisa quando o usuário descarta os ajustes.
@@ -137,6 +139,7 @@ mod imp {
         }
     }
 
+    #[glib::derived_properties]
     impl ObjectImpl for LightingPage {
         fn constructed(&self) {
             self.parent_constructed();
@@ -147,7 +150,6 @@ mod imp {
                 self.effect_names.append(tr(english, portuguese));
             }
             self.effect_row.set_model(Some(&self.effect_names));
-            page.create_buttons();
             page.connect_controls();
             page.set_accent(Accent::Checking);
         }
@@ -177,24 +179,6 @@ impl Default for LightingPage {
 }
 
 impl LightingPage {
-    fn create_buttons(&self) {
-        let imp = self.imp();
-        imp.apply.set_label(tr("Apply", "Aplicar"));
-        imp.apply.set_tooltip_text(Some(tr(
-            "Write the changes to the keyboard",
-            "Gravar os ajustes no teclado",
-        )));
-        imp.apply.add_css_class("suggested-action");
-        imp.apply.set_action_name(Some("win.apply"));
-        imp.discard.set_label(tr("Discard", "Descartar"));
-        imp.discard.set_tooltip_text(Some(tr(
-            "Go back to what is on the keyboard",
-            "Voltar ao que está no teclado",
-        )));
-        imp.discard.set_action_name(Some("win.discard"));
-        imp.discard.set_visible(false);
-    }
-
     fn connect_controls(&self) {
         let imp = self.imp();
         imp.power_row.connect_active_notify(glib::clone!(
@@ -337,31 +321,6 @@ impl LightingPage {
             .downcast_ref::<gtk::Button>()
             .and_then(|button| button.action_name())
             .is_some_and(|action| ["win.apply", "win.discard"].contains(&&*action))
-    }
-
-    /// Outros dois botões para as mesmas ações, em uma barra que só aparece com
-    /// ajustes pendentes.
-    pub fn bottom_bar(&self) -> gtk::ActionBar {
-        let imp = self.imp();
-        let copy = |button: &gtk::Button, class: &[&str]| {
-            let copy = gtk::Button::builder().css_classes(class).build();
-            for property in ["label", "tooltip-text"] {
-                button
-                    .bind_property(property, &copy, property)
-                    .sync_create()
-                    .build();
-            }
-            copy.set_action_name(button.action_name().as_deref());
-            copy
-        };
-        let bar = gtk::ActionBar::builder().hexpand(true).build();
-        bar.pack_start(&copy(&imp.discard, &[]));
-        bar.pack_end(&copy(&imp.apply, &["suggested-action"]));
-        imp.discard
-            .bind_property("visible", &bar, "revealed")
-            .sync_create()
-            .build();
-        bar
     }
 
     /// Se um pedido foi enviado e o teclado ainda não foi relido.
@@ -673,7 +632,7 @@ impl LightingPage {
         self.apply_action()
             .set_enabled(dirty && connected && !reacting && !writing);
         self.discard_action().set_enabled(dirty && !writing);
-        imp.apply.set_tooltip_text(Some(if reacting {
+        self.set_apply_tooltip(if reacting {
             tr(
                 "The audio reaction is controlling the LEDs",
                 "A reação ao áudio está controlando os LEDs",
@@ -688,7 +647,7 @@ impl LightingPage {
                 "Connect the keyboard with the USB cable to apply",
                 "Conecte o teclado pelo cabo USB para aplicar",
             )
-        }));
+        });
         imp.keyboard_row
             .set_subtitle(match (connected, imp.remembered.get()) {
                 _ if imp.reading.get() => tr("Reading the keyboard…", "Lendo o teclado…"),
@@ -700,21 +659,21 @@ impl LightingPage {
                 ),
                 (false, false) => tr("Showing the default state", "Mostrando o estado padrão"),
             });
-        self.show_dirty(dirty);
+        self.set_dirty(dirty);
         imp.updating.set(false);
     }
 
-    fn show_dirty(&self, dirty: bool) {
-        let imp = self.imp();
-        imp.discard.set_visible(dirty);
-        if let Some(on_dirty) = imp.on_dirty.borrow().as_ref() {
-            on_dirty(dirty);
+    fn set_dirty(&self, dirty: bool) {
+        if self.imp().dirty.replace(dirty) != dirty {
+            self.notify_dirty();
         }
     }
 
-    /// `on_dirty` recebe se há ajustes não aplicados, a cada mudança.
-    pub fn connect_dirty(&self, on_dirty: impl Fn(bool) + 'static) {
-        self.imp().on_dirty.replace(Some(Box::new(on_dirty)));
+    fn set_apply_tooltip(&self, text: &str) {
+        if self.imp().apply_tooltip.borrow().as_str() != text {
+            self.imp().apply_tooltip.replace(text.to_owned());
+            self.notify_apply_tooltip();
+        }
     }
 
     /// `on_still` recebe o estado mostrado na prévia sem a reação ao áudio.
@@ -906,7 +865,7 @@ pub mod tests {
         controls.imp().color_section.preset(0).emit_clicked();
         controls.disconnect();
         assert!(controls.has_edits() && !controls.apply_action().is_enabled());
-        assert!(controls.imp().discard.is_visible() && controls.is_sensitive());
+        assert!(controls.dirty() && controls.is_sensitive());
         assert!(
             controls.imp().color_section.preset(0).is_active(),
             "a prévia continua com o ajuste"
@@ -1052,11 +1011,11 @@ pub mod tests {
         controls.update(&lighting(Mode::Fixed, Some(PRESETS[2].1), 9));
         let dirty = Rc::new(Cell::new(None));
         let record = dirty.clone();
-        controls.connect_dirty(move |on| record.set(Some(on)));
-        assert!(!controls.imp().discard.is_visible());
+        controls.connect_dirty_notify(move |page| record.set(Some(page.dirty())));
+        assert!(!controls.dirty());
         controls.imp().color_section.preset(5).emit_clicked();
         move_to(3.0);
-        assert!(controls.imp().discard.is_visible() && controls.apply_action().is_enabled());
+        assert!(controls.dirty() && controls.apply_action().is_enabled());
         assert_eq!(dirty.take(), Some(true));
 
         // Com a reação ao áudio enviando quadros, nada pode ser aplicado.
@@ -1074,7 +1033,7 @@ pub mod tests {
 
         controls.discard_action().activate(None);
         assert!(!controls.has_edits());
-        assert!(!controls.imp().discard.is_visible() && !controls.apply_action().is_enabled());
+        assert!(!controls.dirty() && !controls.apply_action().is_enabled());
         assert_eq!(dirty.take(), Some(false));
         assert!(controls.imp().color_section.preset(2).is_active());
         assert_eq!(controls.imp().brightness_scale.value(), 9.0);
@@ -1093,7 +1052,7 @@ pub mod tests {
         assert!(!controls.discard_action().is_enabled());
         assert_eq!(sent.take().len(), 1);
         controls.update(&lighting(Mode::Fixed, Some(PRESETS[5].1), 9));
-        assert!(!controls.discard_action().is_enabled() && !controls.imp().discard.is_visible());
+        assert!(!controls.discard_action().is_enabled() && !controls.dirty());
 
         // Sem o teclado, a origem do estado mostrado aparece na primeira linha.
         let connected = controls.imp().keyboard_row.subtitle().unwrap();

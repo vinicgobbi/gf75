@@ -177,3 +177,27 @@ msgstr "Da esquerda para a direita do teclado"
 
 msgid "Add Color"
 msgstr "Adicionar cor"
+
+msgid "Discard"
+msgstr "Descartar"
+
+msgid "Go back to what is on the keyboard"
+msgstr "Voltar ao que está no teclado"
+
+msgid "Apply"
+msgstr "Aplicar"
+
+msgid "Your last choice is ready to apply"
+msgstr "Última escolha pronta para aplicar"
+
+msgid "Keep Current"
+msgstr "Manter atual"
+
+msgid "The audio reaction is controlling the LEDs"
+msgstr "A reação ao áudio está controlando os LEDs"
+
+msgid "See What’s New"
+msgstr "Ver novidades"
+
+msgid "About GF75"
+msgstr "Sobre o GF75"
