@@ -3,13 +3,5 @@
 #
 # Uma frase curta por item, sem ponto final, com os mesmos itens nos dois idiomas.
 
-en = [
-    "Works better with screen readers and with the keyboard alone",
-    "The preview follows the theme colors and has more readable key labels",
-    "Clearer texts and a new, simpler icon",
-]
-pt_BR = [
-    "Funciona melhor com leitores de tela e só com o teclado",
-    "A prévia segue as cores do tema e tem letras mais legíveis nas teclas",
-    "Textos mais claros e um ícone novo, mais simples",
-]
+en = []
+pt_BR = []

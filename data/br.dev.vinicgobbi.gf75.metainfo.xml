@@ -67,6 +67,16 @@
 
   <!-- Preenchido pelo workflow de release. -->
   <releases>
+    <release version="0.8.0" date="2026-12-26">
+      <description>
+        <ul>
+          <li>Works better with screen readers and with the keyboard alone</li>
+          <li>The preview follows the theme colors and has more readable key labels</li>
+          <li>Clearer texts and a new, simpler icon</li>
+        </ul>
+      </description>
+      <url type="details">https://github.com/vinicgobbi/gf75/releases/tag/v0.8.0</url>
+    </release>
     <release version="0.7.0" date="2026-12-26">
       <description>
         <ul>

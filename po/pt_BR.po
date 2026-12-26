@@ -1157,6 +1157,18 @@ msgid "Background, startup and update options"
 msgstr "Opções de segundo plano, início automático e atualizações"
 
 #: data/br.dev.vinicgobbi.gf75.metainfo.xml
+msgid "Works better with screen readers and with the keyboard alone"
+msgstr "Funciona melhor com leitores de tela e só com o teclado"
+
+#: data/br.dev.vinicgobbi.gf75.metainfo.xml
+msgid "The preview follows the theme colors and has more readable key labels"
+msgstr "A prévia segue as cores do tema e tem letras mais legíveis nas teclas"
+
+#: data/br.dev.vinicgobbi.gf75.metainfo.xml
+msgid "Clearer texts and a new, simpler icon"
+msgstr "Textos mais claros e um ícone novo, mais simples"
+
+#: data/br.dev.vinicgobbi.gf75.metainfo.xml
 msgid ""
 "Checks for new versions once a day and shows what changed in each one, "
 "without downloading or installing anything"
