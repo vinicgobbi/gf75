@@ -1405,6 +1405,8 @@ fn captura_as_telas() {
         window.set_default_size(
             match name {
                 "larga" => 1200,
+                // Cabe inteiro, sem rolagem, nos dois idiomas.
+                "preferencias" => 560,
                 _ if name.starts_with("estreita") => 360,
                 _ => 480,
             },
