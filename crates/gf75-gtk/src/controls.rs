@@ -11,7 +11,7 @@ use adw::prelude::*;
 use gf75_core::{
     Accent, Change, Draft, Effect, Frame, Layout, Lighting, Mode, Rgb, StaticScene, Style,
 };
-use gtk::glib;
+use gtk::{gio, glib};
 
 use crate::details::reset_hint;
 use crate::i18n::tr;
@@ -42,9 +42,12 @@ type Listener<T> = RefCell<Option<Box<dyn Fn(T)>>>;
 
 pub struct Controls {
     pub page: adw::PreferencesPage,
-    /// Ficam na barra de título.
+    /// Ficam na barra de título e usam as ações abaixo.
     pub apply: gtk::Button,
     pub discard: gtk::Button,
+    /// `win.apply` e `win.discard`, que a janela precisa incluir.
+    pub apply_action: gio::SimpleAction,
+    pub discard_action: gio::SimpleAction,
     /// Mostra o teclado com os ajustes ainda não aplicados.
     preview: KeyboardPreview,
     /// Como recuperar o teclado, só depois de uma falha de comunicação.
@@ -82,10 +85,16 @@ pub struct Controls {
     on_dirty: Listener<bool>,
     /// Avisa o estado mostrado sem a reação ao áudio, para a outra aba.
     on_still: Listener<Lighting>,
+    /// Avisa quando o usuário descarta os ajustes.
+    on_discard: Listener<()>,
     /// Último estado mostrado sem a reação.
     still: Cell<Option<Lighting>>,
     /// A reação ao áudio está enviando quadros: nada pode ser aplicado.
     reacting: Cell<bool>,
+    /// Um pedido foi enviado e o teclado ainda não foi relido.
+    writing: Cell<bool>,
+    /// Último controle em foco, fora os botões de aplicar e descartar.
+    last_focus: glib::WeakRef<gtk::Widget>,
     /// Os efeitos nativos foram testados na revisão do teclado conectado.
     effects_allowed: Cell<bool>,
 }
@@ -188,7 +197,7 @@ impl Controls {
                 "Gravar os ajustes no teclado",
             ))
             .css_classes(["suggested-action"])
-            .sensitive(false)
+            .action_name("win.apply")
             .build();
 
         let discard = gtk::Button::builder()
@@ -197,13 +206,21 @@ impl Controls {
                 "Go back to what is on the keyboard",
                 "Voltar ao que está no teclado",
             ))
+            .action_name("win.discard")
             .visible(false)
             .build();
+
+        let apply_action = gio::SimpleAction::new("apply", None);
+        apply_action.set_enabled(false);
+        let discard_action = gio::SimpleAction::new("discard", None);
+        discard_action.set_enabled(false);
 
         let controls = Rc::new(Self {
             page,
             apply,
             discard,
+            apply_action,
+            discard_action,
             preview,
             reset,
             keyboard_row,
@@ -230,8 +247,11 @@ impl Controls {
             on_sync: Box::new(on_sync),
             on_dirty: RefCell::default(),
             on_still: RefCell::default(),
+            on_discard: RefCell::default(),
             still: Cell::default(),
             reacting: Cell::default(),
+            writing: Cell::default(),
+            last_focus: glib::WeakRef::new(),
             effects_allowed: Cell::new(true),
         });
         controls.connect(on_apply);
@@ -328,27 +348,84 @@ impl Controls {
             glib::Propagation::Stop
         });
 
+        // Uma ação desativada não é ativada, nem pelo atalho.
         let weak = Rc::downgrade(self);
-        self.discard.connect_clicked(move |_| {
+        self.discard_action.connect_activate(move |_, _| {
             if let Some(controls) = weak.upgrade() {
                 controls.discard_edits();
+                controls.restore_focus();
+                if let Some(on_discard) = controls.on_discard.borrow().as_ref() {
+                    on_discard(());
+                }
             }
         });
 
         let weak = Rc::downgrade(self);
-        self.apply.connect_clicked(move |button| {
-            // Sem o teclado no cabo, nada é enviado, mesmo que o clique chegue.
-            if let Some(controls) = weak.upgrade()
-                && controls.draft.borrow().is_connected()
-                && !controls.reacting.get()
-            {
+        self.apply_action.connect_activate(move |action, _| {
+            if let Some(controls) = weak.upgrade() {
                 // Voltam a responder quando o teclado for relido.
-                button.set_sensitive(false);
-                controls.discard.set_sensitive(false);
+                controls.writing.set(true);
+                action.set_enabled(false);
+                controls.discard_action.set_enabled(false);
                 controls.page.set_sensitive(false);
                 on_apply(controls.request());
             }
         });
+
+        let weak = Rc::downgrade(self);
+        self.page.connect_root_notify(move |page| {
+            let Some(window) = page.root().and_downcast::<gtk::Window>() else {
+                return;
+            };
+            let weak = weak.clone();
+            window.connect_focus_widget_notify(move |window| {
+                if let Some(controls) = weak.upgrade()
+                    && let Some(focus) = gtk::prelude::GtkWindowExt::focus(window)
+                    && !controls.is_button(&focus)
+                {
+                    controls.last_focus.set(Some(&focus));
+                }
+            });
+        });
+    }
+
+    fn is_button(&self, widget: &gtk::Widget) -> bool {
+        widget == self.apply.upcast_ref::<gtk::Widget>()
+            || widget == self.discard.upcast_ref::<gtk::Widget>()
+    }
+
+    /// Libera os controles depois de uma gravação, que pode ter falhado ou sido
+    /// interrompida.
+    fn release(&self) {
+        let wrote = self.writing.replace(false);
+        self.page.set_sensitive(true);
+        self.render();
+        if wrote {
+            self.restore_focus();
+        }
+    }
+
+    /// Desativar ou ocultar o controle em foco o deixa sem foco: volta ao último
+    /// usado. Se o usuário já foi para outro lugar, não muda nada.
+    fn restore_focus(&self) {
+        let Some(window) = self.page.root().and_downcast::<gtk::Window>() else {
+            return;
+        };
+        let usable = |widget: &gtk::Widget| widget.is_mapped() && widget.is_sensitive();
+        if gtk::prelude::GtkWindowExt::focus(&window)
+            .is_some_and(|focus| usable(&focus) && !self.is_button(&focus))
+        {
+            return;
+        }
+        let restored = self
+            .last_focus
+            .upgrade()
+            .filter(usable)
+            .is_some_and(|widget| widget.grab_focus());
+        // O controle pode ter sumido, como a cor em um efeito com cores próprias.
+        if !restored && self.page.is_mapped() {
+            self.page.child_focus(gtk::DirectionType::TabForward);
+        }
     }
 
     fn edit(&self, change: impl FnOnce(&mut Change)) {
@@ -427,9 +504,7 @@ impl Controls {
     pub fn update(&self, lighting: &Lighting) {
         self.draft.borrow_mut().set_applied(*lighting);
         self.remembered.set(true);
-        self.page.set_sensitive(true);
-        self.discard.set_sensitive(true);
-        self.render();
+        self.release();
     }
 
     /// Estado a mostrar enquanto o teclado não estiver conectado: o último
@@ -477,9 +552,7 @@ impl Controls {
     pub fn disconnect(&self) {
         self.draft.borrow_mut().disconnect();
         // Uma gravação interrompida não volta a liberar os controles sozinha.
-        self.page.set_sensitive(true);
-        self.discard.set_sensitive(true);
-        self.render();
+        self.release();
     }
 
     /// Em uma revisão em que os efeitos não foram testados, só a cor fixa pode ser
@@ -583,7 +656,10 @@ impl Controls {
         self.brightness.set_value(f64::from(shown.brightness));
         self.speed.set_value(f64::from(shown.speed) + 1.0);
         let reacting = self.reacting.get();
-        self.apply.set_sensitive(dirty && connected && !reacting);
+        let writing = self.writing.get();
+        self.apply_action
+            .set_enabled(dirty && connected && !reacting && !writing);
+        self.discard_action.set_enabled(dirty && !writing);
         self.apply.set_tooltip_text(Some(if reacting {
             tr(
                 "The audio reaction is controlling the LEDs",
@@ -632,6 +708,12 @@ impl Controls {
             on_still(lighting);
         }
         self.on_still.replace(Some(Box::new(on_still)));
+    }
+
+    /// `on_discard` é chamada depois que o usuário descarta os ajustes.
+    pub fn connect_discard(&self, on_discard: impl Fn() + 'static) {
+        self.on_discard
+            .replace(Some(Box::new(move |()| on_discard())));
     }
 
     fn show_still(&self, lighting: Lighting) {
@@ -749,7 +831,7 @@ pub mod tests {
         ] {
             controls.update(&state);
             assert!(controls.draft.borrow().edits().is_empty());
-            assert!(!controls.apply.is_sensitive());
+            assert!(!controls.apply_action.is_enabled());
         }
         assert!(controls.presets[2].0.is_active());
 
@@ -763,7 +845,7 @@ pub mod tests {
         controls.update(&lighting(Mode::Fixed, Some(PRESETS[2].1), 9));
         assert_eq!(controls.brightness.value(), 4.0);
         assert_eq!(sent.take(), []);
-        controls.apply.emit_clicked();
+        controls.apply_action.activate(None);
         let expected = Change {
             style: Some(Style::Fixed),
             color: Some(blue),
@@ -771,22 +853,22 @@ pub mod tests {
             ..Change::default()
         };
         assert_eq!(sent.take(), [expected]);
-        assert!(!controls.apply.is_sensitive() && !controls.page.is_sensitive());
+        assert!(!controls.apply_action.is_enabled() && !controls.page.is_sensitive());
 
         // Se falhar, os ajustes continuam prontos para tentar de novo.
         controls.update(&lighting(Mode::Fixed, Some(PRESETS[2].1), 9));
         assert_eq!(controls.request(), expected);
-        assert!(controls.apply.is_sensitive() && controls.page.is_sensitive());
+        assert!(controls.apply_action.is_enabled() && controls.page.is_sensitive());
 
         controls.update(&lighting(Mode::Fixed, Some(blue), 4));
         assert!(controls.draft.borrow().edits().is_empty());
-        assert!(!controls.apply.is_sensitive());
+        assert!(!controls.apply_action.is_enabled());
 
         // Voltar ao valor do teclado também limpa o ajuste.
         controls.power.set_active(false);
-        assert!(controls.apply.is_sensitive());
+        assert!(controls.apply_action.is_enabled());
         controls.power.set_active(true);
-        assert!(!controls.apply.is_sensitive());
+        assert!(!controls.apply_action.is_enabled());
 
         // Com os LEDs apagados ou em outro efeito, escolher a cor os liga.
         controls.update(&lighting(Mode::Off, Some(blue), 4));
@@ -808,14 +890,14 @@ pub mod tests {
         // Desconectar mantém os ajustes, mas não deixa aplicar.
         controls.presets[0].0.emit_clicked();
         controls.disconnect();
-        assert!(controls.has_edits() && !controls.apply.is_sensitive());
+        assert!(controls.has_edits() && !controls.apply_action.is_enabled());
         assert!(controls.discard.is_visible() && controls.page.is_sensitive());
         assert!(
             controls.presets[0].0.is_active(),
             "a prévia continua com o ajuste"
         );
         controls.update(&lighting(Mode::Fixed, Some(blue), 4));
-        assert!(controls.apply.is_sensitive());
+        assert!(controls.apply_action.is_enabled());
         forget(&controls);
         controls.update(&lighting(Mode::Fixed, Some(blue), 4));
         assert!(controls.draft.borrow().edits().is_empty());
@@ -827,7 +909,7 @@ pub mod tests {
             ..Change::default()
         };
         controls.offer(choice);
-        assert!(controls.apply.is_sensitive());
+        assert!(controls.apply_action.is_enabled());
         assert_eq!(controls.draft.borrow().edits().color, None);
         assert_eq!(controls.brightness.value(), 7.0);
         controls.offer(Change::default());
@@ -940,25 +1022,25 @@ pub mod tests {
         assert!(!controls.discard.is_visible());
         controls.presets[5].0.emit_clicked();
         move_to(3.0);
-        assert!(controls.discard.is_visible() && controls.apply.is_sensitive());
+        assert!(controls.discard.is_visible() && controls.apply_action.is_enabled());
         assert_eq!(dirty.take(), Some(true));
 
         // Com a reação ao áudio enviando quadros, nada pode ser aplicado.
         let live = Frame::off(&Layout::f75(), gf75_core::Accuracy::Exact);
         controls.show_live(Some(live.clone()));
         assert!(controls.is_reacting());
-        assert!(!controls.apply.is_sensitive());
+        assert!(!controls.apply_action.is_enabled());
         assert_eq!(controls.preview.current_frame(), Some(live));
         controls.show_live(None);
-        assert!(controls.apply.is_sensitive());
+        assert!(controls.apply_action.is_enabled());
         assert_ne!(
             controls.preview.current_frame(),
             Some(Frame::off(&Layout::f75(), gf75_core::Accuracy::Exact))
         );
 
-        controls.discard.emit_clicked();
+        controls.discard_action.activate(None);
         assert!(!controls.has_edits());
-        assert!(!controls.discard.is_visible() && !controls.apply.is_sensitive());
+        assert!(!controls.discard.is_visible() && !controls.apply_action.is_enabled());
         assert_eq!(dirty.take(), Some(false));
         assert!(controls.presets[2].0.is_active());
         assert_eq!(controls.brightness.value(), 9.0);
@@ -967,17 +1049,17 @@ pub mod tests {
         controls.sync.set_active(true);
         assert_eq!(synced.take(), Some(true));
         assert!(controls.has_edits());
-        controls.discard.emit_clicked();
+        controls.discard_action.activate(None);
         assert!(!controls.has_edits() && !controls.sync.is_active());
         assert_eq!(synced.take(), Some(false));
 
         // Durante a gravação, não dá para descartar.
         controls.presets[5].0.emit_clicked();
-        controls.apply.emit_clicked();
-        assert!(!controls.discard.is_sensitive());
+        controls.apply_action.activate(None);
+        assert!(!controls.discard_action.is_enabled());
         assert_eq!(sent.take().len(), 1);
         controls.update(&lighting(Mode::Fixed, Some(PRESETS[5].1), 9));
-        assert!(controls.discard.is_sensitive() && !controls.discard.is_visible());
+        assert!(!controls.discard_action.is_enabled() && !controls.discard.is_visible());
 
         // Sem o teclado, a origem do estado mostrado aparece na primeira linha.
         let connected = controls.keyboard_row.subtitle().unwrap();
@@ -989,10 +1071,10 @@ pub mod tests {
         // Uma gravação interrompida pela desconexão libera os controles.
         controls.update(&lighting(Mode::Fixed, Some(PRESETS[5].1), 9));
         controls.presets[0].0.emit_clicked();
-        controls.apply.emit_clicked();
+        controls.apply_action.activate(None);
         assert_eq!(sent.take().len(), 1);
         controls.disconnect();
-        assert!(controls.page.is_sensitive() && controls.discard.is_sensitive());
+        assert!(controls.page.is_sensitive() && controls.discard_action.is_enabled());
         forget(&controls);
         check_effects(&controls, &sent);
     }
@@ -1040,7 +1122,7 @@ pub mod tests {
         let _: bool = controls
             .speed
             .emit_by_name("change-value", &[&gtk::ScrollType::Jump, &1.0]);
-        controls.apply.emit_clicked();
+        controls.apply_action.activate(None);
         let swirl = Change {
             style: style(6),
             speed: Some(0),
@@ -1139,7 +1221,7 @@ pub mod tests {
         controls.presets[3].0.emit_clicked();
         assert_eq!(controls.request().style, Some(Style::Fixed));
         assert_eq!(controls.preview_lighting().unwrap().mode, Mode::Fixed);
-        assert!(controls.apply.is_sensitive());
+        assert!(controls.apply_action.is_enabled());
         reset(state(Mode::Fixed, None));
         controls.set_effects_allowed(true);
         assert!(controls.effect.is_sensitive());

@@ -47,6 +47,7 @@ fn main() -> glib::ExitCode {
         .build()]);
     app.set_accels_for_action("app.quit", &["<Control>q"]);
     app.set_accels_for_action("window.close", &["<Control>w"]);
+    app.set_accels_for_action("win.apply", &["<Control>s"]);
     app.set_accels_for_action("win.preferences", &["<Control>comma"]);
     app.set_accels_for_action("win.shortcuts", &["<Control>question"]);
     // Com a janela fechada em segundo plano, abrir o app de novo a mostra.

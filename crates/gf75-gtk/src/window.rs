@@ -201,7 +201,7 @@ impl Content {
         }
         // Descartar a última escolha oferecida é o mesmo que ficar com a atual.
         let weak = Rc::downgrade(&content);
-        content.controls.discard.connect_clicked(move |_| {
+        content.controls.connect_discard(move || {
             if let Some(content) = weak.upgrade()
                 && content.offer.is_revealed()
             {
@@ -848,6 +848,8 @@ pub fn build(app: &adw::Application, hidden: bool) -> adw::ApplicationWindow {
             content.check_updates(false);
         }
     });
+    let apply = content.controls.apply_action.clone();
+    let discard = content.controls.discard_action.clone();
     CONTENT.with(|slot| {
         let _ = slot.set(content);
     });
@@ -871,6 +873,8 @@ pub fn build(app: &adw::Application, hidden: bool) -> adw::ApplicationWindow {
             refresh.refresh();
         }
     });
+    window.add_action(&apply);
+    window.add_action(&discard);
     window.add_action_entries([
         gio::ActionEntry::builder("retry")
             .activate(move |_, _, _| worker.retry())
@@ -1011,6 +1015,8 @@ fn keep_in_background(
 #[allow(deprecated)]
 fn shortcuts_window(parent: &impl IsA<gtk::Window>) -> gtk::ShortcutsWindow {
     let shortcuts = [
+        ("<Control>s", tr("Apply Changes", "Aplicar ajustes")),
+        ("F10", tr("Main Menu", "Menu principal")),
         ("<Control>comma", tr("Preferences", "Preferências")),
         (
             "<Control>question",
@@ -1112,7 +1118,7 @@ mod tests {
             assert_eq!(quit.get(), expected, "{response}");
         }
 
-        content.controls.apply.emit_clicked();
+        content.controls.apply_action.activate(None);
         assert_eq!(applied.get(), Some(choice));
         content.show(&ready(blue));
         assert!(!content.offer.is_revealed());
@@ -1129,7 +1135,7 @@ mod tests {
         // "Descartar" também volta ao teclado e esquece a última escolha.
         let (content, applied) = open();
         content.show(&ready(yellow));
-        content.controls.discard.emit_clicked();
+        content.controls.discard_action.activate(None);
         assert!(!content.controls.has_edits());
         assert!(!content.offer.is_revealed());
         assert_eq!(content.preferences.choice(), Change::default());
@@ -1216,13 +1222,13 @@ mod tests {
             ..Change::default()
         });
         assert!(content.controls.has_edits());
-        assert!(!content.controls.apply.is_sensitive());
-        content.controls.apply.emit_clicked();
+        assert!(!content.controls.apply_action.is_enabled());
+        content.controls.apply_action.activate(None);
         assert_eq!(sent.get(), 0, "nada é enviado sem o cabo");
         content.show(&Status::Ready(lighting));
         assert!(!content.connection.is_revealed());
         assert!(!content.offer.is_revealed(), "não são da última escolha");
-        assert!(content.controls.has_edits() && content.controls.apply.is_sensitive());
+        assert!(content.controls.has_edits() && content.controls.apply_action.is_enabled());
         assert_eq!(content.preferences.last_lighting(), Some(lighting));
 
         // Abrir de novo mostra o último estado lido, sem o teclado.
@@ -1372,6 +1378,8 @@ mod tests {
         // A janela real tem a ação; sem ela, o botão do aviso fica desativado.
         let actions = gio::SimpleActionGroup::new();
         actions.add_action(&gio::SimpleAction::new("permission-help", None));
+        actions.add_action(&content.controls.apply_action);
+        actions.add_action(&content.controls.discard_action);
         window.insert_action_group("win", Some(&actions));
         // Os mesmos da janela real, que dependem do tamanho mínimo dela.
         for breakpoint in content.breakpoints() {
@@ -1425,6 +1433,94 @@ mod tests {
                 .all(|focus| focus.type_() != crate::preview::KeyboardPreview::static_type()),
             "a prévia não recebe foco"
         );
+        window.close();
+    }
+
+    /// Aplicar e descartar devolvem o foco ao controle de antes, mesmo que tenham
+    /// sido acionados pelos botões, que somem ou ficam desativados.
+    fn check_focus_return() {
+        let blue = Rgb::new(0x35, 0x84, 0xe4);
+        let ready = |brightness| {
+            Status::Ready(Lighting {
+                mode: Mode::Fixed,
+                color: Some(blue),
+                brightness,
+                custom_slot: blue,
+                effects: Default::default(),
+            })
+        };
+        let (preferences, _) = crate::preferences::tests::in_memory();
+        let content = Content::new(preferences, |_| {});
+        let controls = &content.controls;
+        let window = adw::Window::builder()
+            .default_width(700)
+            .default_height(700)
+            .content(&content.view())
+            .build();
+        let actions = gio::SimpleActionGroup::new();
+        actions.add_action(&controls.apply_action);
+        actions.add_action(&controls.discard_action);
+        window.insert_action_group("win", Some(&actions));
+        content.show(&ready(9));
+        window.present();
+        wait_until("a página aparecer", || controls.page.is_mapped());
+        wait(Duration::from_millis(200));
+
+        let focus = || gtk::prelude::GtkWindowExt::focus(&window);
+        let edit = || {
+            controls.offer(Change {
+                brightness: Some(3),
+                ..Change::default()
+            });
+            wait(Duration::from_millis(100));
+            assert!(controls.apply.is_sensitive() && controls.discard.is_sensitive());
+        };
+        assert!(controls.page.child_focus(gtk::DirectionType::TabForward));
+        controls.page.child_focus(gtk::DirectionType::TabForward);
+        let before = focus().expect("um controle em foco");
+        assert!(before.is_ancestor(&controls.page));
+
+        // Pelo atalho, com o foco no controle, e pelo botão. A gravação pode dar
+        // certo, falhar ou ser interrompida pela desconexão.
+        for by_button in [false, true] {
+            for end in [ready(3), ready(9), Status::Disconnected] {
+                let case = format!("{end:?}, botão: {by_button}");
+                content.show(&ready(9));
+                edit();
+                if by_button {
+                    assert!(controls.apply.grab_focus());
+                    controls.apply.emit_clicked();
+                } else {
+                    controls.apply_action.activate(None);
+                }
+                wait(Duration::from_millis(100));
+                assert!(!controls.apply.is_sensitive() && !controls.discard.is_sensitive());
+                content.show(&end);
+                wait(Duration::from_millis(200));
+                assert_eq!(focus().as_ref(), Some(&before), "aplicar: {case}");
+            }
+            content.show(&ready(9));
+            edit();
+            if by_button {
+                assert!(controls.discard.grab_focus());
+                controls.discard.emit_clicked();
+            } else {
+                controls.discard_action.activate(None);
+            }
+            wait(Duration::from_millis(200));
+            assert!(!controls.has_edits());
+            assert_eq!(focus().as_ref(), Some(&before), "descartar: {by_button}");
+        }
+
+        // Quem foi para outro lugar durante a gravação continua lá.
+        edit();
+        controls.apply_action.activate(None);
+        assert!(content.menu_button.grab_focus());
+        let moved = focus();
+        content.show(&ready(3));
+        wait(Duration::from_millis(200));
+        assert_eq!(focus(), moved);
+        assert_ne!(moved.as_ref(), Some(&before));
         window.close();
     }
 
@@ -1810,6 +1906,7 @@ mod tests {
         // Primeiro, porque precisa da janela ativa, que o ambiente pode negar às
         // que o mesmo processo abre depois.
         check_focus();
+        check_focus_return();
         crate::controls::tests::check_controls();
         crate::preview::tests::check_preview();
         crate::reaction::tests::check_reaction();
