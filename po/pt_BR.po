@@ -551,6 +551,11 @@ msgid "Open in Browser"
 msgstr "Abrir no navegador"
 
 #: crates/gf75-gtk/src/news_dialog.rs
+#, python-brace-format
+msgid "Release Page {version}"
+msgstr "Página da versão {version}"
+
+#: crates/gf75-gtk/src/news_dialog.rs
 msgid "No notes for this version"
 msgstr "Esta versão não tem notas"
 

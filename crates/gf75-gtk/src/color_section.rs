@@ -221,6 +221,7 @@ impl ColorSection {
             self,
             move |_| section.choose(ColorChoice::Multicolor)
         ));
+        describe_button(&imp.custom_button);
         // Só muda quando o usuário confirma a cor na janela de escolha.
         imp.custom_button.connect_rgba_notify(glib::clone!(
             #[weak(rename_to = section)]
@@ -349,7 +350,7 @@ impl ColorSection {
 
 /// Botão da cor livre, que abre a janela de escolha.
 pub fn color_button() -> gtk::ColorDialogButton {
-    gtk::ColorDialogButton::builder()
+    let button = gtk::ColorDialogButton::builder()
         .dialog(
             &gtk::ColorDialog::builder()
                 .title(tr("Choose Color"))
@@ -357,7 +358,21 @@ pub fn color_button() -> gtk::ColorDialogButton {
                 .build(),
         )
         .valign(gtk::Align::Center)
-        .build()
+        .build();
+    describe_button(&button);
+    button
+}
+
+/// Mantém a cor escolhida na descrição do botão, para o leitor de tela.
+fn describe_button(button: &gtk::ColorDialogButton) {
+    let describe = |button: &gtk::ColorDialogButton| {
+        // A linha descreve o botão com o subtítulo dela, vazio, que valeria sobre a cor.
+        button.reset_relation(gtk::AccessibleRelation::DescribedBy);
+        let color = describe_color(from_rgba(&button.rgba()));
+        button.update_property(&[gtk::accessible::Property::Description(&color)]);
+    };
+    describe(button);
+    button.connect_rgba_notify(describe);
 }
 
 pub fn to_rgba(color: Rgb) -> gdk::RGBA {

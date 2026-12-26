@@ -124,6 +124,13 @@ fn section(release: &Release) -> gtk::Box {
         .tooltip_text(tr("Open in Browser"))
         .valign(gtk::Align::Center)
         .build();
+    // Há um botão por versão, todos com o mesmo texto na tela, que valeria sobre o
+    // nome dado aqui.
+    open.reset_relation(gtk::AccessibleRelation::LabelledBy);
+    open.update_property(&[gtk::accessible::Property::Label(&tr_with(
+        "Release Page {version}",
+        &[("version", &release.version.to_string())],
+    ))]);
     let url = release.url.clone();
     open.connect_clicked(move |button| open_from(button, &url));
 
