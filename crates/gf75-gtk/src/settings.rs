@@ -62,7 +62,6 @@ pub struct ReactionChoices {
     pub effect: ReactionEffect,
     pub color: Option<Rgb>,
     pub colors: Vec<Rgb>,
-    pub silence_seconds: u32,
 }
 
 impl Default for ReactionChoices {
@@ -73,7 +72,6 @@ impl Default for ReactionChoices {
             effect: ReactionEffect::Pulse,
             color: None,
             colors: Vec::new(),
-            silence_seconds: 10,
         }
     }
 }
@@ -254,7 +252,6 @@ impl Preferences {
                 .iter()
                 .filter_map(|color| color.parse().ok())
                 .collect(),
-            silence_seconds: u32::try_from(settings.int(SILENCE_TIMEOUT)).unwrap_or(10),
         }
     }
 
@@ -287,6 +284,12 @@ impl Preferences {
         self.set(REACTION_COLORS, colors);
     }
 
+    /// Mostra e guarda o tempo de silêncio, sem código no meio.
+    pub fn bind_silence_seconds(&self, row: &adw::SpinRow) {
+        self.bind(SILENCE_TIMEOUT, row, "value");
+    }
+
+    #[cfg(test)]
     pub fn set_silence_seconds(&self, seconds: u32) {
         self.set(
             SILENCE_TIMEOUT,
@@ -336,6 +339,11 @@ impl Preferences {
             .is_some_and(|settings| settings.boolean(CHECK_UPDATES))
     }
 
+    pub fn bind_check_updates(&self, row: &adw::SwitchRow) {
+        self.bind(CHECK_UPDATES, row, "active");
+    }
+
+    #[cfg(test)]
     pub fn set_check_updates(&self, on: bool) {
         self.set(CHECK_UPDATES, on);
     }
@@ -346,6 +354,11 @@ impl Preferences {
             .is_some_and(|settings| settings.boolean(PRERELEASES))
     }
 
+    pub fn bind_prereleases(&self, row: &adw::SwitchRow) {
+        self.bind(PRERELEASES, row, "active");
+    }
+
+    #[cfg(test)]
     pub fn set_prereleases(&self, on: bool) {
         self.set(PRERELEASES, on);
     }
@@ -393,6 +406,13 @@ impl Preferences {
 
     fn number(&self, key: &str) -> Option<u8> {
         u8::try_from(self.0.as_ref()?.int(key)).ok()
+    }
+
+    /// Liga uma opção direta a uma propriedade, nos dois sentidos.
+    fn bind(&self, key: &str, object: &impl IsA<glib::Object>, property: &str) {
+        if let Some(settings) = &self.0 {
+            settings.bind(key, object, property).build();
+        }
     }
 
     fn set(&self, key: &str, value: impl Into<glib::Variant>) {
@@ -731,8 +751,11 @@ pub mod tests {
                 effect: ReactionEffect::Spectrum,
                 color: Some(RED),
                 colors: vec![RED, BLUE],
-                silence_seconds: 120,
             }
+        );
+        assert_eq!(
+            preferences.reaction().silence_timeout,
+            Duration::from_secs(120)
         );
         // A cor definida continua guardada com o gradiente em uso.
         assert_eq!(

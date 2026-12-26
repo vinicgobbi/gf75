@@ -88,15 +88,8 @@ impl PreferencesDialog {
         imp.updates_group
             .set_visible(update::channel().checks_updates());
         imp.updates_group.set_sensitive(available);
-        imp.check_updates_row
-            .set_active(preferences.check_updates());
-        imp.prereleases_row.set_active(preferences.prereleases());
-        let saved = preferences.clone();
-        imp.check_updates_row
-            .connect_active_notify(move |row| saved.set_check_updates(row.is_active()));
-        let saved = preferences.clone();
-        imp.prereleases_row
-            .connect_active_notify(move |row| saved.set_prereleases(row.is_active()));
+        preferences.bind_check_updates(&imp.check_updates_row);
+        preferences.bind_prereleases(&imp.prereleases_row);
         dialog
     }
 }
@@ -169,6 +162,9 @@ pub mod tests {
         automatic.set_active(false);
         prereleases.set_active(true);
         assert!(!preferences.check_updates() && preferences.prereleases());
+        // Uma mudança por fora aparece na janela aberta.
+        preferences.set_check_updates(true);
+        assert!(automatic.is_active());
 
         // Sem onde guardar, as opções ficam desativadas.
         let dialog = PreferencesDialog::new(&Preferences::default());

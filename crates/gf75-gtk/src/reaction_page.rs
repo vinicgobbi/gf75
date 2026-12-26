@@ -126,6 +126,8 @@ impl ReactionPage {
     /// Mostra as escolhas guardadas e passa a gravar as mudanças. Só uma vez.
     pub fn set_preferences(&self, preferences: Preferences) {
         if self.imp().preferences.set(preferences).is_ok() {
+            self.preferences()
+                .bind_silence_seconds(&self.imp().silence_row);
             self.refresh();
             self.connect_controls();
         }
@@ -153,16 +155,6 @@ impl ReactionPage {
             move |row| {
                 if let Some(effect) = ReactionEffect::ALL.get(row.selected() as usize) {
                     page.change(|preferences| preferences.set_reaction_effect(*effect));
-                }
-            }
-        ));
-        imp.silence_row.connect_value_notify(glib::clone!(
-            #[weak(rename_to = page)]
-            self,
-            move |row| {
-                if !page.imp().updating.get() {
-                    page.preferences()
-                        .set_silence_seconds(row.value().round() as u32);
                 }
             }
         ));
@@ -281,8 +273,6 @@ impl ReactionPage {
             .set_visible(choices.activation.is_enabled() && !imp.unsupported.get());
         imp.silence_row
             .set_visible(choices.activation == Activation::Media);
-        imp.silence_row
-            .set_value(f64::from(choices.silence_seconds));
         imp.color_section
             .show_system(choices.source == SourceKind::System);
         imp.color_section.set_accent(imp.accent.get());
@@ -466,6 +456,8 @@ fn effect_description(effect: ReactionEffect) -> &'static str {
 
 #[cfg(test)]
 pub mod tests {
+    use std::time::Duration;
+
     use gf75_core::{Accuracy, Led, Mode};
 
     use super::*;
@@ -526,7 +518,12 @@ pub mod tests {
         assert!(!page.imp().unsupported_group.is_visible() && page.imp().mode_row.is_sensitive());
 
         page.imp().silence_row.set_value(30.0);
-        assert_eq!(preferences.reaction_choices().silence_seconds, 30);
+        assert_eq!(
+            preferences.reaction().silence_timeout,
+            Duration::from_secs(30)
+        );
+        preferences.set_silence_seconds(45);
+        assert_eq!(page.imp().silence_row.value(), 45.0);
 
         // O efeito começa no pulso e grava na hora, com a descrição do escolhido.
         assert_eq!(page.imp().effect_row.selected(), 0);
