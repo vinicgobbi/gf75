@@ -28,7 +28,7 @@ FILES := \
 	$(ICONS)/symbolic/apps/$(ID)-symbolic.svg
 RULE := $(if $(UDEVDIR),$(DESTDIR)$(UDEVDIR)/70-gf75.rules)
 
-.PHONY: build install uninstall check-data refresh
+.PHONY: build install uninstall check-data check-ui refresh
 
 build:
 	GF75_CHANNEL='$(CHANNEL)' cargo build --release --locked -p gf75-gtk
@@ -64,3 +64,15 @@ check-data:
 	desktop-file-validate data/$(ID).desktop
 	appstreamcli validate --no-net data/$(ID).metainfo.xml
 	glib-compile-schemas --strict --dry-run data
+
+# Confere os widgets sem abrir janelas na sessão atual. O servidor gráfico só
+# aceita conexões locais, na porta 8080 mais o número da tela.
+UI_DISPLAY := :75
+
+check-ui:
+	cargo test -p gf75-gtk --locked --no-run
+	@gtk4-broadwayd --address=127.0.0.1 $(UI_DISPLAY) & server=$$!; \
+	trap 'kill $$server' EXIT; \
+	sleep 1; \
+	GDK_BACKEND=broadway BROADWAY_DISPLAY=$(UI_DISPLAY) GSK_RENDERER=cairo ADW_DISABLE_PORTAL=1 \
+	cargo test -p gf75-gtk --locked verifica_a_interface -- --ignored

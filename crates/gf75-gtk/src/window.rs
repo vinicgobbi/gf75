@@ -1005,6 +1005,10 @@ fn keep_in_background(
 }
 
 /// Atalhos do app, na janela padrão do GTK.
+///
+/// Ela está descontinuada desde o GTK 4.18, mas a substituta exige a libadwaita
+/// 1.8, mais nova que a mínima. A troca está na issue #83.
+#[allow(deprecated)]
 fn shortcuts_window(parent: &impl IsA<gtk::Window>) -> gtk::ShortcutsWindow {
     let shortcuts = [
         ("<Control>comma", tr("Preferences", "Preferências")),
@@ -1367,19 +1371,33 @@ mod tests {
         let actions = gio::SimpleActionGroup::new();
         actions.add_action(&gio::SimpleAction::new("permission-help", None));
         window.insert_action_group("win", Some(&actions));
+        // Os mesmos da janela real.
+        for breakpoint in content.breakpoints() {
+            window.add_breakpoint(breakpoint);
+        }
         window.present();
-        wait(Duration::from_millis(300));
+        // Ao aplicar um breakpoint, a libadwaita oculta o conteúdo até o quadro
+        // seguinte, e o foco se perde.
+        wait_until("a janela se adaptar à largura", || {
+            content.switcher_bar.reveals() && content.controls.page.is_mapped()
+        });
+        // Em uma janela inativa, as listas não passam o foco adiante.
+        wait_until("a janela ficar ativa", || window.is_active());
 
         let mut reached: Vec<gtk::Widget> = Vec::new();
         for _ in 0..200 {
             window.child_focus(gtk::DirectionType::TabForward);
+            // Como entre duas teclas: sem isso, o foco não avança.
+            wait(Duration::from_millis(20));
             let Some(focus) = gtk::prelude::GtkWindowExt::focus(&window) else {
                 continue;
             };
-            if reached.first() == Some(&focus) {
+            if reached.len() > 1 && reached.first() == Some(&focus) {
                 break;
             }
-            reached.push(focus);
+            if !reached.contains(&focus) {
+                reached.push(focus);
+            }
         }
         let inside = |widget: &gtk::Widget| {
             reached
@@ -1761,16 +1779,30 @@ mod tests {
         }
     }
 
-    /// Gera uma imagem de cada estado, para conferência visual:
+    /// Espera uma situação que depende de quadros desenhados, sem contar com um
+    /// tempo fixo, que varia com o ambiente.
+    fn wait_until(what: &str, done: impl Fn() -> bool) {
+        let start = Instant::now();
+        while !done() {
+            assert!(
+                start.elapsed() < Duration::from_secs(10),
+                "tempo esgotado: {what}"
+            );
+            wait(Duration::from_millis(20));
+        }
+    }
+
+    /// Confere os widgets de todas as telas. Roda na CI, em um servidor gráfico
+    /// próprio, com `make check-ui`.
     ///
-    /// `GF75_CAPTURAS=/tmp/telas cargo test -p gf75-gtk -- --ignored`
+    /// O GTK só aceita uma thread, então tudo fica no mesmo teste.
     #[test]
-    #[ignore = "precisa de uma sessão gráfica"]
-    fn captura_as_telas() {
-        let dir = std::env::var("GF75_CAPTURAS").expect("defina GF75_CAPTURAS");
-        let dir = std::path::Path::new(&dir);
+    #[ignore = "precisa de um servidor gráfico: make check-ui"]
+    fn verifica_a_interface() {
         adw::init().unwrap();
-        // O GTK só aceita uma thread, então as duas conferências ficam no mesmo teste.
+        // Primeiro, porque precisa da janela ativa, que o ambiente pode negar às
+        // que o mesmo processo abre depois.
+        check_focus();
         crate::controls::tests::check_controls();
         crate::preview::tests::check_preview();
         crate::reaction::tests::check_reaction();
@@ -1778,13 +1810,23 @@ mod tests {
         check_offline();
         check_untested();
         check_details();
-        check_focus();
         check_portal();
         check_sync();
         check_loss();
         check_background();
         check_updates();
         crate::dialog::tests::check_dialog(|| wait(Duration::from_millis(100)));
+    }
+
+    /// Gera uma imagem de cada estado, para conferência visual:
+    ///
+    /// `GF75_CAPTURAS=/tmp/telas cargo test -p gf75-gtk captura_as_telas -- --ignored`
+    #[test]
+    #[ignore = "precisa de uma sessão gráfica"]
+    fn captura_as_telas() {
+        let dir = std::env::var("GF75_CAPTURAS").expect("defina GF75_CAPTURAS");
+        let dir = std::path::Path::new(&dir);
+        adw::init().unwrap();
 
         let lighting = Lighting {
             mode: Mode::Fixed,
