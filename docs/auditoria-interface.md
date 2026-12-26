@@ -212,6 +212,8 @@ na versão mínima. O guia propõe classes de estilo e a cor de texto do própri
 - **Correção:** ações `win.apply` (Ctrl+S, o atalho padrão para salvar) e `win.discard`
   (Shift+Ctrl+Z ou sem atalho, a decidir na issue), ligadas aos botões por `action-name` e
   listadas nos atalhos. Incluir F10 na lista e avaliar F1 para a ajuda.
+- **Decisão (#80):** Descartar fica sem atalho, porque a HIG reserva Shift+Ctrl+Z para refazer. F1
+  também não entra: ele abre a ajuda do app, que o GF75 não tem.
 - **Fonte:** [Keyboard](https://developer.gnome.org/hig/guidelines/keyboard.html) (atalhos para as
   ações mais comuns), [Standard Keyboard Shortcuts](https://developer.gnome.org/hig/reference/keyboard.html).
 
