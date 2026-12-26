@@ -9,9 +9,9 @@
 use std::path::{Path, PathBuf};
 
 use ashpd::desktop::background::Background;
-use gtk::glib;
+use gtk::{gio, glib};
 
-use crate::{APP_ID, i18n::tr, settings::Preferences};
+use crate::{APP_ID, blocking::unblock, i18n::tr, settings::Preferences};
 
 /// Argumento para abrir o app sem mostrar a janela.
 pub const BACKGROUND_OPTION: &str = "background";
@@ -25,11 +25,12 @@ pub enum Request {
 /// Se o app inicia com a sessão. Fora do Flatpak vale o arquivo, que também
 /// pode ser removido por outros programas. Um arquivo que aponta para um
 /// programa que não existe mais é ignorado pela sessão, e aqui também.
-pub fn autostart_enabled(preferences: &Preferences) -> bool {
+pub async fn autostart_enabled(preferences: &Preferences) -> bool {
     if ashpd::is_sandboxed() {
         preferences.autostart()
     } else {
-        registered_program(&autostart_file()).is_some_and(|program| program.exists())
+        unblock(|| registered_program(&autostart_file()).is_some_and(|program| program.exists()))
+            .await
     }
 }
 
@@ -40,15 +41,18 @@ pub fn repair_autostart() {
     if ashpd::is_sandboxed() {
         return;
     }
-    let result = std::env::current_exe()
-        .map_err(|error| error.to_string())
-        .and_then(|current| repair(&autostart_file(), &current));
-    if let Err(error) = result {
-        glib::g_warning!(
-            "gf75",
-            "Não foi possível corrigir o início automático: {error}"
-        );
-    }
+    // Ninguém espera o resultado.
+    drop(gio::spawn_blocking(|| {
+        let result = std::env::current_exe()
+            .map_err(|error| error.to_string())
+            .and_then(|current| repair(&autostart_file(), &current));
+        if let Err(error) = result {
+            glib::g_warning!(
+                "gf75",
+                "Não foi possível corrigir o início automático: {error}"
+            );
+        }
+    }));
 }
 
 fn repair(file: &Path, current: &Path) -> Result<(), String> {
@@ -70,13 +74,16 @@ pub async fn request(request: Request, preferences: &Preferences) -> Result<(), 
     }
     match request {
         Request::Background => Ok(()),
-        Request::Autostart(true) => std::env::current_exe()
-            .map_err(|error| error.to_string())
-            .and_then(|program| create_autostart(&autostart_file(), &program))
-            .map_err(|error| autostart_failed(&error)),
-        Request::Autostart(false) => {
-            remove_autostart(&autostart_file()).map_err(|error| autostart_failed(&error))
-        }
+        Request::Autostart(on) => unblock(move || {
+            if on {
+                let program = std::env::current_exe().map_err(|error| error.to_string())?;
+                create_autostart(&autostart_file(), &program)
+            } else {
+                remove_autostart(&autostart_file())
+            }
+        })
+        .await
+        .map_err(|error| autostart_failed(&error)),
     }
 }
 

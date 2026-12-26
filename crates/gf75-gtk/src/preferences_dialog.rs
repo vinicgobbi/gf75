@@ -68,8 +68,6 @@ impl PreferencesDialog {
         let available = preferences.is_available();
         imp.background_group.set_sensitive(available);
         imp.background_row.set_active(preferences.background());
-        imp.autostart_row
-            .set_active(session::autostart_enabled(preferences));
         connect(
             &imp.background_row,
             &dialog,
@@ -78,13 +76,7 @@ impl PreferencesDialog {
             |on| on.then_some(Request::Background),
             Preferences::set_background,
         );
-        connect(
-            &imp.autostart_row,
-            &dialog,
-            preferences,
-            |on| Some(Request::Autostart(on)),
-            Preferences::set_autostart,
-        );
+        dialog.load_autostart(preferences);
 
         imp.updates_group
             .set_visible(update::channel().checks_updates());
@@ -92,6 +84,28 @@ impl PreferencesDialog {
         preferences.bind_check_updates(&imp.check_updates_row);
         preferences.bind_prereleases(&imp.prereleases_row);
         dialog
+    }
+
+    /// A linha só aceita mudanças depois de mostrar a situação atual.
+    fn load_autostart(&self, preferences: &Preferences) {
+        self.imp().autostart_row.set_sensitive(false);
+        let (dialog, preferences) = (self.downgrade(), preferences.clone());
+        glib::spawn_future_local(async move {
+            let enabled = session::autostart_enabled(&preferences).await;
+            let Some(dialog) = dialog.upgrade() else {
+                return;
+            };
+            let row = &dialog.imp().autostart_row;
+            row.set_active(enabled);
+            connect(
+                row,
+                &dialog,
+                &preferences,
+                |on| Some(Request::Autostart(on)),
+                Preferences::set_autostart,
+            );
+            row.set_sensitive(true);
+        });
     }
 }
 
@@ -150,6 +164,10 @@ pub mod tests {
         let (preferences, _) = crate::settings::tests::in_memory();
         for on in [true, false] {
             let dialog = PreferencesDialog::new(&preferences);
+            let autostart = &dialog.imp().autostart_row;
+            assert!(!autostart.is_sensitive(), "espera a leitura do arquivo");
+            wait();
+            assert!(autostart.is_sensitive());
             let row = &dialog.imp().background_row;
             assert_eq!(row.is_active(), !on);
             row.set_active(on);

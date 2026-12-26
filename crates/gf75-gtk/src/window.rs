@@ -874,11 +874,15 @@ pub fn build(app: &adw::Application, hidden: bool) -> Window {
         }
     });
 
-    if let Some(updater) = Updater::new(preferences) {
-        window.set_updater(updater);
-    }
     // Ao iniciar, mesmo sem mostrar a janela, e sempre que ela reaparecer.
-    window.check_updates(false);
+    let target = window.downgrade();
+    glib::spawn_future_local(async move {
+        let updater = Updater::new(preferences).await;
+        if let (Some(updater), Some(window)) = (updater, target.upgrade()) {
+            window.set_updater(updater);
+            window.check_updates(false);
+        }
+    });
     window.connect_map(|window| window.check_updates(false));
     let refresh = worker.clone();
     window.connect_is_active_notify(move |window| {

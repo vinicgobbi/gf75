@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 mod about_dialog;
+mod blocking;
 mod color_section;
 mod details_dialog;
 mod feedback;
