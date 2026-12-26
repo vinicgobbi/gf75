@@ -1153,8 +1153,8 @@ msgid "Light style"
 msgstr "Tema claro"
 
 #: data/br.dev.vinicgobbi.gf75.metainfo.xml
-msgid "Background and startup options"
-msgstr "Opções de segundo plano e início automático"
+msgid "Background, startup and update options"
+msgstr "Opções de segundo plano, início automático e atualizações"
 
 #: data/br.dev.vinicgobbi.gf75.metainfo.xml
 msgid ""
