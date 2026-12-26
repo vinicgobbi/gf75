@@ -1365,13 +1365,15 @@ mod tests {
         let window = adw::Window::builder()
             .default_width(480)
             .default_height(700)
+            .width_request(360)
+            .height_request(360)
             .content(&content.view())
             .build();
         // A janela real tem a ação; sem ela, o botão do aviso fica desativado.
         let actions = gio::SimpleActionGroup::new();
         actions.add_action(&gio::SimpleAction::new("permission-help", None));
         window.insert_action_group("win", Some(&actions));
-        // Os mesmos da janela real.
+        // Os mesmos da janela real, que dependem do tamanho mínimo dela.
         for breakpoint in content.breakpoints() {
             window.add_breakpoint(breakpoint);
         }
@@ -1800,6 +1802,11 @@ mod tests {
     #[ignore = "precisa de um servidor gráfico: make check-ui"]
     fn verifica_a_interface() {
         adw::init().unwrap();
+        // O Broadway do GTK 4.14 não informa o DPI do texto, e os breakpoints em
+        // `sp` nunca se aplicam. Fixo, o resultado é igual em qualquer ambiente.
+        gtk::Settings::default()
+            .expect("servidor gráfico")
+            .set_gtk_xft_dpi(96 * 1024);
         // Primeiro, porque precisa da janela ativa, que o ambiente pode negar às
         // que o mesmo processo abre depois.
         check_focus();
