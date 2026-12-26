@@ -112,6 +112,36 @@ fn check_last_choice() {
     assert!(window.preferences().sync());
 }
 
+/// O leitor de tela não percebe as faixas sozinho.
+fn check_banner_announcements() {
+    let (preferences, _) = crate::settings::tests::in_memory();
+    let window = open_window(preferences, |_| {});
+    let announced = || window.imp().announced.take();
+    let title = || window.imp().connection_banner.title().to_string();
+
+    // Sem o foco na janela, o anúncio espera e vale o que ainda está na tela.
+    window.receive(&Status::Disconnected);
+    window.receive(&Status::NoPermission);
+    assert!(announced().is_empty());
+    window.announce_banners();
+    assert_eq!(announced(), [title()]);
+    window.announce_banners();
+    assert!(announced().is_empty(), "não repete");
+
+    // O mesmo estado não é anunciado de novo; outro, sim.
+    window.receive(&Status::NoPermission);
+    window.announce_banners();
+    assert!(announced().is_empty());
+    window.receive(&Status::Receiver);
+    window.announce_banners();
+    assert_eq!(announced(), [title()]);
+
+    window.receive(&Status::Bluetooth);
+    window.receive(&Status::Reading);
+    window.announce_banners();
+    assert!(announced().is_empty(), "a faixa já saiu da tela");
+}
+
 fn check_offline() {
     let blue = Rgb::new(0x35, 0x84, 0xe4);
     let lighting = Lighting {
@@ -1110,6 +1140,7 @@ fn verifica_a_interface() {
     crate::keyboard_preview::tests::check_preview();
     crate::reaction_page::tests::check_reaction();
     check_last_choice();
+    check_banner_announcements();
     check_offline();
     check_untested();
     check_details();

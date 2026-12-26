@@ -33,6 +33,10 @@ const HELP: &str = "https://github.com/vinicgobbi/gf75";
 /// Trocas seguidas da cor do sistema viram uma gravação só.
 const SYNC_DELAY: Duration = Duration::from_millis(500);
 
+/// Uma janela recém-aberta ainda não tem a acessibilidade pronta, e um anúncio
+/// feito nessa hora se perde.
+const ANNOUNCE_DELAY: Duration = Duration::from_millis(500);
+
 /// Posição de "Verificar atualizações" no primeiro grupo do menu, depois dos
 /// detalhes do teclado.
 const UPDATE_ITEM: i32 = 1;
@@ -103,6 +107,8 @@ mod imp {
         pub accent_present: Cell<bool>,
         /// A cor do sistema sumiu, e o usuário ainda não foi avisado.
         pub loss_due: Cell<bool>,
+        /// Faixas que apareceram ou mudaram, e falta anunciar.
+        pub banners_due: RefCell<Vec<adw::Banner>>,
         /// Aviso da perda, enquanto estiver na tela.
         pub loss: RefCell<Option<adw::Toast>>,
         pub sync_timer: RefCell<Option<glib::SourceId>>,
@@ -193,6 +199,7 @@ impl Window {
         let window: Self = glib::Object::new();
         let imp = window.imp();
         let _ = imp.preferences.set(preferences.clone());
+        window.watch_banners();
         imp.reaction_page.set_preferences(preferences.clone());
         let sync = preferences.clone();
         imp.lighting_page
@@ -604,6 +611,58 @@ impl Window {
         }
     }
 
+    /// As faixas aparecem sem receber o foco, e o leitor de tela não as anuncia.
+    fn watch_banners(&self) {
+        let imp = self.imp();
+        for banner in [
+            &imp.connection_banner,
+            &imp.offer_banner,
+            &imp.reacting_banner,
+            &imp.update_banner,
+        ] {
+            let changed = glib::clone!(
+                #[weak(rename_to = window)]
+                self,
+                move |banner: &adw::Banner| {
+                    if !banner.is_revealed() {
+                        return;
+                    }
+                    let mut due = window.imp().banners_due.borrow_mut();
+                    if !due.contains(banner) {
+                        due.push(banner.clone());
+                    }
+                    drop(due);
+                    if window.is_active() {
+                        window.announce_banners();
+                    }
+                }
+            );
+            banner.connect_revealed_notify(changed.clone());
+            banner.connect_title_notify(changed);
+        }
+        // O leitor de tela ignora os anúncios de uma janela sem o foco.
+        self.connect_is_active_notify(|window| {
+            if !window.is_active() {
+                return;
+            }
+            let window = window.downgrade();
+            glib::timeout_add_local_once(ANNOUNCE_DELAY, move || {
+                if let Some(window) = window.upgrade().filter(|window| window.is_active()) {
+                    window.announce_banners();
+                }
+            });
+        });
+    }
+
+    /// Anuncia as faixas que mudaram e continuam na tela.
+    fn announce_banners(&self) {
+        for banner in self.imp().banners_due.take() {
+            if banner.is_revealed() {
+                self.announce(&banner.title());
+            }
+        }
+    }
+
     /// Diz algo só ao leitor de tela.
     fn announce(&self, message: &str) {
         // Não pela janela: a acessibilidade do GtkWindow não tem anúncios, e o GTK
@@ -642,8 +701,6 @@ impl Window {
         ]
         .iter()
         .any(|banner| banner.is_revealed());
-        imp.update_banner.set_revealed(version.is_some() && !busy);
-
         let version = version.map(ToString::to_string);
         let version = version.as_deref().map(|version| [("version", version)]);
         if let Some(version) = &version {
@@ -653,6 +710,8 @@ impl Window {
         } else {
             imp.menu_button.remove_css_class("accent");
         }
+        // Depois do título, que é anunciado quando a faixa aparece.
+        imp.update_banner.set_revealed(version.is_some() && !busy);
         imp.menu_button.set_tooltip_text(Some(&match &version {
             Some(version) => tr_with("Main Menu · GF75 {version} is available", version),
             None => tr("Main Menu").to_owned(),
