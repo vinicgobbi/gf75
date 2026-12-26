@@ -36,8 +36,9 @@ const TABS_BELOW: &str = "max-width: 560sp";
 /// Trocas seguidas da cor do sistema viram uma gravação só.
 const SYNC_DELAY: Duration = Duration::from_millis(500);
 
-/// Posição de "Verificar atualizações" no menu, depois dos detalhes do teclado.
-const UPDATE_ITEM: i32 = 2;
+/// Posição de "Verificar atualizações" no primeiro grupo do menu, depois dos
+/// detalhes do teclado.
+const UPDATE_ITEM: i32 = 1;
 
 thread_local! {
     /// Conteúdo da janela, acessado só pela thread da interface.
@@ -77,7 +78,10 @@ struct Content {
     asked: Cell<bool>,
     /// Mensagem de verificação em andamento.
     checking: RefCell<Option<adw::Toast>>,
-    menu: gio::Menu,
+    /// Primeiro grupo do menu, com os itens próprios do app.
+    app_items: gio::Menu,
+    /// Último grupo, com "Encerrar" ou vazio.
+    quit_item: gio::Menu,
     menu_button: gtk::MenuButton,
     /// Última situação do teclado, para a janela de detalhes.
     status: RefCell<Status>,
@@ -167,7 +171,8 @@ impl Content {
             updater: OnceCell::new(),
             asked: Cell::default(),
             checking: RefCell::default(),
-            menu: gio::Menu::new(),
+            app_items: gio::Menu::new(),
+            quit_item: gio::Menu::new(),
             menu_button: gtk::MenuButton::builder()
                 .icon_name("open-menu-symbolic")
                 .primary(true)
@@ -203,6 +208,12 @@ impl Content {
         content.toasts.connect_map(move |_| {
             if let Some(content) = weak.upgrade() {
                 content.warn_loss();
+            }
+        });
+        let weak = Rc::downgrade(&content);
+        content.preferences.connect_background(move || {
+            if let Some(content) = weak.upgrade() {
+                content.show_quit();
             }
         });
         for banner in [&content.connection, &content.offer, &content.reacting] {
@@ -473,6 +484,7 @@ impl Content {
                 discard();
             }
         });
+        self.show_window();
         dialog.present(Some(&self.toasts));
         dialog
     }
@@ -483,6 +495,7 @@ impl Content {
             "Gravando no teclado. Aguarde terminar para encerrar.",
         ));
         toast.set_priority(adw::ToastPriority::High);
+        self.show_window();
         self.toasts.add_toast(toast);
     }
 
@@ -492,23 +505,27 @@ impl Content {
 
     fn view(&self) -> adw::ToolbarView {
         let header = adw::HeaderBar::new();
-        let menu = &self.menu;
-        menu.append(
-            Some(tr("Preferences", "Preferências")),
-            Some("win.preferences"),
-        );
-        menu.append(
+        self.app_items.append(
             Some(tr("Keyboard Details", "Detalhes do teclado")),
             Some("win.keyboard"),
         );
-        menu.append(
+        let standard = gio::Menu::new();
+        standard.append(
+            Some(tr("Preferences", "Preferências")),
+            Some("win.preferences"),
+        );
+        standard.append(
             Some(tr("Keyboard Shortcuts", "Atalhos de teclado")),
             Some("win.shortcuts"),
         );
-        menu.append(Some(tr("About GF75", "Sobre o GF75")), Some("win.about"));
-        menu.append(Some(tr("Quit", "Encerrar")), Some("app.quit"));
+        standard.append(Some(tr("About GF75", "Sobre o GF75")), Some("win.about"));
+        let menu = gio::Menu::new();
+        for section in [&self.app_items, &standard, &self.quit_item] {
+            menu.append_section(None, section);
+        }
         header.pack_end(&self.menu_button);
-        self.menu_button.set_menu_model(Some(menu));
+        self.menu_button.set_menu_model(Some(&menu));
+        self.show_quit();
         self.show_update();
         let title = gtk::Box::new(gtk::Orientation::Horizontal, 0);
         title.append(&self.switcher);
@@ -529,6 +546,24 @@ impl Content {
         view.add_bottom_bar(&self.bottom_actions);
         view.add_bottom_bar(&self.switcher_bar);
         view
+    }
+
+    /// A HIG pede para não oferecer "Encerrar" no menu. Em segundo plano, ele é
+    /// necessário: fechar a janela não encerra o app.
+    fn show_quit(&self) {
+        self.quit_item.remove_all();
+        if self.preferences.background() {
+            self.quit_item
+                .append(Some(tr("Quit", "Encerrar")), Some("app.quit"));
+        }
+    }
+
+    /// Mostra a janela, que pode estar escondida em segundo plano, para uma
+    /// pergunta ou um aviso não aparecer onde ninguém vê.
+    fn show_window(&self) {
+        if let Some(window) = self.toasts.root().and_downcast::<gtk::Window>() {
+            window.present();
+        }
     }
 
     fn set_updater(self: &Rc<Self>, updater: Rc<Updater>) {
@@ -566,21 +601,16 @@ impl Content {
             Some(label) => format!("{} · {label}", tr("Main Menu", "Menu principal")),
             None => tr("Main Menu", "Menu principal").to_owned(),
         }));
-        if self.updater.get().is_none() || self.menu.n_items() <= UPDATE_ITEM {
+        if self.updater.get().is_none() || self.app_items.n_items() < UPDATE_ITEM {
             return;
         }
-        // Um item ou o outro, sempre na mesma posição.
-        let shown = self
-            .menu
-            .item_attribute_value(UPDATE_ITEM, gio::MENU_ATTRIBUTE_ACTION, None)
-            .and_then(|action| action.get::<String>());
-        if shown.is_some_and(|action| ["win.news", "win.check-updates"].contains(&&*action)) {
-            self.menu.remove(UPDATE_ITEM);
+        // Um item ou o outro, no fim do grupo.
+        if self.app_items.n_items() > UPDATE_ITEM {
+            self.app_items.remove(UPDATE_ITEM);
         }
         match &label {
-            Some(label) => self.menu.insert(UPDATE_ITEM, Some(label), Some("win.news")),
-            None => self.menu.insert(
-                UPDATE_ITEM,
+            Some(label) => self.app_items.append(Some(label), Some("win.news")),
+            None => self.app_items.append(
                 Some(tr("Check for Updates", "Verificar atualizações")),
                 Some("win.check-updates"),
             ),
@@ -974,6 +1004,19 @@ pub fn build(app: &adw::Application, hidden: bool) -> adw::ApplicationWindow {
             .build(),
     ]);
     window
+}
+
+/// Ação que encerra o app: pelo menu, por Ctrl+Q ou pela lista de apps em segundo
+/// plano do sistema.
+pub fn add_quit(app: &adw::Application) {
+    app.add_action_entries([gio::ActionEntry::builder("quit")
+        .activate(|app: &adw::Application, _, _| {
+            let confirmed = app.clone();
+            if !hold_quit(move || confirmed.quit()) {
+                app.quit();
+            }
+        })
+        .build()]);
 }
 
 /// Segura o encerramento: recusa durante uma gravação e, com ajustes não
@@ -1866,7 +1909,7 @@ mod tests {
         use crate::update::tests::{RESPONSE, offline};
         let action = |content: &Content| {
             content
-                .menu
+                .app_items
                 .item_attribute_value(UPDATE_ITEM, gio::MENU_ATTRIBUTE_ACTION, None)
                 .and_then(|action| action.get::<String>())
         };
@@ -1897,7 +1940,7 @@ mod tests {
 
         // Versão nova: o aviso dá lugar aos do teclado, mas o menu fica marcado.
         let (content, window) = open(RESPONSE);
-        let items = content.menu.n_items();
+        let items = content.app_items.n_items();
         content.show(&Status::Disconnected);
         assert!(!content.update.is_revealed());
         assert!(content.menu_button.has_css_class("accent"));
@@ -1916,7 +1959,7 @@ mod tests {
         assert!(!content.update.is_revealed());
         assert!(!content.menu_button.has_css_class("accent"));
         assert_eq!(action(&content).as_deref(), Some("win.check-updates"));
-        assert_eq!(content.menu.n_items(), items);
+        assert_eq!(content.app_items.n_items(), items);
         assert!(content.open_news());
         window.close();
     }
@@ -1956,6 +1999,97 @@ mod tests {
         window.close();
         wait(Duration::from_millis(200));
         assert!(app.windows().is_empty());
+    }
+
+    /// "Encerrar" acompanha a opção de segundo plano, no fim do menu.
+    fn check_menu() {
+        let (preferences, _) = crate::preferences::tests::in_memory();
+        let content = Content::new(preferences.clone(), |_| {});
+        let window = adw::Window::builder().content(&content.view()).build();
+        let actions = || {
+            let menu = content.menu_button.menu_model().unwrap();
+            let groups = (0..menu.n_items()).map(|group| {
+                let items = menu
+                    .item_link(group, gio::MENU_LINK_SECTION)
+                    .expect("todo item fica em um grupo");
+                (0..items.n_items())
+                    .map(|item| {
+                        items
+                            .item_attribute_value(item, gio::MENU_ATTRIBUTE_ACTION, None)
+                            .and_then(|action| action.get::<String>())
+                            .unwrap()
+                    })
+                    .collect::<Vec<_>>()
+            });
+            groups.collect::<Vec<_>>()
+        };
+        let standard = ["win.preferences", "win.shortcuts", "win.about"];
+        preferences.set_background(false);
+        let shown = actions();
+        assert_eq!(shown[0], ["win.keyboard"]);
+        assert_eq!(shown[1], standard);
+        assert!(shown[2].is_empty());
+        preferences.set_background(true);
+        assert_eq!(actions()[1], standard);
+        assert_eq!(actions()[2], ["app.quit"]);
+        preferences.set_background(false);
+        assert!(actions()[2].is_empty());
+        window.close();
+    }
+
+    /// O sistema encerra um app em segundo plano pela ação `quit`, com a janela
+    /// escondida. A pergunta e o aviso precisam aparecer.
+    fn check_quit() {
+        let (preferences, _) = crate::preferences::tests::in_memory();
+        let app = adw::Application::builder()
+            // Diferente do de `check_background`, no mesmo processo.
+            .application_id("br.dev.vinicgobbi.gf75.teste")
+            .flags(gio::ApplicationFlags::NON_UNIQUE)
+            .build();
+        app.register(gio::Cancellable::NONE).unwrap();
+        add_quit(&app);
+        let content = Content::new(preferences, |_| {});
+        content.show(&Status::Ready(Lighting::fallback()));
+        let window = adw::ApplicationWindow::builder()
+            .application(&app)
+            .content(&content.view())
+            .build();
+        CONTENT.with(|slot| assert!(slot.set(content.clone()).is_ok()));
+
+        // Gravando: o aviso mostra a janela, que nunca tinha aparecido.
+        assert!(!window.is_visible());
+        content.warn_writing();
+        assert!(window.is_visible());
+
+        content.controls.offer(Change {
+            brightness: Some(3),
+            ..Change::default()
+        });
+        assert!(content.controls.has_edits());
+        // `run` só termina quando o app encerra.
+        let finished = Rc::new(Cell::new(false));
+        let (record, target, hidden) = (finished.clone(), app.clone(), window.clone());
+        glib::spawn_future_local(async move {
+            for response in ["cancel", "discard"] {
+                hidden.set_visible(false);
+                target.activate_action("quit", None);
+                assert!(hidden.is_visible(), "a janela aparece antes da pergunta");
+                glib::timeout_future(Duration::from_millis(300)).await;
+                let dialog = hidden
+                    .visible_dialog()
+                    .and_downcast::<adw::AlertDialog>()
+                    .expect("a pergunta");
+                record.set(response == "discard");
+                dialog.emit_by_name::<()>("response", &[&response]);
+                dialog.force_close();
+                glib::timeout_future(Duration::from_millis(300)).await;
+            }
+        });
+        let _hold = app.hold();
+        app.connect_activate(|_| {});
+        app.run_with_args::<&str>(&[]);
+        assert!(finished.get(), "só encerra depois de confirmar o descarte");
+        window.destroy();
     }
 
     fn wait(time: Duration) {
@@ -2010,6 +2144,8 @@ mod tests {
         check_loss();
         check_background();
         check_updates();
+        check_menu();
+        check_quit();
         crate::dialog::tests::check_dialog(|| wait(Duration::from_millis(100)));
     }
 

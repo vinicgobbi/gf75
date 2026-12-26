@@ -369,6 +369,13 @@ impl Preferences {
         self.set(IGNORED_VERSION, version.to_string());
     }
 
+    /// Avisa quando muda a opção de segundo plano.
+    pub fn connect_background(&self, on_change: impl Fn() + 'static) {
+        if let Some(settings) = &self.0 {
+            settings.connect_changed(Some(BACKGROUND), move |_, _| on_change());
+        }
+    }
+
     /// Avisa quando muda o que conta como atualização.
     pub fn connect_updates(&self, on_change: impl Fn() + Clone + 'static) {
         if let Some(settings) = &self.0 {

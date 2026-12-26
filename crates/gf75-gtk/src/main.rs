@@ -37,14 +37,7 @@ fn main() -> glib::ExitCode {
         ),
         None,
     );
-    app.add_action_entries([gio::ActionEntry::builder("quit")
-        .activate(|app: &adw::Application, _, _| {
-            let confirmed = app.clone();
-            if !window::hold_quit(move || confirmed.quit()) {
-                app.quit();
-            }
-        })
-        .build()]);
+    window::add_quit(&app);
     app.set_accels_for_action("app.quit", &["<Control>q"]);
     app.set_accels_for_action("window.close", &["<Control>w"]);
     app.set_accels_for_action("win.apply", &["<Control>s"]);
