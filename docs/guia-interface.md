@@ -35,6 +35,10 @@ Padrões para toda tela nova ou alterada do `gf75-gtk`. Em caso de dúvida, vale
 | Lista longa ou dinâmica | `GtkListView` ou `GtkColumnView` | `GtkTreeView` |
 | Atalhos | `AdwShortcutsDialog`, com reserva abaixo da 1.8 | – |
 
+Avisos com `feedback::show_toast`, que não interpreta marcação, ou `show_urgent_toast`, que aparece mesmo
+com outro na tela. Links com `feedback::open_link`, que avisa quando falha. O aviso aparece na janela onde
+o usuário clicou.
+
 Um botão com `suggested-action` ou `destructive-action` por tela, no máximo. Ações destrutivas pedem
 confirmação ou oferecem desfazer.
 
@@ -89,7 +93,8 @@ Módulos sem tela: `resources.rs` (GResource), `settings.rs` (GSettings), `worke
 ## Assincronia e camadas
 
 - Nada lento na thread principal: teclado, rede, portal, áudio e arquivos.
-- Trabalho assíncrono com `glib::spawn_future_local`; bloqueante com `gio::spawn_blocking`.
+- Trabalho assíncrono com `glib::spawn_future_local`; bloqueante com `gio::spawn_blocking`. Para
+  arquivos cujo resultado a tela espera, `blocking::unblock`.
 - O `gf75-core` não conhece o GTK nem os textos da interface.
 - Só `worker.rs` acessa o teclado. As telas usam ações e o `Worker`, nunca `Keyboard` ou `DeviceNode`.
 
