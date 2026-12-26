@@ -167,6 +167,12 @@ mod imp {
         fn constructed(&self) {
             self.parent_constructed();
             let widget = self.obj();
+            let _ = self.layout.set(Layout::f75());
+            widget.update_property(&[gtk::accessible::Property::Label(tr(
+                "Keyboard Preview",
+                "Prévia do teclado",
+            ))]);
+            widget.describe(None);
             let mut handlers = self.handlers.borrow_mut();
 
             let style = adw::StyleManager::default();
@@ -245,18 +251,13 @@ glib::wrapper! {
         @implements gtk::Accessible, gtk::Buildable, gtk::ConstraintTarget;
 }
 
-impl KeyboardPreview {
-    pub fn new(layout: Layout) -> Self {
-        let widget: Self = glib::Object::new();
-        let _ = widget.imp().layout.set(layout);
-        widget.update_property(&[gtk::accessible::Property::Label(tr(
-            "Keyboard Preview",
-            "Prévia do teclado",
-        ))]);
-        widget.describe(None);
-        widget
+impl Default for KeyboardPreview {
+    fn default() -> Self {
+        glib::Object::new()
     }
+}
 
+impl KeyboardPreview {
     /// Troca o que é mostrado. Uma cena parada é calculada uma vez só.
     pub fn set_scene(&self, scene: impl Scene + 'static) {
         let imp = self.imp();
@@ -285,10 +286,7 @@ impl KeyboardPreview {
     }
 
     pub fn layout(&self) -> &Layout {
-        self.imp()
-            .layout
-            .get()
-            .expect("criado com KeyboardPreview::new")
+        self.imp().layout.get().expect("definido em constructed")
     }
 
     /// Se há uma animação em andamento.
@@ -726,7 +724,7 @@ pub mod tests {
 
     /// Chamado pelo teste com sessão gráfica, em `window`.
     pub fn check_preview() {
-        let widget = KeyboardPreview::new(Layout::f75());
+        let widget = KeyboardPreview::default();
         assert_eq!(widget.accessible_role(), gtk::AccessibleRole::Img);
         assert!(widget.current_frame().is_none());
 

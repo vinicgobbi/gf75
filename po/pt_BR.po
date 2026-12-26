@@ -120,3 +120,60 @@ msgstr "Outra cor"
 
 msgid "Choose Color"
 msgstr "Escolher cor"
+
+msgid "Lighting"
+msgstr "Iluminação"
+
+msgid "Effect"
+msgstr "Efeito"
+
+msgid "Brightness"
+msgstr "Brilho"
+
+msgid "Speed"
+msgstr "Velocidade"
+
+msgid "Not Available"
+msgstr "Indisponível"
+
+msgid "The audio reaction was not tested on this keyboard's revision"
+msgstr "A reação ao áudio não foi testada na revisão deste teclado"
+
+msgid "Audio Reaction"
+msgstr "Reação ao áudio"
+
+msgid "The keys light up with the computer's sound. Works only over the USB cable, and nothing is written to the keyboard: when the reaction stops or the app closes, it returns to its own effect."
+msgstr "As teclas acendem com o som do computador. Funciona só pelo cabo USB, e nada é gravado no teclado: quando a reação para ou o app fecha, ele volta ao efeito dele."
+
+msgid "React to Audio"
+msgstr "Reagir ao áudio"
+
+msgid "Off"
+msgstr "Desligado"
+
+msgid "Always"
+msgstr "Sempre"
+
+msgid "While Media Plays"
+msgstr "Com mídia tocando"
+
+msgid "Silence Before Stopping"
+msgstr "Silêncio para parar"
+
+msgid "Seconds without sound before the keyboard returns to its effect"
+msgstr "Segundos sem som até o teclado voltar ao efeito dele"
+
+msgid "Microphone Icon"
+msgstr "Ícone de microfone"
+
+msgid "GNOME shows it while the sound is read. The microphone is not used."
+msgstr "O GNOME o mostra enquanto o som é lido. O microfone não é usado."
+
+msgid "Several Colors"
+msgstr "Várias cores"
+
+msgid "From the left to the right of the keyboard"
+msgstr "Da esquerda para a direita do teclado"
+
+msgid "Add Color"
+msgstr "Adicionar cor"

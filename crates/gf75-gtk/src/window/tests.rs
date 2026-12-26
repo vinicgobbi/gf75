@@ -56,13 +56,13 @@ fn check_last_choice() {
         assert_eq!(quit.get(), expected, "{response}");
     }
 
-    content.controls.apply_action.activate(None);
+    content.controls.apply_action().activate(None);
     assert_eq!(applied.get(), Some(choice));
     // Só o sucesso é anunciado, e uma vez.
     content.show(&Status::ApplyFailed(Error::Hid("falha".into())));
     content.show(&ready(yellow));
     assert!(content.announced.borrow().is_empty());
-    content.controls.apply_action.activate(None);
+    content.controls.apply_action().activate(None);
     content.show(&ready(blue));
     content.show(&ready(blue));
     assert_eq!(content.announced.borrow().len(), 1);
@@ -80,7 +80,7 @@ fn check_last_choice() {
     // "Descartar" também volta ao teclado e esquece a última escolha.
     let (content, applied) = open();
     content.show(&ready(yellow));
-    content.controls.discard_action.activate(None);
+    content.controls.discard_action().activate(None);
     assert!(!content.controls.has_edits());
     assert!(!content.offer.is_revealed());
     assert_eq!(content.preferences.choice(), Change::default());
@@ -135,9 +135,9 @@ fn check_offline() {
         assert_eq!(content.connection.is_revealed(), !reading, "{status:?}");
         assert_eq!(content.connection.title().is_empty(), reading);
         assert_eq!(content.controls.keyboard_subtitle().ends_with('…'), reading);
-        assert!(content.controls.apply.is_visible());
+        assert!(content.controls.imp().apply.is_visible());
         assert_eq!(
-            content.controls.reset.is_visible(),
+            content.controls.imp().reset_group.is_visible(),
             matches!(status, Status::Failed(_)),
             "{status:?}"
         );
@@ -170,13 +170,13 @@ fn check_offline() {
         ..Change::default()
     });
     assert!(content.controls.has_edits());
-    assert!(!content.controls.apply_action.is_enabled());
-    content.controls.apply_action.activate(None);
+    assert!(!content.controls.apply_action().is_enabled());
+    content.controls.apply_action().activate(None);
     assert_eq!(sent.get(), 0, "nada é enviado sem o cabo");
     content.show(&Status::Ready(lighting));
     assert!(!content.connection.is_revealed());
     assert!(!content.offer.is_revealed(), "não são da última escolha");
-    assert!(content.controls.has_edits() && content.controls.apply_action.is_enabled());
+    assert!(content.controls.has_edits() && content.controls.apply_action().is_enabled());
     assert_eq!(content.preferences.last_lighting(), Some(lighting));
 
     // Abrir de novo mostra o último estado lido, sem o teclado.
@@ -331,8 +331,8 @@ fn check_focus() {
     // A janela real tem a ação; sem ela, o botão do aviso fica desativado.
     let actions = gio::SimpleActionGroup::new();
     actions.add_action(&gio::SimpleAction::new("permission-help", None));
-    actions.add_action(&content.controls.apply_action);
-    actions.add_action(&content.controls.discard_action);
+    actions.add_action(content.controls.apply_action());
+    actions.add_action(content.controls.discard_action());
     window.insert_action_group("win", Some(&actions));
     // Os mesmos da janela real, que dependem do tamanho mínimo dela.
     for breakpoint in content.breakpoints() {
@@ -342,7 +342,7 @@ fn check_focus() {
     // Ao aplicar um breakpoint, a libadwaita oculta o conteúdo até o quadro
     // seguinte, e o foco se perde.
     wait_until("a janela se adaptar à largura", || {
-        content.switcher_bar.reveals() && content.controls.page.is_mapped()
+        content.switcher_bar.reveals() && content.controls.is_mapped()
     });
     // Em uma janela inativa, as listas não passam o foco adiante.
     wait_until("a janela ficar ativa", || window.is_active());
@@ -368,16 +368,16 @@ fn check_focus() {
             .any(|focus| focus == widget || focus.is_ancestor(widget))
     };
     let controls = &content.controls;
-    assert!(inside(controls.discard.upcast_ref()), "Descartar");
+    assert!(inside(controls.imp().discard.upcast_ref()), "Descartar");
     assert!(
-        !inside(controls.apply.upcast_ref()),
+        !inside(controls.imp().apply.upcast_ref()),
         "Aplicar desativado fica fora"
     );
     assert!(inside(content.connection.upcast_ref()), "botão do aviso");
     // Liga/desliga, efeito, cor do sistema, 10 cores, outra cor e brilho.
     let in_page = reached
         .iter()
-        .filter(|focus| focus.is_ancestor(&controls.page))
+        .filter(|focus| focus.is_ancestor(controls))
         .count();
     assert!(in_page >= 15, "só {in_page} controles alcançados");
     // Uma parada por controle: a linha que o contém não recebe foco.
@@ -418,12 +418,12 @@ fn check_focus_return() {
         .content(&content.view())
         .build();
     let actions = gio::SimpleActionGroup::new();
-    actions.add_action(&controls.apply_action);
-    actions.add_action(&controls.discard_action);
+    actions.add_action(controls.apply_action());
+    actions.add_action(controls.discard_action());
     window.insert_action_group("win", Some(&actions));
     content.show(&ready(9));
     window.present();
-    wait_until("a página aparecer", || controls.page.is_mapped());
+    wait_until("a página aparecer", || controls.is_mapped());
     wait(Duration::from_millis(200));
 
     let focus = || gtk::prelude::GtkWindowExt::focus(&window);
@@ -433,12 +433,12 @@ fn check_focus_return() {
             ..Change::default()
         });
         wait(Duration::from_millis(100));
-        assert!(controls.apply.is_sensitive() && controls.discard.is_sensitive());
+        assert!(controls.imp().apply.is_sensitive() && controls.imp().discard.is_sensitive());
     };
-    assert!(controls.page.child_focus(gtk::DirectionType::TabForward));
-    controls.page.child_focus(gtk::DirectionType::TabForward);
+    assert!(controls.child_focus(gtk::DirectionType::TabForward));
+    controls.child_focus(gtk::DirectionType::TabForward);
     let before = focus().expect("um controle em foco");
-    assert!(before.is_ancestor(&controls.page));
+    assert!(before.is_ancestor(controls));
 
     // Pelo atalho, com o foco no controle, e pelo botão. A gravação pode dar
     // certo, falhar ou ser interrompida pela desconexão.
@@ -448,13 +448,13 @@ fn check_focus_return() {
             content.show(&ready(9));
             edit();
             if by_button {
-                assert!(controls.apply.grab_focus());
-                controls.apply.emit_clicked();
+                assert!(controls.imp().apply.grab_focus());
+                controls.imp().apply.emit_clicked();
             } else {
-                controls.apply_action.activate(None);
+                controls.apply_action().activate(None);
             }
             wait(Duration::from_millis(100));
-            assert!(!controls.apply.is_sensitive() && !controls.discard.is_sensitive());
+            assert!(!controls.imp().apply.is_sensitive() && !controls.imp().discard.is_sensitive());
             content.show(&end);
             wait(Duration::from_millis(200));
             assert_eq!(focus().as_ref(), Some(&before), "aplicar: {case}");
@@ -462,10 +462,10 @@ fn check_focus_return() {
         content.show(&ready(9));
         edit();
         if by_button {
-            assert!(controls.discard.grab_focus());
-            controls.discard.emit_clicked();
+            assert!(controls.imp().discard.grab_focus());
+            controls.imp().discard.emit_clicked();
         } else {
-            controls.discard_action.activate(None);
+            controls.discard_action().activate(None);
         }
         wait(Duration::from_millis(200));
         assert!(!controls.has_edits());
@@ -474,7 +474,7 @@ fn check_focus_return() {
 
     // Quem foi para outro lugar durante a gravação continua lá.
     edit();
-    controls.apply_action.activate(None);
+    controls.apply_action().activate(None);
     assert!(content.menu_button.grab_focus());
     let moved = focus();
     content.show(&ready(3));
@@ -527,8 +527,8 @@ fn check_sizes() {
             });
             wait(Duration::from_millis(400));
             assert_eq!(bar.is_mapped() && bar.is_revealed(), below, "{case}");
-            assert_eq!(content.controls.apply.is_mapped(), !below, "{case}");
-            assert_eq!(content.controls.discard.is_mapped(), !below, "{case}");
+            assert_eq!(content.controls.imp().apply.is_mapped(), !below, "{case}");
+            assert_eq!(content.controls.imp().discard.is_mapped(), !below, "{case}");
 
             let (width, ..) = view.measure(gtk::Orientation::Horizontal, -1);
             let (height, ..) = view.measure(gtk::Orientation::Vertical, MIN_SIZE.0);

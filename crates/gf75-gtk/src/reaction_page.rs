@@ -6,290 +6,236 @@
 //! hora: nada é gravado no teclado, então não há o que confirmar. Elas ficam no
 //! GSettings, e o worker acompanha cada mudança.
 
-use std::cell::{Cell, RefCell};
-use std::rc::Rc;
+use std::cell::{Cell, OnceCell, RefCell};
+
+use adw::prelude::*;
+use adw::subclass::prelude::*;
+use gf75_core::{
+    Accent, Activation, DEFAULT_REACTION_COLOR as DEFAULT_COLOR, Frame, Lighting, ReactionEffect,
+    Rgb, StaticScene,
+};
+use gtk::glib;
 
 use crate::color_section::{ColorChoice, ColorSection, color_button, from_rgba, to_rgba};
 use crate::i18n::tr;
 use crate::keyboard_preview::KeyboardPreview;
 use crate::settings::{Preferences, ReactionChoices, SourceKind};
-use adw::prelude::*;
-use gf75_core::{
-    Accent, Activation, DEFAULT_REACTION_COLOR as DEFAULT_COLOR, Frame, Layout, Lighting,
-    ReactionEffect, Rgb, StaticScene,
-};
 
 /// Gradiente oferecido ao escolher "Várias cores" pela primeira vez.
 const DEFAULT_GRADIENT: [Rgb; 2] = [Rgb::new(0xff, 0x00, 0x00), Rgb::new(0x00, 0x00, 0xff)];
 const MIN_COLORS: usize = 2;
 const MAX_COLORS: usize = 8;
 
-/// Na mesma ordem da lista de `mode`.
+/// Na mesma ordem da lista de `mode_row`.
 const ACTIVATIONS: [Activation; 3] = [Activation::Off, Activation::Always, Activation::Media];
 
 /// Cor do gradiente, com o seletor e o botão de remover.
-struct ColorRow {
+pub struct ColorRow {
     row: adw::ActionRow,
     button: gtk::ColorDialogButton,
     remove: gtk::Button,
 }
 
-pub struct ReactionPage {
-    pub page: adw::PreferencesPage,
-    preview: KeyboardPreview,
-    /// Diz por que a reação não está disponível.
-    unsupported: adw::PreferencesGroup,
-    reaction: adw::PreferencesGroup,
-    mode: adw::ComboRow,
-    effect: adw::ComboRow,
-    /// Explica o ícone de microfone, enquanto a reação está ligada.
-    microphone: adw::ActionRow,
-    silence: adw::SpinRow,
-    /// Como na iluminação e, além dela, o gradiente de várias cores.
-    colors: ColorSection,
-    /// Marcado quando o gradiente está em uso.
-    gradient_check: gtk::CheckButton,
-    /// Par de `gradient_check` que não aparece: representa todas as outras cores,
-    /// para ele ser um botão de opção, que não se desmarca com outro clique.
-    other_check: gtk::CheckButton,
-    rows: RefCell<Vec<ColorRow>>,
-    add: adw::ActionRow,
-    preferences: Preferences,
-    /// Ignora os avisos dos controles enquanto as escolhas são mostradas neles.
-    updating: Cell<bool>,
-    /// Estado do teclado sem a reação, mostrado quando ela não está enviando.
-    still: Cell<Option<Lighting>>,
-    live: Cell<bool>,
-    /// O modo direto foi testado na revisão do teclado conectado.
-    supported: Cell<bool>,
-    accent: Cell<Accent>,
-    /// O sistema já informou uma cor. A última continua valendo se ela sumir.
-    accent_seen: Cell<bool>,
+mod imp {
+    use super::*;
+
+    #[derive(Default, gtk::CompositeTemplate)]
+    #[template(resource = "/br/dev/vinicgobbi/gf75/reaction_page.ui")]
+    pub struct ReactionPage {
+        #[template_child]
+        pub preview: TemplateChild<KeyboardPreview>,
+        /// Diz por que a reação não está disponível.
+        #[template_child]
+        pub unsupported_group: TemplateChild<adw::PreferencesGroup>,
+        #[template_child]
+        pub reaction_group: TemplateChild<adw::PreferencesGroup>,
+        #[template_child]
+        pub mode_row: TemplateChild<adw::ComboRow>,
+        #[template_child]
+        pub effect_row: TemplateChild<adw::ComboRow>,
+        #[template_child]
+        pub silence_row: TemplateChild<adw::SpinRow>,
+        /// Explica o ícone de microfone, enquanto a reação está ligada.
+        #[template_child]
+        pub microphone_row: TemplateChild<adw::ActionRow>,
+        #[template_child]
+        pub color_section: TemplateChild<ColorSection>,
+        /// Marcado quando o gradiente está em uso.
+        #[template_child]
+        pub gradient_check: TemplateChild<gtk::CheckButton>,
+        #[template_child]
+        pub other_check: TemplateChild<gtk::CheckButton>,
+        #[template_child]
+        pub add_row: TemplateChild<adw::ActionRow>,
+        pub rows: RefCell<Vec<ColorRow>>,
+        pub preferences: OnceCell<Preferences>,
+        /// Ignora os avisos dos controles enquanto as escolhas são mostradas neles.
+        pub updating: Cell<bool>,
+        /// Estado do teclado sem a reação, mostrado quando ela não está enviando.
+        pub still: Cell<Option<Lighting>>,
+        pub live: Cell<bool>,
+        /// O modo direto não foi testado na revisão do teclado conectado.
+        pub unsupported: Cell<bool>,
+        pub accent: Cell<Accent>,
+        /// O sistema já informou uma cor. A última continua valendo se ela sumir.
+        pub accent_seen: Cell<bool>,
+    }
+
+    #[glib::object_subclass]
+    impl ObjectSubclass for ReactionPage {
+        const NAME: &'static str = "Gf75ReactionPage";
+        type Type = super::ReactionPage;
+        type ParentType = adw::PreferencesPage;
+
+        fn class_init(klass: &mut Self::Class) {
+            KeyboardPreview::ensure_type();
+            ColorSection::ensure_type();
+            klass.bind_template();
+        }
+
+        fn instance_init(object: &glib::subclass::InitializingObject<Self>) {
+            object.init_template();
+        }
+    }
+
+    impl ObjectImpl for ReactionPage {
+        fn constructed(&self) {
+            self.parent_constructed();
+            let effects = ReactionEffect::ALL.map(effect_name);
+            self.effect_row
+                .set_model(Some(&gtk::StringList::new(&effects)));
+        }
+    }
+    impl WidgetImpl for ReactionPage {}
+    impl PreferencesPageImpl for ReactionPage {}
+}
+
+glib::wrapper! {
+    pub struct ReactionPage(ObjectSubclass<imp::ReactionPage>)
+        @extends adw::PreferencesPage, gtk::Widget,
+        @implements gtk::Accessible, gtk::Buildable, gtk::ConstraintTarget;
+}
+
+impl Default for ReactionPage {
+    fn default() -> Self {
+        glib::Object::new()
+    }
 }
 
 impl ReactionPage {
-    pub fn new(preferences: Preferences) -> Rc<Self> {
-        let mode = adw::ComboRow::builder()
-            .title(tr("React to Audio", "Reagir ao áudio"))
-            .model(&gtk::StringList::new(&[
-                tr("Off", "Desligado"),
-                tr("Always", "Sempre"),
-                tr("While Media Plays", "Com mídia tocando"),
-            ]))
-            // Ao lado do título, a escolha seria cortada em janelas estreitas.
-            .use_subtitle(true)
-            .build();
-        let effect = adw::ComboRow::builder()
-            .title(tr("Effect", "Efeito"))
-            .model(&gtk::StringList::new(&ReactionEffect::ALL.map(effect_name)))
-            .build();
-        let microphone = adw::ActionRow::builder()
-            .title(tr("Microphone Icon", "Ícone de microfone"))
-            .subtitle(tr(
-                "GNOME shows it while the sound is read. The microphone is not used.",
-                "O GNOME o mostra enquanto o som é lido. O microfone não é usado.",
-            ))
-            .activatable(false)
-            .build();
-        microphone.add_prefix(&gtk::Image::from_icon_name(
-            "audio-input-microphone-symbolic",
-        ));
-        let silence = adw::SpinRow::builder()
-            .title(tr("Silence Before Stopping", "Silêncio para parar"))
-            .subtitle(tr(
-                "Seconds without sound before the keyboard returns to its effect",
-                "Segundos sem som até o teclado voltar ao efeito dele",
-            ))
-            .adjustment(&gtk::Adjustment::new(10.0, 1.0, 120.0, 1.0, 5.0, 0.0))
-            .build();
-        let reaction = adw::PreferencesGroup::builder()
-            .title(tr("Audio Reaction", "Reação ao áudio"))
-            .description(tr(
-                "The keys light up with the computer's sound. Works only over the USB \
-                 cable, and nothing is written to the keyboard: when the reaction stops \
-                 or the app closes, it returns to its own effect.",
-                "As teclas acendem com o som do computador. Funciona só pelo cabo USB, e \
-                 nada é gravado no teclado: quando a reação para ou o app fecha, ele volta \
-                 ao efeito dele.",
-            ))
-            .build();
-        reaction.add(&mode);
-        reaction.add(&effect);
-        reaction.add(&silence);
-        reaction.add(&microphone);
-
-        let other_check = gtk::CheckButton::builder().active(true).build();
-        let gradient_check = gtk::CheckButton::builder()
-            .group(&other_check)
-            .valign(gtk::Align::Center)
-            .build();
-        let gradient = adw::ActionRow::builder()
-            .title(tr("Several Colors", "Várias cores"))
-            .subtitle(tr(
-                "From the left to the right of the keyboard",
-                "Da esquerda para a direita do teclado",
-            ))
-            .activatable_widget(&gradient_check)
-            .focusable(false)
-            .build();
-        gradient.add_suffix(&gradient_check);
-        let colors = ColorSection::default();
-        colors.add(&gradient);
-        let add = adw::ActionRow::builder()
-            .title(tr("Add Color", "Adicionar cor"))
-            .activatable(true)
-            .build();
-        add.add_prefix(&gtk::Image::from_icon_name("list-add-symbolic"));
-        colors.add(&add);
-
-        let preview = KeyboardPreview::new(Layout::f75());
-        let shown = adw::PreferencesGroup::new();
-        shown.add(&preview);
-
-        let reason = adw::ActionRow::builder()
-            .title(tr("Not Available", "Indisponível"))
-            .subtitle(tr(
-                "The audio reaction was not tested on this keyboard's revision",
-                "A reação ao áudio não foi testada na revisão deste teclado",
-            ))
-            .activatable(false)
-            .build();
-        reason.add_prefix(&gtk::Image::from_icon_name("dialog-information-symbolic"));
-        let unsupported = adw::PreferencesGroup::builder().visible(false).build();
-        unsupported.add(&reason);
-
-        let page = adw::PreferencesPage::new();
-        page.add(&shown);
-        page.add(&unsupported);
-        page.add(&reaction);
-        page.add(&colors);
-
-        let page = Rc::new(Self {
-            page,
-            preview,
-            unsupported,
-            reaction,
-            mode,
-            effect,
-            microphone,
-            silence,
-            colors,
-            gradient_check,
-            other_check,
-            rows: RefCell::default(),
-            add,
-            preferences,
-            updating: Cell::default(),
-            still: Cell::default(),
-            live: Cell::default(),
-            supported: Cell::new(true),
-            accent: Cell::default(),
-            accent_seen: Cell::default(),
-        });
-        page.connect();
-        page.refresh();
-        page
+    /// Mostra as escolhas guardadas e passa a gravar as mudanças. Só uma vez.
+    pub fn set_preferences(&self, preferences: Preferences) {
+        if self.imp().preferences.set(preferences).is_ok() {
+            self.refresh();
+            self.connect_controls();
+        }
     }
 
-    fn connect(self: &Rc<Self>) {
-        let weak = Rc::downgrade(self);
-        self.mode.connect_selected_notify(move |row| {
-            if let Some(page) = weak.upgrade()
-                && !page.updating.get()
-                && let Some(activation) = ACTIVATIONS.get(row.selected() as usize)
-            {
-                page.preferences.set_activation(*activation);
-                page.refresh();
-            }
-        });
+    fn preferences(&self) -> &Preferences {
+        let preferences = self.imp().preferences.get();
+        preferences.expect("definidas ao criar a janela")
+    }
 
-        let weak = Rc::downgrade(self);
-        self.effect.connect_selected_notify(move |row| {
-            if let Some(page) = weak.upgrade()
-                && !page.updating.get()
-                && let Some(effect) = ReactionEffect::ALL.get(row.selected() as usize)
-            {
-                page.preferences.set_reaction_effect(*effect);
-                page.refresh();
-            }
-        });
-
-        let weak = Rc::downgrade(self);
-        self.silence.connect_value_notify(move |row| {
-            if let Some(page) = weak.upgrade()
-                && !page.updating.get()
-            {
-                page.preferences
-                    .set_silence_seconds(row.value().round() as u32);
-            }
-        });
-
-        let weak = Rc::downgrade(self);
-        self.colors.connect_chosen(move |choice| {
-            if let Some(page) = weak.upgrade() {
-                match choice {
-                    ColorChoice::System(true) => {
-                        page.preferences.set_source_kind(SourceKind::System);
-                    }
-                    // Sem a cor do sistema, volta a valer a cor escolhida.
-                    ColorChoice::System(false) => {
-                        page.choose_color(page.preferences.reaction_choices().color);
-                    }
-                    ColorChoice::Color(color) => page.choose_color(Some(color)),
-                    ColorChoice::Multicolor => {
-                        page.preferences.set_source_kind(SourceKind::Multicolor);
-                    }
-                }
-                page.refresh();
-            }
-        });
-
-        let weak = Rc::downgrade(self);
-        self.gradient_check.connect_active_notify(move |check| {
-            if let Some(page) = weak.upgrade()
-                && !page.updating.get()
-                && check.is_active()
-            {
-                // A primeira escolha já começa com cores, para a reação mudar na hora.
-                if page.preferences.reaction_choices().colors.len() < MIN_COLORS {
-                    page.preferences.set_reaction_colors(&DEFAULT_GRADIENT);
-                }
-                page.preferences.set_source_kind(SourceKind::Gradient);
-                page.refresh();
-            }
-        });
-
-        let weak = Rc::downgrade(self);
-        self.add.connect_activated(move |_| {
-            if let Some(page) = weak.upgrade() {
-                let mut colors = page.preferences.reaction_choices().colors;
-                if colors.len() < MAX_COLORS {
-                    // Repete a última, para o usuário só trocar a que acabou de surgir.
-                    colors.push(colors.last().copied().unwrap_or(DEFAULT_COLOR));
-                    page.preferences.set_reaction_colors(&colors);
-                    page.refresh();
+    fn connect_controls(&self) {
+        let imp = self.imp();
+        imp.mode_row.connect_selected_notify(glib::clone!(
+            #[weak(rename_to = page)]
+            self,
+            move |row| {
+                if let Some(activation) = ACTIVATIONS.get(row.selected() as usize) {
+                    page.change(|preferences| preferences.set_activation(*activation));
                 }
             }
+        ));
+        imp.effect_row.connect_selected_notify(glib::clone!(
+            #[weak(rename_to = page)]
+            self,
+            move |row| {
+                if let Some(effect) = ReactionEffect::ALL.get(row.selected() as usize) {
+                    page.change(|preferences| preferences.set_reaction_effect(*effect));
+                }
+            }
+        ));
+        imp.silence_row.connect_value_notify(glib::clone!(
+            #[weak(rename_to = page)]
+            self,
+            move |row| {
+                if !page.imp().updating.get() {
+                    page.preferences()
+                        .set_silence_seconds(row.value().round() as u32);
+                }
+            }
+        ));
+        imp.color_section.connect_chosen(glib::clone!(
+            #[weak(rename_to = page)]
+            self,
+            move |choice| page.change(|preferences| choose(preferences, choice))
+        ));
+        imp.gradient_check.connect_active_notify(glib::clone!(
+            #[weak(rename_to = page)]
+            self,
+            move |check| {
+                if check.is_active() {
+                    page.change(|preferences| {
+                        // A primeira escolha já começa com cores, para a reação mudar
+                        // na hora.
+                        if preferences.reaction_choices().colors.len() < MIN_COLORS {
+                            preferences.set_reaction_colors(&DEFAULT_GRADIENT);
+                        }
+                        preferences.set_source_kind(SourceKind::Gradient);
+                    });
+                }
+            }
+        ));
+        imp.add_row.connect_activated(glib::clone!(
+            #[weak(rename_to = page)]
+            self,
+            move |_| {
+                page.change_colors(|colors| {
+                    if colors.len() < MAX_COLORS {
+                        // Repete a última, para o usuário só trocar a que surgiu.
+                        colors.push(colors.last().copied().unwrap_or(DEFAULT_COLOR));
+                    }
+                });
+            }
+        ));
+    }
+
+    /// Grava uma mudança do usuário e mostra o resultado.
+    fn change(&self, change: impl FnOnce(&Preferences)) {
+        if !self.imp().updating.get() {
+            change(self.preferences());
+            self.refresh();
+        }
+    }
+
+    fn change_colors(&self, change: impl FnOnce(&mut Vec<Rgb>)) {
+        self.change(|preferences| {
+            let mut colors = preferences.reaction_choices().colors;
+            change(&mut colors);
+            preferences.set_reaction_colors(&colors);
         });
     }
 
     /// Em uma revisão em que a reação não foi testada, as escolhas ficam guardadas,
     /// mas não podem ser mudadas.
-    pub fn set_supported(self: &Rc<Self>, supported: bool) {
-        if self.supported.replace(supported) != supported {
-            self.unsupported.set_visible(!supported);
-            self.reaction.set_sensitive(supported);
-            self.colors.set_sensitive(supported);
+    pub fn set_supported(&self, supported: bool) {
+        let imp = self.imp();
+        if imp.unsupported.replace(!supported) == supported {
+            imp.unsupported_group.set_visible(!supported);
+            imp.reaction_group.set_sensitive(supported);
+            imp.color_section.set_sensitive(supported);
             self.refresh();
         }
     }
 
     /// Sem uma cor do sistema, a opção fica desativada e explica o motivo. Ela
     /// continua ligada se for a escolha guardada, porque será retomada.
-    pub fn set_accent(self: &Rc<Self>, accent: Accent) {
-        self.accent.set(accent);
+    pub fn set_accent(&self, accent: Accent) {
+        let imp = self.imp();
+        imp.accent.set(accent);
         if accent.color().is_some() {
-            self.accent_seen.set(true);
+            imp.accent_seen.set(true);
         }
         self.refresh();
     }
@@ -297,10 +243,11 @@ impl ReactionPage {
     /// A cor única em uso, para marcar na grade. Com a cor do sistema, só há uma
     /// se ele nunca informou a dele: a reserva, como na reação.
     fn single_color(&self, choices: &ReactionChoices) -> Option<Rgb> {
+        let imp = self.imp();
         match choices.source {
             SourceKind::Custom => choices.color,
             SourceKind::System
-                if !self.accent_seen.get() && self.accent.get() != Accent::Checking =>
+                if !imp.accent_seen.get() && imp.accent.get() != Accent::Checking =>
             {
                 Some(choices.color.unwrap_or(DEFAULT_COLOR))
             }
@@ -309,84 +256,81 @@ impl ReactionPage {
     }
 
     pub fn is_supported(&self) -> bool {
-        self.supported.get()
-    }
-
-    /// Uma cor só, que deixa de seguir a do sistema. Sem uma cor, a padrão.
-    fn choose_color(&self, color: Option<Rgb>) {
-        self.preferences
-            .set_reaction_color(color.unwrap_or(DEFAULT_COLOR));
-        self.preferences.set_source_kind(SourceKind::Custom);
+        !self.imp().unsupported.get()
     }
 
     /// Mostra as escolhas guardadas, que também podem ter mudado por fora.
-    pub fn refresh(self: &Rc<Self>) {
-        let choices = self.preferences.reaction_choices();
-        self.updating.set(true);
+    pub fn refresh(&self) {
+        let imp = self.imp();
+        let choices = self.preferences().reaction_choices();
+        imp.updating.set(true);
         let index = |found: Option<usize>| found.unwrap_or(0) as u32;
-        self.mode.set_selected(index(
+        imp.mode_row.set_selected(index(
             ACTIVATIONS
                 .iter()
                 .position(|activation| *activation == choices.activation),
         ));
-        self.effect.set_selected(index(
+        imp.effect_row.set_selected(index(
             ReactionEffect::ALL
                 .iter()
                 .position(|effect| *effect == choices.effect),
         ));
-        self.effect.set_subtitle(effect_description(choices.effect));
-        self.microphone
-            .set_visible(choices.activation.is_enabled() && self.supported.get());
-        self.silence
+        imp.effect_row
+            .set_subtitle(effect_description(choices.effect));
+        imp.microphone_row
+            .set_visible(choices.activation.is_enabled() && !imp.unsupported.get());
+        imp.silence_row
             .set_visible(choices.activation == Activation::Media);
-        self.silence.set_value(f64::from(choices.silence_seconds));
-        self.colors
+        imp.silence_row
+            .set_value(f64::from(choices.silence_seconds));
+        imp.color_section
             .show_system(choices.source == SourceKind::System);
-        self.colors.set_accent(self.accent.get());
-        self.colors.show_color(
+        imp.color_section.set_accent(imp.accent.get());
+        imp.color_section.show_color(
             self.single_color(&choices),
             choices.source == SourceKind::Multicolor,
         );
-        self.colors
+        imp.color_section
             .show_custom(choices.color.unwrap_or(DEFAULT_COLOR));
         if choices.source == SourceKind::Gradient {
-            self.gradient_check.set_active(true);
+            imp.gradient_check.set_active(true);
         } else {
-            self.other_check.set_active(true);
+            imp.other_check.set_active(true);
         }
         self.show_colors(&choices);
-        self.updating.set(false);
+        imp.updating.set(false);
     }
 
     /// Uma linha por cor do gradiente. Só recria as linhas quando o número muda,
     /// para não destruir o seletor que acabou de avisar a mudança.
-    fn show_colors(self: &Rc<Self>, choices: &ReactionChoices) {
+    fn show_colors(&self, choices: &ReactionChoices) {
+        let imp = self.imp();
         let gradient = choices.source == SourceKind::Gradient;
-        if self.rows.borrow().len() != choices.colors.len() {
-            for old in self.rows.take() {
-                self.colors.remove(&old.row);
+        if imp.rows.borrow().len() != choices.colors.len() {
+            for old in imp.rows.take() {
+                imp.color_section.remove(&old.row);
             }
-            self.colors.remove(&self.add);
+            imp.color_section.remove(&*imp.add_row);
             let rows: Vec<ColorRow> = (0..choices.colors.len())
                 .map(|index| self.color_row(index))
                 .collect();
             for row in &rows {
-                self.colors.add(&row.row);
+                imp.color_section.add(&row.row);
             }
-            self.colors.add(&self.add);
-            self.rows.replace(rows);
+            imp.color_section.add(&*imp.add_row);
+            imp.rows.replace(rows);
         }
         let removable = choices.colors.len() > MIN_COLORS;
-        for (row, color) in self.rows.borrow().iter().zip(&choices.colors) {
+        for (row, color) in imp.rows.borrow().iter().zip(&choices.colors) {
             row.row.set_visible(gradient);
             row.button.set_rgba(&to_rgba(*color));
             row.remove.set_sensitive(removable);
         }
-        self.add.set_visible(gradient);
-        self.add.set_sensitive(choices.colors.len() < MAX_COLORS);
+        imp.add_row.set_visible(gradient);
+        imp.add_row.set_sensitive(choices.colors.len() < MAX_COLORS);
     }
 
-    fn color_row(self: &Rc<Self>, index: usize) -> ColorRow {
+    fn color_row(&self, index: usize) -> ColorRow {
         let title = format!("{} {}", tr("Color", "Cor"), index + 1);
         let button = color_button();
         let remove = gtk::Button::builder()
@@ -408,29 +352,28 @@ impl ReactionPage {
         row.add_suffix(&button);
         row.add_suffix(&remove);
 
-        let weak = Rc::downgrade(self);
-        button.connect_rgba_notify(move |button| {
-            if let Some(page) = weak.upgrade()
-                && !page.updating.get()
-            {
-                let mut colors = page.preferences.reaction_choices().colors;
-                if let Some(slot) = colors.get_mut(index) {
-                    *slot = from_rgba(&button.rgba());
-                    page.preferences.set_reaction_colors(&colors);
-                }
+        button.connect_rgba_notify(glib::clone!(
+            #[weak(rename_to = page)]
+            self,
+            move |button| {
+                page.change_colors(|colors| {
+                    if let Some(slot) = colors.get_mut(index) {
+                        *slot = from_rgba(&button.rgba());
+                    }
+                });
             }
-        });
-        let weak = Rc::downgrade(self);
-        remove.connect_clicked(move |_| {
-            if let Some(page) = weak.upgrade() {
-                let mut colors = page.preferences.reaction_choices().colors;
-                if colors.len() > MIN_COLORS && index < colors.len() {
-                    colors.remove(index);
-                    page.preferences.set_reaction_colors(&colors);
-                    page.refresh();
-                }
+        ));
+        remove.connect_clicked(glib::clone!(
+            #[weak(rename_to = page)]
+            self,
+            move |_| {
+                page.change_colors(|colors| {
+                    if colors.len() > MIN_COLORS && index < colors.len() {
+                        colors.remove(index);
+                    }
+                });
             }
-        });
+        ));
         ColorRow {
             row,
             button,
@@ -440,24 +383,45 @@ impl ReactionPage {
 
     /// Estado do teclado sem a reação, como mostrado na aba da iluminação.
     pub fn set_still(&self, lighting: Lighting) {
-        self.still.set(Some(lighting));
-        if !self.live.get() {
-            self.preview.set_scene(StaticScene::new(lighting));
+        let imp = self.imp();
+        imp.still.set(Some(lighting));
+        if !imp.live.get() {
+            imp.preview.set_scene(StaticScene::new(lighting));
         }
     }
 
     /// Quadro da reação no teclado agora, ou `None` quando ela parou.
     pub fn show_live(&self, frame: Option<Frame>) {
-        self.live.set(frame.is_some());
+        let imp = self.imp();
+        imp.live.set(frame.is_some());
         match frame {
-            Some(frame) => self.preview.show_live(frame),
+            Some(frame) => imp.preview.show_live(frame),
             None => {
-                if let Some(lighting) = self.still.get() {
-                    self.preview.set_scene(StaticScene::new(lighting));
+                if let Some(lighting) = imp.still.get() {
+                    imp.preview.set_scene(StaticScene::new(lighting));
                 }
             }
         }
     }
+}
+
+/// Uma cor à mão deixa de seguir a do sistema. Sem uma cor, vale a padrão.
+fn choose(preferences: &Preferences, choice: ColorChoice) {
+    let color = match choice {
+        ColorChoice::System(true) => {
+            preferences.set_source_kind(SourceKind::System);
+            return;
+        }
+        ColorChoice::Multicolor => {
+            preferences.set_source_kind(SourceKind::Multicolor);
+            return;
+        }
+        // Sem a cor do sistema, volta a valer a cor escolhida.
+        ColorChoice::System(false) => preferences.reaction_choices().color,
+        ColorChoice::Color(color) => Some(color),
+    };
+    preferences.set_reaction_color(color.unwrap_or(DEFAULT_COLOR));
+    preferences.set_source_kind(SourceKind::Custom);
 }
 
 fn effect_name(effect: ReactionEffect) -> &'static str {
@@ -509,17 +473,16 @@ pub mod tests {
     const RED: Rgb = Rgb::new(0xff, 0, 0);
     const GREEN: Rgb = Rgb::new(0, 0xff, 0);
 
-    fn open() -> (Rc<ReactionPage>, Preferences, gtk::gio::Settings) {
+    fn open() -> (ReactionPage, Preferences, gtk::gio::Settings) {
         let (preferences, settings) = crate::settings::tests::in_memory();
-        (
-            ReactionPage::new(preferences.clone()),
-            preferences,
-            settings,
-        )
+        let page = ReactionPage::default();
+        page.set_preferences(preferences.clone());
+        (page, preferences, settings)
     }
 
     fn visible_colors(page: &ReactionPage) -> usize {
-        page.rows
+        page.imp()
+            .rows
             .borrow()
             .iter()
             .filter(|row| row.row.is_visible())
@@ -530,49 +493,54 @@ pub mod tests {
     pub fn check_reaction() {
         // Começa desligada, sem aviso de microfone e sem o tempo de silêncio.
         let (page, preferences, settings) = open();
-        assert_eq!(page.mode.selected(), 0);
-        assert!(!page.microphone.is_visible());
-        assert!(!page.silence.is_visible());
+        assert_eq!(page.imp().mode_row.selected(), 0);
+        assert!(!page.imp().microphone_row.is_visible());
+        assert!(!page.imp().silence_row.is_visible());
         assert!(
-            page.colors.system_row().is_active(),
+            page.imp().color_section.system_row().is_active(),
             "começa na cor do sistema"
         );
-        assert!(page.colors.offers_multicolor());
+        assert!(page.imp().color_section.offers_multicolor());
         assert_eq!(visible_colors(&page), 0);
-        assert!(!page.add.is_visible());
+        assert!(!page.imp().add_row.is_visible());
 
         // Escolher o modo grava na hora e avisa do ícone de microfone.
-        page.mode.set_selected(1);
+        page.imp().mode_row.set_selected(1);
         assert_eq!(preferences.reaction().activation, Activation::Always);
-        assert!(page.microphone.is_visible());
-        assert!(!page.silence.is_visible());
-        page.mode.set_selected(2);
+        assert!(page.imp().microphone_row.is_visible());
+        assert!(!page.imp().silence_row.is_visible());
+        page.imp().mode_row.set_selected(2);
         assert_eq!(preferences.reaction().activation, Activation::Media);
-        assert!(page.silence.is_visible());
+        assert!(page.imp().silence_row.is_visible());
         // Sem suporte na revisão, nada pode ser mudado, e a escolha é mantida.
         page.set_supported(false);
-        assert!(page.unsupported.is_visible() && !page.microphone.is_visible());
-        assert!(!page.mode.is_sensitive() && !page.colors.system_row().is_sensitive());
+        assert!(
+            page.imp().unsupported_group.is_visible() && !page.imp().microphone_row.is_visible()
+        );
+        assert!(
+            !page.imp().mode_row.is_sensitive()
+                && !page.imp().color_section.system_row().is_sensitive()
+        );
         assert_eq!(preferences.reaction().activation, Activation::Media);
         page.set_supported(true);
-        assert!(!page.unsupported.is_visible() && page.mode.is_sensitive());
+        assert!(!page.imp().unsupported_group.is_visible() && page.imp().mode_row.is_sensitive());
 
-        page.silence.set_value(30.0);
+        page.imp().silence_row.set_value(30.0);
         assert_eq!(preferences.reaction_choices().silence_seconds, 30);
 
         // O efeito começa no pulso e grava na hora, com a descrição do escolhido.
-        assert_eq!(page.effect.selected(), 0);
-        page.effect.set_selected(4);
+        assert_eq!(page.imp().effect_row.selected(), 0);
+        page.imp().effect_row.set_selected(4);
         assert_eq!(preferences.reaction().effect, ReactionEffect::Waves);
         assert_eq!(
-            page.effect.subtitle().as_deref(),
+            page.imp().effect_row.subtitle().as_deref(),
             Some(effect_description(ReactionEffect::Waves))
         );
 
         // Sem a cor do sistema, a opção explica o motivo e a grade marca a reserva.
-        let marked = |page: &ReactionPage| page.colors.marked();
+        let marked = |page: &ReactionPage| page.imp().color_section.marked();
         assert!(
-            !page.colors.system_row().is_sensitive(),
+            !page.imp().color_section.system_row().is_sensitive(),
             "ainda consultando"
         );
         assert_eq!(marked(&page), []);
@@ -580,9 +548,10 @@ pub mod tests {
         for accent in [Accent::NoPortal, Accent::Unsupported, Accent::Unset] {
             page.set_accent(accent);
             assert!(
-                page.colors.system_row().is_active() && !page.colors.system_row().is_sensitive()
+                page.imp().color_section.system_row().is_active()
+                    && !page.imp().color_section.system_row().is_sensitive()
             );
-            reasons.push(page.colors.system_row().subtitle().unwrap());
+            reasons.push(page.imp().color_section.system_row().subtitle().unwrap());
             assert_eq!(marked(&page), [DEFAULT_COLOR]);
             assert_eq!(preferences.reaction().fallback, DEFAULT_COLOR);
         }
@@ -596,10 +565,16 @@ pub mod tests {
 
         // Com a cor, a opção é liberada; se ela sumir, a reação mantém a última.
         page.set_accent(Accent::Available(RED));
-        assert!(page.colors.system_row().is_active() && page.colors.system_row().is_sensitive());
+        assert!(
+            page.imp().color_section.system_row().is_active()
+                && page.imp().color_section.system_row().is_sensitive()
+        );
         assert_eq!(marked(&page), []);
         page.set_accent(Accent::Unset);
-        assert!(page.colors.system_row().is_active() && !page.colors.system_row().is_sensitive());
+        assert!(
+            page.imp().color_section.system_row().is_active()
+                && !page.imp().color_section.system_row().is_sensitive()
+        );
         assert_eq!(marked(&page), []);
         assert_eq!(
             preferences.reaction().source,
@@ -608,56 +583,63 @@ pub mod tests {
         page.set_accent(Accent::Available(RED));
 
         // Uma cor da grade deixa de seguir a do sistema, como na iluminação.
-        let red_button = page.colors.preset(0);
+        let red_button = page.imp().color_section.preset(0);
         red_button.emit_clicked();
         assert_eq!(
             preferences.reaction().source,
             gf75_core::ColorSource::Custom(RED)
         );
-        assert!(!page.colors.system_row().is_active());
+        assert!(!page.imp().color_section.system_row().is_active());
         assert!(red_button.is_active());
-        assert_eq!(from_rgba(&page.colors.custom_button().rgba()), RED);
+        assert_eq!(
+            from_rgba(&page.imp().color_section.custom_button().rgba()),
+            RED
+        );
 
         // O multicolorido é o do teclado.
-        page.colors.multicolor_button().emit_clicked();
+        page.imp().color_section.multicolor_button().emit_clicked();
         assert_eq!(
             preferences.reaction().source,
             gf75_core::ColorSource::Rainbow
         );
-        assert!(page.colors.multicolor_button().is_active());
+        assert!(page.imp().color_section.multicolor_button().is_active());
         assert!(!red_button.is_active());
 
         // Outra cor, fora da grade: nenhuma da grade fica marcada.
         let other = Rgb::new(0x12, 0x34, 0x56);
-        page.colors.custom_button().set_rgba(&to_rgba(other));
+        page.imp()
+            .color_section
+            .custom_button()
+            .set_rgba(&to_rgba(other));
         assert_eq!(
             preferences.reaction().source,
             gf75_core::ColorSource::Custom(other)
         );
         assert_eq!(marked(&page), []);
-        assert!(!page.colors.multicolor_button().is_active());
+        assert!(!page.imp().color_section.multicolor_button().is_active());
 
         // Voltar à cor do sistema e sair dela mantém a cor escolhida.
-        page.colors.system_row().set_active(true);
+        page.imp().color_section.system_row().set_active(true);
         assert_eq!(
             preferences.reaction().source,
             gf75_core::ColorSource::System
         );
-        page.colors.system_row().set_active(false);
+        page.imp().color_section.system_row().set_active(false);
         assert_eq!(
             preferences.reaction().source,
             gf75_core::ColorSource::Custom(other)
         );
 
         // Várias cores começa com duas, que não podem ser removidas.
-        assert!(!page.gradient_check.is_active());
-        page.gradient_check.set_active(true);
-        assert!(page.gradient_check.is_active());
-        assert!(!page.colors.system_row().is_active());
+        assert!(!page.imp().gradient_check.is_active());
+        page.imp().gradient_check.set_active(true);
+        assert!(page.imp().gradient_check.is_active());
+        assert!(!page.imp().color_section.system_row().is_active());
         assert_eq!(preferences.reaction_choices().colors, DEFAULT_GRADIENT);
         assert_eq!(visible_colors(&page), 2);
         assert!(
-            page.rows
+            page.imp()
+                .rows
                 .borrow()
                 .iter()
                 .all(|row| !row.remove.is_sensitive())
@@ -665,14 +647,14 @@ pub mod tests {
 
         // Outra cor o desmarca, e voltar a ele mantém as cores.
         red_button.emit_clicked();
-        assert!(!page.gradient_check.is_active() && red_button.is_active());
+        assert!(!page.imp().gradient_check.is_active() && red_button.is_active());
         assert_eq!(visible_colors(&page), 0);
-        page.gradient_check.set_active(true);
+        page.imp().gradient_check.set_active(true);
         assert!(!red_button.is_active());
         assert_eq!(visible_colors(&page), 2);
 
         // Adicionar repete a última cor, até o limite.
-        page.add.emit_by_name::<()>("activated", &[]);
+        page.imp().add_row.emit_by_name::<()>("activated", &[]);
         assert_eq!(
             preferences.reaction_choices().colors,
             [
@@ -682,26 +664,27 @@ pub mod tests {
             ]
         );
         assert!(
-            page.rows
+            page.imp()
+                .rows
                 .borrow()
                 .iter()
                 .all(|row| row.remove.is_sensitive())
         );
-        page.rows.borrow()[2].button.set_rgba(&to_rgba(GREEN));
+        page.imp().rows.borrow()[2].button.set_rgba(&to_rgba(GREEN));
         assert_eq!(preferences.reaction_choices().colors[2], GREEN);
         for _ in 0..10 {
-            page.add.emit_by_name::<()>("activated", &[]);
+            page.imp().add_row.emit_by_name::<()>("activated", &[]);
         }
         assert_eq!(preferences.reaction_choices().colors.len(), MAX_COLORS);
-        assert!(!page.add.is_sensitive());
+        assert!(!page.imp().add_row.is_sensitive());
 
         // Remover tira a cor certa.
-        let second = page.rows.borrow()[1].remove.clone();
+        let second = page.imp().rows.borrow()[1].remove.clone();
         second.emit_clicked();
         let colors = preferences.reaction_choices().colors;
         assert_eq!(colors.len(), MAX_COLORS - 1);
         assert_eq!((colors[0], colors[1]), (DEFAULT_GRADIENT[0], GREEN));
-        assert!(page.add.is_sensitive());
+        assert!(page.imp().add_row.is_sensitive());
 
         // Mudanças por fora, como pelo `gsettings`, aparecem ao atualizar.
         settings.set_string("audio-reaction", "off").unwrap();
@@ -709,14 +692,14 @@ pub mod tests {
             .set_strv("audio-colors", ["#00ff00", "#ff0000"])
             .unwrap();
         page.refresh();
-        assert_eq!(page.mode.selected(), 0);
+        assert_eq!(page.imp().mode_row.selected(), 0);
         assert_eq!(visible_colors(&page), 2);
-        assert_eq!(from_rgba(&page.rows.borrow()[0].button.rgba()), GREEN);
+        assert_eq!(from_rgba(&page.imp().rows.borrow()[0].button.rgba()), GREEN);
 
         // A prévia mostra o quadro da reação e, quando ela para, o teclado.
         let lighting = crate::keyboard_preview::tests::lighting(Mode::Fixed, Some(RED), 9);
         page.set_still(lighting);
-        let still = page.preview.current_frame().expect("quadro parado");
+        let still = page.imp().preview.current_frame().expect("quadro parado");
         assert!(still.leds.iter().all(|led| led.color == RED));
         let mut live = still.clone();
         live.leds.fill(Led {
@@ -725,12 +708,12 @@ pub mod tests {
         });
         live.accuracy = Accuracy::Exact;
         page.show_live(Some(live.clone()));
-        assert_eq!(page.preview.current_frame(), Some(live));
+        assert_eq!(page.imp().preview.current_frame(), Some(live));
         // O teclado mudou durante a reação: aparece só quando ela para.
         page.set_still(crate::keyboard_preview::tests::lighting(Mode::Off, None, 9));
-        assert!(page.live.get());
+        assert!(page.imp().live.get());
         page.show_live(None);
-        let back = page.preview.current_frame().expect("quadro parado");
+        let back = page.imp().preview.current_frame().expect("quadro parado");
         assert!(back.leds.iter().all(|led| !led.is_lit()));
     }
 }

@@ -1,0 +1,156 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<interface>
+  <requires lib="gtk" version="4.14"/>
+  <requires lib="libadwaita" version="1.5"/>
+  <template class="Gf75LightingPage" parent="AdwPreferencesPage">
+    <child>
+      <object class="AdwPreferencesGroup">
+        <child>
+          <object class="Gf75KeyboardPreview" id="preview"/>
+        </child>
+      </object>
+    </child>
+    <child>
+      <object class="AdwPreferencesGroup" id="reset_group">
+        <property name="visible">false</property>
+      </object>
+    </child>
+    <child>
+      <object class="AdwPreferencesGroup">
+        <child>
+          <object class="AdwActionRow" id="keyboard_row">
+            <property name="title">Aula F75</property>
+          </object>
+        </child>
+        <child>
+          <object class="AdwSwitchRow" id="power_row">
+            <property name="title" translatable="yes">Lighting</property>
+          </object>
+        </child>
+        <child>
+          <object class="AdwComboRow" id="effect_row">
+            <property name="title" translatable="yes">Effect</property>
+          </object>
+        </child>
+      </object>
+    </child>
+    <child>
+      <object class="Gf75ColorSection" id="color_section"/>
+    </child>
+    <child>
+      <object class="AdwPreferencesGroup">
+        <child>
+          <!-- O foco fica no controle, sem uma segunda parada na linha. -->
+          <object class="AdwActionRow" id="brightness_row">
+            <property name="title" translatable="yes">Brightness</property>
+            <property name="focusable">false</property>
+            <child type="suffix">
+              <!-- Uma marca em cada posição. O valor desenhado pelo próprio controle
+                   encosta no botão na posição máxima. A largura deixa espaço para o
+                   título inteiro em 360 px com texto a 150%. -->
+              <object class="GtkScale" id="brightness_scale">
+                <property name="adjustment">
+                  <object class="GtkAdjustment" id="brightness_adjustment">
+                    <property name="lower">1</property>
+                    <property name="upper">9</property>
+                    <property name="value">1</property>
+                    <property name="step-increment">1</property>
+                    <property name="page-increment">10</property>
+                  </object>
+                </property>
+                <property name="draw-value">false</property>
+                <property name="round-digits">0</property>
+                <property name="width-request">150</property>
+                <property name="hexpand">true</property>
+                <accessibility>
+                  <property name="label" translatable="yes">Brightness</property>
+                </accessibility>
+                <marks>
+                  <mark value="1" position="bottom"/>
+                  <mark value="2" position="bottom"/>
+                  <mark value="3" position="bottom"/>
+                  <mark value="4" position="bottom"/>
+                  <mark value="5" position="bottom"/>
+                  <mark value="6" position="bottom"/>
+                  <mark value="7" position="bottom"/>
+                  <mark value="8" position="bottom"/>
+                  <mark value="9" position="bottom"/>
+                </marks>
+              </object>
+            </child>
+            <child type="suffix">
+              <!-- O leitor de tela já diz o valor do controle. -->
+              <object class="GtkLabel">
+                <property name="width-chars">1</property>
+                <property name="accessible-role">presentation</property>
+                <binding name="label">
+                  <closure type="gchararray" function="format_level">
+                    <lookup name="value">brightness_adjustment</lookup>
+                  </closure>
+                </binding>
+                <style>
+                  <class name="numeric"/>
+                  <class name="dim-label"/>
+                </style>
+              </object>
+            </child>
+          </object>
+        </child>
+        <child>
+          <!-- O foco fica no controle, sem uma segunda parada na linha. -->
+          <object class="AdwActionRow" id="speed_row">
+            <property name="title" translatable="yes">Speed</property>
+            <property name="focusable">false</property>
+            <child type="suffix">
+              <!-- Uma marca em cada posição. O valor desenhado pelo próprio controle
+                   encosta no botão na posição máxima. A largura deixa espaço para o
+                   título inteiro em 360 px com texto a 150%. -->
+              <object class="GtkScale" id="speed_scale">
+                <property name="adjustment">
+                  <object class="GtkAdjustment" id="speed_adjustment">
+                    <property name="lower">1</property>
+                    <property name="upper">5</property>
+                    <property name="value">1</property>
+                    <property name="step-increment">1</property>
+                    <property name="page-increment">10</property>
+                  </object>
+                </property>
+                <property name="draw-value">false</property>
+                <property name="round-digits">0</property>
+                <property name="width-request">150</property>
+                <property name="hexpand">true</property>
+                <accessibility>
+                  <property name="label" translatable="yes">Speed</property>
+                </accessibility>
+                <marks>
+                  <mark value="1" position="bottom"/>
+                  <mark value="2" position="bottom"/>
+                  <mark value="3" position="bottom"/>
+                  <mark value="4" position="bottom"/>
+                  <mark value="5" position="bottom"/>
+                </marks>
+              </object>
+            </child>
+            <child type="suffix">
+              <!-- O leitor de tela já diz o valor do controle. -->
+              <object class="GtkLabel">
+                <property name="width-chars">1</property>
+                <property name="accessible-role">presentation</property>
+                <binding name="label">
+                  <closure type="gchararray" function="format_level">
+                    <lookup name="value">speed_adjustment</lookup>
+                  </closure>
+                </binding>
+                <style>
+                  <class name="numeric"/>
+                  <class name="dim-label"/>
+                </style>
+              </object>
+            </child>
+          </object>
+        </child>
+      </object>
+    </child>
+  </template>
+</interface>

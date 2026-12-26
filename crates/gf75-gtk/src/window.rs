@@ -5,6 +5,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use adw::prelude::*;
+use adw::subclass::prelude::*;
 use gf75_core::{
     Accent, AccentWatcher, Change, ColorSource, Error, Features, Frame, Revision, States,
     UpdateError, Updates,
@@ -51,8 +52,8 @@ thread_local! {
 
 struct Content {
     toasts: adw::ToastOverlay,
-    controls: Rc<LightingPage>,
-    reaction: Rc<ReactionPage>,
+    controls: LightingPage,
+    reaction: ReactionPage,
     /// Abas da iluminação, que espera o "Aplicar", e da reação ao áudio.
     stack: adw::ViewStack,
     lighting: adw::ViewStackPage,
@@ -116,21 +117,20 @@ impl Content {
             on_apply(change);
         });
         let on_click = apply.clone();
-        let controls = LightingPage::new(
-            preferences.sync(),
-            move |on| sync.set_sync(on),
-            move |change| on_click(change),
-        );
-        let reaction = ReactionPage::new(preferences.clone());
+        let controls = LightingPage::default();
+        controls.connect_sync(preferences.sync(), move |on| sync.set_sync(on));
+        controls.connect_apply(move |change| on_click(change));
+        let reaction = ReactionPage::default();
+        reaction.set_preferences(preferences.clone());
         let stack = adw::ViewStack::new();
         let lighting = stack.add_titled_with_icon(
-            &controls.page,
+            &controls,
             Some("lighting"),
             tr("Lighting", "Iluminação"),
             "keyboard-brightness-symbolic",
         );
         stack.add_titled_with_icon(
-            &reaction.page,
+            &reaction,
             Some("reaction"),
             tr("Audio Reaction", "Reação ao áudio"),
             "audio-speakers-symbolic",
@@ -204,7 +204,7 @@ impl Content {
         content
             .controls
             .connect_dirty(move |dirty| page.set_needs_attention(dirty));
-        let reaction = Rc::downgrade(&content.reaction);
+        let reaction = content.reaction.downgrade();
         content.controls.connect_still(move |lighting| {
             if let Some(reaction) = reaction.upgrade() {
                 reaction.set_still(lighting);
@@ -263,8 +263,7 @@ impl Content {
         ) {
             self.status.replace(status.clone());
             self.controls
-                .reset
-                .set_visible(matches!(status, Status::Failed(_)));
+                .show_reset(matches!(status, Status::Failed(_)));
         }
         self.show_status(status);
         if let Some(details) = self.details.borrow().as_ref() {
@@ -547,8 +546,8 @@ impl Content {
         title.append(&self.title);
         header.set_title_widget(Some(&title));
         let [start, end] = &self.top_actions;
-        start.append(&self.controls.discard);
-        end.append(&self.controls.apply);
+        start.append(&self.controls.imp().discard);
+        end.append(&self.controls.imp().apply);
         header.pack_start(start);
         header.pack_end(end);
         self.bottom_actions.append(&self.controls.bottom_bar());
@@ -928,8 +927,8 @@ pub fn build(app: &adw::Application, hidden: bool) -> adw::ApplicationWindow {
             content.check_updates(false);
         }
     });
-    let apply = content.controls.apply_action.clone();
-    let discard = content.controls.discard_action.clone();
+    let apply = content.controls.apply_action().clone();
+    let discard = content.controls.discard_action().clone();
     CONTENT.with(|slot| {
         let _ = slot.set(content);
     });
