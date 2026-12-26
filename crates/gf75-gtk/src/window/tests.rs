@@ -1064,7 +1064,7 @@ fn check_quit() {
     window.destroy();
 }
 
-fn wait(time: Duration) {
+pub fn wait(time: Duration) {
     let context = glib::MainContext::default();
     let start = Instant::now();
     while start.elapsed() < time {
@@ -1128,6 +1128,7 @@ fn verifica_a_interface() {
     });
     window.destroy();
     crate::about_dialog::tests::check_about();
+    crate::feedback::tests::check_feedback();
     crate::preferences_dialog::tests::check_dialog(|| wait(Duration::from_millis(100)));
 }
 

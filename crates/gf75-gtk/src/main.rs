@@ -3,6 +3,7 @@
 mod about_dialog;
 mod color_section;
 mod details_dialog;
+mod feedback;
 mod i18n;
 mod keyboard_preview;
 mod lighting_page;

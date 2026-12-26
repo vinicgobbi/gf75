@@ -7,6 +7,7 @@ use adw::subclass::prelude::*;
 use gf75_core::{Block, Channel, Release, Span, Updates, Version};
 use gtk::glib;
 
+use crate::feedback::open_link;
 use crate::i18n::{tr, tr_with};
 
 mod imp {
@@ -124,10 +125,7 @@ fn section(release: &Release) -> gtk::Box {
         .valign(gtk::Align::Center)
         .build();
     let url = release.url.clone();
-    open.connect_clicked(move |button| {
-        let window = button.root().and_downcast::<gtk::Window>();
-        gtk::UriLauncher::new(&url).launch(window.as_ref(), gtk::gio::Cancellable::NONE, |_| {});
-    });
+    open.connect_clicked(move |button| open_from(button, &url));
 
     let top = gtk::Box::new(gtk::Orientation::Horizontal, 12);
     top.append(&heading);
@@ -143,6 +141,16 @@ fn section(release: &Release) -> gtk::Box {
         section.append(&show(block));
     }
     section
+}
+
+/// Abre um link de dentro da janela, que também mostra a falha.
+fn open_from(widget: &impl IsA<gtk::Widget>, url: &str) {
+    let toasts = widget
+        .ancestor(adw::ToastOverlay::static_type())
+        .and_downcast::<adw::ToastOverlay>();
+    if let Some(toasts) = toasts {
+        open_link(&toasts, url);
+    }
 }
 
 /// A data no formato do idioma do sistema.
@@ -189,14 +197,19 @@ fn show(block: &Block) -> gtk::Widget {
 }
 
 fn paragraph(markup: &str) -> gtk::Label {
-    gtk::Label::builder()
+    let label = gtk::Label::builder()
         .label(markup)
         .use_markup(true)
         .wrap(true)
         .wrap_mode(gtk::pango::WrapMode::WordChar)
         .xalign(0.0)
         .hexpand(true)
-        .build()
+        .build();
+    label.connect_activate_link(|label, url| {
+        open_from(label, url);
+        glib::Propagation::Stop
+    });
+    label
 }
 
 /// Marcação do Pango, com o texto sempre escapado.

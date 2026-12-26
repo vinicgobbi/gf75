@@ -9,6 +9,7 @@ use adw::subclass::prelude::*;
 use gf75_core::{Error, KnobMode, Revision, States, System};
 use gtk::glib;
 
+use crate::feedback::show_toast;
 use crate::i18n::{describe, describe_mismatch, mark, tr, tr_with};
 use crate::update;
 use crate::worker::Status;
@@ -236,7 +237,7 @@ mod imp {
         fn copy(&self) {
             let dialog = self.obj();
             dialog.clipboard().set_text(&self.report.borrow());
-            self.toasts.add_toast(adw::Toast::new(tr("Copied")));
+            show_toast(&*self.toasts, tr("Copied"));
         }
     }
 }
@@ -254,6 +255,11 @@ impl Default for DetailsDialog {
 }
 
 impl DetailsDialog {
+    /// Onde aparecem os avisos desta janela.
+    pub fn toasts(&self) -> &adw::ToastOverlay {
+        &self.imp().toasts
+    }
+
     /// Com a reação ao áudio nos LEDs, o teclado não é lido.
     pub fn set_reacting(&self, reacting: bool) {
         let refresh = &self.imp().refresh_button;

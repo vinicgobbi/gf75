@@ -9,6 +9,7 @@ use adw::prelude::*;
 use adw::subclass::prelude::*;
 use gtk::glib;
 
+use crate::feedback::{ToastPlace, show_toast};
 use crate::session::{self, Request};
 use crate::settings::Preferences;
 use crate::update;
@@ -94,6 +95,12 @@ impl PreferencesDialog {
     }
 }
 
+impl ToastPlace for PreferencesDialog {
+    fn add(&self, toast: adw::Toast) {
+        self.add_toast(toast);
+    }
+}
+
 /// Só guarda a escolha se o sistema aceitar. Senão, desfaz e explica.
 fn connect(
     row: &adw::SwitchRow,
@@ -125,9 +132,7 @@ fn connect(
                     row.set_active(!on);
                     reverting.set(false);
                     if let Some(dialog) = dialog.upgrade() {
-                        let toast = adw::Toast::new(&message);
-                        toast.set_use_markup(false);
-                        dialog.add_toast(toast);
+                        show_toast(&dialog, &message);
                     }
                 }
             }

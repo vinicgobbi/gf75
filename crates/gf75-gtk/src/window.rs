@@ -17,6 +17,7 @@ use gtk::{gio, glib};
 
 use crate::about_dialog::about_dialog;
 use crate::details_dialog::{DetailsDialog, REPORT};
+use crate::feedback::{open_link, show_toast, show_urgent_toast};
 use crate::i18n::{apply_failure, read_failure, tr, tr_with};
 use crate::lighting_page::LightingPage;
 use crate::news_dialog::NewsDialog;
@@ -288,11 +289,13 @@ impl Window {
 
     /// Abre uma parte da página do projeto.
     fn open_help(&self, part: &str) {
-        gtk::UriLauncher::new(&format!("{HELP}{part}")).launch(
-            Some(self),
-            gio::Cancellable::NONE,
-            |_| {},
-        );
+        let imp = self.imp();
+        let url = format!("{HELP}{part}");
+        // Os detalhes cobrem os avisos da janela.
+        match &*imp.details.borrow() {
+            Some(details) => open_link(details.toasts(), &url),
+            None => open_link(&imp.toasts, &url),
+        }
     }
 
     /// Se há uma gravação pendente ou em andamento.
@@ -423,10 +426,8 @@ impl Window {
             }
             Status::Revision(_) | Status::States(_) => {}
             Status::ApplyFailed(error) => {
-                let toast = adw::Toast::new(apply_failure(error));
                 // Aparece mesmo com o aviso da última escolha ainda aberto.
-                toast.set_priority(adw::ToastPriority::High);
-                imp.toasts.add_toast(toast);
+                show_urgent_toast(&*imp.toasts, apply_failure(error));
             }
             other => {
                 if matches!(
@@ -504,7 +505,10 @@ impl Window {
         if !imp.toasts.is_mapped() || !imp.loss_due.replace(false) || !self.follows_system() {
             return;
         }
-        let toast = adw::Toast::new(tr("System color unavailable. The last color was kept."));
+        let toast = show_toast(
+            &*imp.toasts,
+            tr("System color unavailable. The last color was kept."),
+        );
         toast.connect_dismissed(glib::clone!(
             #[weak(rename_to = window)]
             self,
@@ -512,8 +516,7 @@ impl Window {
                 window.imp().loss.take();
             }
         ));
-        imp.loss.replace(Some(toast.clone()));
-        imp.toasts.add_toast(toast);
+        imp.loss.replace(Some(toast));
     }
 
     /// Se a iluminação ou a reação ao áudio em uso segue a cor do sistema.
@@ -580,12 +583,11 @@ impl Window {
     }
 
     fn warn_writing(&self) {
-        let toast = adw::Toast::new(tr(
-            "Writing to the keyboard. Wait for it to finish before quitting.",
-        ));
-        toast.set_priority(adw::ToastPriority::High);
         self.present();
-        self.imp().toasts.add_toast(toast);
+        show_urgent_toast(
+            &*self.imp().toasts,
+            tr("Writing to the keyboard. Wait for it to finish before quitting."),
+        );
     }
 
     fn dismiss_offer(&self) {
@@ -725,10 +727,7 @@ impl Window {
     }
 
     fn toast(&self, title: &str) -> adw::Toast {
-        let toast = adw::Toast::new(title);
-        toast.set_use_markup(false);
-        self.imp().toasts.add_toast(toast.clone());
-        toast
+        show_toast(&*self.imp().toasts, title)
     }
 
     /// Abre a janela de novidades. Devolve `false` se não há versão nova.
@@ -911,4 +910,4 @@ pub fn add_quit(app: &adw::Application) {
 }
 
 #[cfg(test)]
-mod tests;
+pub mod tests;

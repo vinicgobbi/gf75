@@ -227,6 +227,10 @@ msgstr "Pausado durante a reação ao áudio"
 msgid "Refresh"
 msgstr "Atualizar"
 
+#: crates/gf75-gtk/src/feedback.rs
+msgid "Could not open the link in the browser"
+msgstr "Não foi possível abrir o link no navegador"
+
 #: crates/gf75-gtk/src/i18n.rs
 msgid "More than one keyboard found. Leave only one connected."
 msgstr "Mais de um teclado encontrado. Deixe só um conectado."
