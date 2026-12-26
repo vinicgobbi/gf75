@@ -1,0 +1,110 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Textos dos templates em crates/gf75-gtk/resources. Os do código ainda estão em
+# pares na função `tr`, até a migração para o gettext (issue #85).
+msgid ""
+msgstr ""
+"Language: pt_BR\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+msgid "Preferences"
+msgstr "Preferências"
+
+msgid "Keep Running in Background"
+msgstr "Continuar em segundo plano"
+
+msgid "Closing the window keeps the system color in sync. To exit, open the app and choose Quit in the menu."
+msgstr "Fechar a janela mantém a sincronização com a cor do sistema. Para sair, abra o app e escolha Encerrar no menu."
+
+msgid "Start at Login"
+msgstr "Iniciar com a sessão"
+
+msgid "Applies the system color at login, without opening the window."
+msgstr "Aplica a cor do sistema ao entrar, sem abrir a janela."
+
+msgid "Updates"
+msgstr "Atualizações"
+
+msgid "Check Automatically"
+msgstr "Verificar automaticamente"
+
+msgid "Looks for new versions on GitHub once a day. Nothing is downloaded or installed."
+msgstr "Procura versões novas no GitHub uma vez por dia. Nada é baixado nem instalado."
+
+msgid "Include Test Versions"
+msgstr "Incluir versões de teste"
+
+msgid "They come out earlier and may have problems."
+msgstr "Elas saem antes e podem ter problemas."
+
+msgid "Keyboard Details"
+msgstr "Detalhes do teclado"
+
+msgid "Model"
+msgstr "Modelo"
+
+msgid "Connection"
+msgstr "Conexão"
+
+msgid "USB Revision"
+msgstr "Revisão USB"
+
+msgid "Keyboard State"
+msgstr "Estado do teclado"
+
+msgid "Can only be changed on the keyboard itself"
+msgstr "Só pode ser mudado no próprio teclado"
+
+msgid "System"
+msgstr "Sistema"
+
+msgid "Fn + W, Q or E"
+msgstr "Fn + W, Q ou E"
+
+msgid "Win Key"
+msgstr "Tecla Win"
+
+msgid "Knob Mode"
+msgstr "Modo do knob"
+
+msgid "Hold for 3 to 5 s"
+msgstr "Segurar por 3 a 5 s"
+
+msgid "How to Report This Revision"
+msgstr "Como relatar esta revisão"
+
+msgid "Technical Details"
+msgstr "Detalhes técnicos"
+
+msgid "Include them when reporting a problem"
+msgstr "Inclua-os ao relatar um problema"
+
+msgid "Copy"
+msgstr "Copiar"
+
+msgid "What’s New"
+msgstr "Novidades"
+
+msgid "Skip This Version"
+msgstr "Ignorar esta versão"
+
+msgid "The notice only comes back for a newer version"
+msgstr "O aviso só volta com uma versão mais nova"
+
+msgid "General"
+msgstr "Geral"
+
+msgid "Apply Changes"
+msgstr "Aplicar ajustes"
+
+msgid "Main Menu"
+msgstr "Menu principal"
+
+msgid "Keyboard Shortcuts"
+msgstr "Atalhos de teclado"
+
+msgid "Close Window"
+msgstr "Fechar janela"
+
+msgid "Quit"
+msgstr "Encerrar"

@@ -1,0 +1,178 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<interface>
+  <requires lib="gtk" version="4.14"/>
+  <requires lib="libadwaita" version="1.5"/>
+
+  <template class="Gf75DetailsDialog" parent="AdwPreferencesDialog">
+    <property name="title" translatable="yes">Keyboard Details</property>
+    <child>
+      <object class="AdwPreferencesPage">
+        <child>
+          <object class="AdwPreferencesGroup">
+            <child>
+              <object class="AdwActionRow" id="model_row">
+                <property name="title" translatable="yes">Model</property>
+                <property name="use-markup">false</property>
+                <property name="subtitle-selectable">true</property>
+                <style>
+                  <class name="property"/>
+                </style>
+              </object>
+            </child>
+            <child>
+              <object class="AdwActionRow" id="connection_row">
+                <property name="title" translatable="yes">Connection</property>
+                <property name="use-markup">false</property>
+                <property name="subtitle-selectable">true</property>
+                <style>
+                  <class name="property"/>
+                </style>
+              </object>
+            </child>
+            <child>
+              <object class="AdwActionRow" id="revision_row">
+                <property name="title" translatable="yes">USB Revision</property>
+                <property name="use-markup">false</property>
+                <property name="subtitle-selectable">true</property>
+                <style>
+                  <class name="property"/>
+                </style>
+              </object>
+            </child>
+          </object>
+        </child>
+        <child>
+          <object class="AdwPreferencesGroup" id="states_group">
+            <property name="title" translatable="yes">Keyboard State</property>
+            <property name="description" translatable="yes">Can only be changed on the keyboard itself</property>
+            <property name="header-suffix">
+              <!-- Com `action-name`, o GTK reativaria o botão durante a reação ao áudio. -->
+              <object class="GtkButton" id="refresh_button">
+                <property name="icon-name">view-refresh-symbolic</property>
+                <property name="valign">center</property>
+                <signal name="clicked" handler="refresh" swapped="true"/>
+                <style>
+                  <class name="flat"/>
+                </style>
+              </object>
+            </property>
+            <child>
+              <object class="AdwActionRow" id="system_row">
+                <property name="title" translatable="yes">System</property>
+                <property name="use-markup">false</property>
+                <property name="subtitle-selectable">true</property>
+                <style>
+                  <class name="property"/>
+                </style>
+                <child type="suffix">
+                  <object class="GtkLabel">
+                    <property name="label" translatable="yes">Fn + W, Q or E</property>
+                    <style>
+                      <class name="dim-label"/>
+                      <class name="caption"/>
+                    </style>
+                  </object>
+                </child>
+              </object>
+            </child>
+            <child>
+              <object class="AdwActionRow" id="win_row">
+                <property name="title" translatable="yes">Win Key</property>
+                <property name="use-markup">false</property>
+                <property name="subtitle-selectable">true</property>
+                <style>
+                  <class name="property"/>
+                </style>
+                <child type="suffix">
+                  <object class="GtkLabel">
+                    <property name="label">Fn + Win</property>
+                    <style>
+                      <class name="dim-label"/>
+                      <class name="caption"/>
+                    </style>
+                  </object>
+                </child>
+              </object>
+            </child>
+            <child>
+              <object class="AdwActionRow" id="knob_row">
+                <property name="title" translatable="yes">Knob Mode</property>
+                <property name="use-markup">false</property>
+                <property name="subtitle-selectable">true</property>
+                <style>
+                  <class name="property"/>
+                </style>
+                <child type="suffix">
+                  <object class="GtkLabel">
+                    <property name="label" translatable="yes">Hold for 3 to 5 s</property>
+                    <style>
+                      <class name="dim-label"/>
+                      <class name="caption"/>
+                    </style>
+                  </object>
+                </child>
+              </object>
+            </child>
+          </object>
+        </child>
+        <child>
+          <object class="AdwPreferencesGroup" id="notice_group">
+            <child>
+              <object class="GtkLabel" id="notice_label">
+                <property name="wrap">true</property>
+                <property name="xalign">0</property>
+                <property name="selectable">true</property>
+              </object>
+            </child>
+          </object>
+        </child>
+        <child>
+          <!-- Em outro grupo, porque as linhas ficariam acima do texto. -->
+          <object class="AdwPreferencesGroup" id="report_group">
+            <child>
+              <object class="AdwActionRow">
+                <property name="title" translatable="yes">How to Report This Revision</property>
+                <property name="activatable">true</property>
+                <property name="action-name">win.report-revision</property>
+                <child type="suffix">
+                  <object class="GtkImage">
+                    <property name="icon-name">adw-external-link-symbolic</property>
+                  </object>
+                </child>
+              </object>
+            </child>
+          </object>
+        </child>
+        <child>
+          <object class="AdwPreferencesGroup" id="technical_group">
+            <property name="title" translatable="yes">Technical Details</property>
+            <property name="description" translatable="yes">Include them when reporting a problem</property>
+            <property name="header-suffix">
+              <object class="GtkButton">
+                <property name="icon-name">edit-copy-symbolic</property>
+                <property name="tooltip-text" translatable="yes">Copy</property>
+                <property name="valign">center</property>
+                <signal name="clicked" handler="copy" swapped="true"/>
+                <style>
+                  <class name="flat"/>
+                </style>
+              </object>
+            </property>
+            <child>
+              <object class="GtkLabel" id="technical_label">
+                <property name="wrap">true</property>
+                <property name="wrap-mode">word-char</property>
+                <property name="xalign">0</property>
+                <property name="selectable">true</property>
+              </object>
+            </child>
+          </object>
+        </child>
+        <child>
+          <object class="AdwPreferencesGroup" id="reset_group"/>
+        </child>
+      </object>
+    </child>
+  </template>
+</interface>
