@@ -82,6 +82,17 @@
 
   <!-- Preenchido pelo workflow de release. -->
   <releases>
+    <release version="0.7.0" date="2026-12-26">
+      <description>
+        <ul>
+          <li>Checks for new versions once a day and shows what changed in each one, without downloading or installing anything</li>
+          <li xml:lang="pt_BR">Verifica uma vez por dia se há versões novas e mostra o que mudou em cada uma, sem baixar nem instalar nada</li>
+          <li>Explains why the system color is unavailable, and follows it as soon as the desktop provides one</li>
+          <li xml:lang="pt_BR">Explica por que a cor do sistema está indisponível e passa a segui-la assim que o ambiente a fornece</li>
+        </ul>
+      </description>
+      <url type="details">https://github.com/vinicgobbi/gf75/releases/tag/v0.7.0</url>
+    </release>
     <release version="0.6.0" date="2026-12-23">
       <url type="details">https://github.com/vinicgobbi/gf75/releases/tag/v0.6.0</url>
     </release>

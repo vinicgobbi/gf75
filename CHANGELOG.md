@@ -1,3 +1,20 @@
+## v0.7.0 (2026-12-26)
+
+### Novidades
+
+- **gtk**: avisa das versões novas e mostra o que mudou em cada uma
+- **core**: identifica o canal de instalação
+- **core**: compara as versões e monta o changelog acumulado
+- **gtk**: avisa quando a cor do sistema deixa de ser fornecida
+- aplica a disponibilidade da cor do sistema à reação ao áudio
+- **gtk**: mostra por que a cor do sistema está indisponível
+- **core**: acompanha a cor do sistema e o portal em tempo real
+- **core**: classifica a disponibilidade da cor do sistema
+
+### Correções
+
+- **core**: descarta a cor do sistema pendente quando ela some
+
 ## v0.6.0 (2026-12-23)
 
 ### Novidades

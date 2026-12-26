@@ -358,7 +358,7 @@ dependencies = [
 
 [[package]]
 name = "gf75-core"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "futures-core",
  "hidapi",
@@ -374,7 +374,7 @@ dependencies = [
 
 [[package]]
 name = "gf75-gtk"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "ashpd",
  "gf75-core",
