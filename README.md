@@ -133,7 +133,7 @@ da libadwaita 1.5 ou mais recente, da libsoup 3 e do PipeWire, e a libclang, usa
 gerar as ligações com o PipeWire. No Ubuntu 24.04 e posteriores:
 
 ```sh
-sudo apt install libgtk-4-dev libadwaita-1-dev libsoup-3.0-dev libpipewire-0.3-dev libclang-dev
+sudo apt install libgtk-4-dev libadwaita-1-dev libsoup-3.0-dev libpipewire-0.3-dev libclang-dev gettext
 cargo run -p gf75-gtk
 ```
 
@@ -301,7 +301,7 @@ mudança, rode as mesmas verificações da CI:
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
-make check-data   # atalho, metainfo e esquema
+make check-data   # traduções, atalho, metainfo e esquema
 make check-ui     # telas, em um servidor gráfico próprio
 ```
 

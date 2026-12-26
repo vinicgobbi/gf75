@@ -68,9 +68,11 @@ Módulos sem tela: `resources.rs` (GResource), `settings.rs` (GSettings), `worke
 
 - Templates em `crates/gf75-gtk/resources/`, no GResource `/br/dev/vinicgobbi/gf75/`. O `build.rs` os
   compila com `glib-compile-resources`, como já faz com o schema, sem dependência nova.
-- Textos do template em inglês, com `translatable="yes"`, e a tradução em `po/pt_BR.po`. A compilação
-  falha se faltar uma. Até o gettext (#85), o `build.rs` gera um GResource por idioma, e os textos do
-  código continuam em `tr`.
+- Textos em inglês, com `translatable="yes"` no template e `tr`, `tr_with` ou `mark`, do `i18n.rs`, no
+  código. Depois de mudar um texto, `make update-po` atualiza `po/pt_BR.po`, e a CI falha se faltar
+  traduzir. O português de Portugal usa a mesma tradução.
+- O `po/update.py` acha os textos do código, porque o `xgettext` só lê Rust a partir da versão 0.24. Os
+  textos dos templates, do `.desktop` e do metainfo ficam com o `xgettext`.
 - No template: estrutura, textos, propriedades fixas e ações. No Rust: estado e comportamento.
 - IDs em `snake_case`, iguais ao campo `#[template_child]`: `brightness_scale`, `apply_button`.
 - Widgets criados em código só quando a quantidade depende dos dados, como as cores do gradiente e as
@@ -98,7 +100,8 @@ Módulos sem tela: `resources.rs` (GResource), `settings.rs` (GSettings), `worke
 - Atalhos da [lista padrão](https://developer.gnome.org/hig/reference/keyboard.html) quando existirem.
   Nunca Super, nem Alt em atalhos.
 - Todo atalho aparece na janela de atalhos.
-- Todo controle com rótulo tem tecla de acesso, sem repetir na mesma janela.
+- Todo controle com rótulo tem tecla de acesso, sem repetir na mesma janela. As duas abas e os botões
+  dos avisos contam juntos. Ficam de fora os itens repetidos, como as cores do gradiente e as versões.
 
 ## Acessibilidade
 
@@ -143,7 +146,7 @@ Os nomes dos efeitos são os do fabricante e ficam como ele escreve, mesmo na li
 - Reticências (`…`) quando a ação ainda pede algo antes de acontecer: "Exportar…", mas não
   "Preferências".
 - Apóstrofo e aspas curvos em inglês: `What’s New`.
-- Frases inteiras com marcadores nomeados, nunca montadas por partes.
+- Frases inteiras com marcadores nomeados (`GF75 {version} is available`), nunca montadas por partes.
 - Sem termos internos: HID, udev, portal, modo direto, bytes. O detalhe técnico vai para o log e para
   os Detalhes do teclado.
 - Mensagem de erro: o que aconteceu e o que fazer. "Não foi possível ler o teclado. Reconecte o cabo e
