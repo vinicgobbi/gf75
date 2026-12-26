@@ -162,7 +162,7 @@ sudo make install
 Depois, desconecte e reconecte o cabo do teclado.
 
 Para remover, primeiro desligue **Iniciar com a sessão** nas preferências do app e
-escolha **Encerrar** no menu. Em seguida:
+encerre-o com Ctrl+Q. Em seguida:
 
 ```sh
 sudo make uninstall
@@ -266,7 +266,7 @@ idiomas. Para testar o outro, encerre o app e execute `LANGUAGE=pt_BR gf75` ou
 **Outro problema:** abra uma [issue](https://github.com/vinicgobbi/gf75/issues) com a
 versão do app, a distribuição e a mensagem mostrada. Em uma falha do teclado, inclua os
 **Detalhes técnicos**, que podem ser copiados em **Detalhes do teclado**, no menu. Para ver
-mais detalhes, feche o app com **Encerrar** e execute `G_MESSAGES_DEBUG=gf75 gf75` em um
+mais detalhes, encerre o app com Ctrl+Q e execute `G_MESSAGES_DEBUG=gf75 gf75` em um
 terminal.
 
 ## Se algo der errado
