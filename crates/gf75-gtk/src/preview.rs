@@ -15,19 +15,6 @@ use gtk::{gdk, glib, graphene, gsk, pango};
 
 use crate::i18n::tr;
 
-/// Um quadro pronto, como o da reação ao áudio, que chega de fora a cada vez.
-pub struct FrameScene(pub Frame);
-
-impl Scene for FrameScene {
-    fn frame(&self, _: &Layout, _: Duration) -> Frame {
-        self.0.clone()
-    }
-
-    fn is_animated(&self) -> bool {
-        false
-    }
-}
-
 /// Largura mínima, em pixels, para o desenho ainda ser reconhecível.
 const MIN_WIDTH: i32 = 280;
 const NATURAL_WIDTH: i32 = 640;
@@ -152,11 +139,16 @@ mod imp {
         pub scene: RefCell<Option<Box<dyn Scene>>>,
         /// Quadro já calculado de uma cena parada.
         pub frame: RefCell<Option<Frame>>,
+        /// Mostra os quadros da reação ao áudio, que chegam de fora.
+        pub live: Cell<bool>,
         pub tick: RefCell<Option<gtk::TickCallbackId>>,
         /// Início da animação, no relógio de quadros, em microssegundos.
         pub start: Cell<Option<i64>>,
         pub elapsed: Cell<Duration>,
         pub handlers: RefCell<Vec<(glib::Object, glib::SignalHandlerId)>>,
+        /// O GTK não deixa ler a descrição de volta.
+        #[cfg(test)]
+        pub descriptions: RefCell<Vec<String>>,
     }
 
     #[glib::object_subclass]
@@ -269,12 +261,26 @@ impl KeyboardPreview {
     pub fn set_scene(&self, scene: impl Scene + 'static) {
         let imp = self.imp();
         let frame = (!scene.is_animated()).then(|| scene.frame(self.layout(), Duration::ZERO));
+        imp.live.set(false);
         self.describe(frame.as_ref());
         imp.frame.replace(frame);
         imp.scene.replace(Some(Box::new(scene)));
         imp.start.set(None);
         imp.elapsed.set(Duration::ZERO);
         self.update_animation();
+        self.queue_draw();
+    }
+
+    /// Mostra um quadro da reação ao áudio. A descrição fica a mesma até a próxima
+    /// cena, para o leitor de tela não receber uma mudança a cada quadro.
+    pub fn show_live(&self, frame: Frame) {
+        let imp = self.imp();
+        if !imp.live.replace(true) {
+            imp.scene.replace(None);
+            self.update_animation();
+            self.set_description(tr("Reacting to the audio", "Reagindo ao áudio"));
+        }
+        imp.frame.replace(Some(frame));
         self.queue_draw();
     }
 
@@ -352,7 +358,13 @@ impl KeyboardPreview {
             || tr("Lighting not known yet", "Iluminação ainda desconhecida").to_owned(),
             describe_frame,
         );
-        self.update_property(&[gtk::accessible::Property::Description(&text)]);
+        self.set_description(&text);
+    }
+
+    fn set_description(&self, text: &str) {
+        self.update_property(&[gtk::accessible::Property::Description(text)]);
+        #[cfg(test)]
+        self.imp().descriptions.borrow_mut().push(text.to_owned());
     }
 
     fn draw(&self, snapshot: &gtk::Snapshot) {
@@ -540,8 +552,7 @@ fn border(snapshot: &gtk::Snapshot, outline: &gsk::RoundedRect, color: &gdk::RGB
     snapshot.append_border(outline, &[width; 4], &[*color; 4]);
 }
 
-/// Texto para leitores de tela, como "Todas as teclas em azul, brilho 100%". Uma
-/// cor fora das predefinidas aparece em hexadecimal.
+/// Texto para leitores de tela, como "Todas as teclas em azul, brilho 100%".
 fn describe_frame(frame: &Frame) -> String {
     if frame.accuracy == Accuracy::Unknown {
         return tr(
@@ -560,8 +571,7 @@ fn describe_frame(frame: &Frame) -> String {
         format!(
             "{} {}, {} {percent}%",
             tr("All keys in", "Todas as teclas em"),
-            crate::palette::color_name(first.color)
-                .map_or_else(|| first.color.to_string(), str::to_lowercase),
+            crate::palette::describe_color(first.color),
             tr("brightness", "brilho"),
         )
     } else {
@@ -710,10 +720,8 @@ pub mod tests {
     }
 
     fn description(widget: &KeyboardPreview) -> String {
-        // A descrição não pode ser lida pela API pública do GTK; é recalculada.
-        widget
-            .current_frame()
-            .map_or_else(String::new, |frame| describe_frame(&frame))
+        let descriptions = widget.imp().descriptions.borrow();
+        descriptions.last().cloned().unwrap_or_default()
     }
 
     /// Chamado pelo teste com sessão gráfica, em `window`.
@@ -742,7 +750,7 @@ pub mod tests {
         // Cena parada: um quadro só, sem animação.
         widget.set_scene(StaticScene::new(lighting(Mode::Fixed, Some(BLUE), 9)));
         assert!(!widget.is_animating());
-        assert!(description(&widget).contains("#3584E4"));
+        assert!(description(&widget).contains(tr("a shade of blue", "tom de azul")));
         widget.set_scene(StaticScene::new(lighting(
             Mode::Fixed,
             Some(Rgb::new(0xff, 0, 0)),
@@ -761,6 +769,24 @@ pub mod tests {
         )));
         assert!(
             description(&widget).starts_with(tr("Keys in many colors", "Teclas em várias cores"))
+        );
+
+        // Durante a reação, a descrição não muda a cada quadro.
+        widget.imp().descriptions.borrow_mut().clear();
+        for level in [0.2, 0.9, 0.5] {
+            let mut frame = Frame::off(&Layout::f75(), Accuracy::Exact);
+            frame.leds.fill(Led { color: BLUE, level });
+            widget.show_live(frame.clone());
+            assert_eq!(widget.current_frame(), Some(frame));
+        }
+        assert_eq!(
+            *widget.imp().descriptions.borrow(),
+            [tr("Reacting to the audio", "Reagindo ao áudio")]
+        );
+        widget.set_scene(StaticScene::new(lighting(Mode::Off, Some(BLUE), 9)));
+        assert_eq!(
+            description(&widget),
+            tr("Lighting off", "Iluminação desligada")
         );
 
         // Cena animada: só com as animações do sistema ligadas.

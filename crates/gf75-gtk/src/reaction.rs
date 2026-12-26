@@ -12,7 +12,7 @@ use std::rc::Rc;
 use crate::i18n::tr;
 use crate::palette::{ColorGrid, accent_description, color_button, from_rgba, to_rgba};
 use crate::preferences::{Preferences, ReactionChoices, SourceKind};
-use crate::preview::{FrameScene, KeyboardPreview};
+use crate::preview::KeyboardPreview;
 use adw::prelude::*;
 use gf75_core::{
     Accent, Activation, DEFAULT_REACTION_COLOR as DEFAULT_COLOR, Frame, Layout, Lighting,
@@ -501,7 +501,7 @@ impl ReactionPage {
     pub fn show_live(&self, frame: Option<Frame>) {
         self.live.set(frame.is_some());
         match frame {
-            Some(frame) => self.preview.set_scene(FrameScene(frame)),
+            Some(frame) => self.preview.show_live(frame),
             None => {
                 if let Some(lighting) = self.still.get() {
                     self.preview.set_scene(StaticScene::new(lighting));

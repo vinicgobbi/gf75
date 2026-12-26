@@ -60,6 +60,50 @@ pub fn color_name(color: Rgb) -> Option<&'static str> {
         .map(|((english, portuguese), _)| tr(english, portuguese))
 }
 
+/// Cor em palavras, para o leitor de tela: a predefinida ou a de tom mais próximo.
+pub fn describe_color(color: Rgb) -> String {
+    if let Some(name) = color_name(color) {
+        return name.to_lowercase();
+    }
+    let (found, saturation) = hue_saturation(color);
+    if saturation < 0.2 {
+        return tr("near white", "quase branco").to_owned();
+    }
+    let distance = |other: Rgb| {
+        let gap = (hue_saturation(other).0 - found).abs();
+        gap.min(1.0 - gap)
+    };
+    let ((english, portuguese), _) = PRESETS
+        .iter()
+        .filter(|(_, preset)| hue_saturation(*preset).1 > 0.0)
+        .min_by(|(_, a), (_, b)| distance(*a).total_cmp(&distance(*b)))
+        .expect("há cores predefinidas");
+    format!(
+        "{} {}",
+        tr("a shade of", "tom de"),
+        tr(english, portuguese).to_lowercase()
+    )
+}
+
+/// Matiz e saturação, de 0 a 1. O `gtk::rgb_to_hsv` só funciona depois do
+/// `gtk::init`.
+fn hue_saturation(color: Rgb) -> (f32, f32) {
+    let [r, g, b] = [color.r, color.g, color.b].map(f32::from);
+    let max = r.max(g).max(b);
+    let range = max - r.min(g).min(b);
+    if range == 0.0 {
+        return (0.0, 0.0);
+    }
+    let sector = if max == r {
+        ((g - b) / range).rem_euclid(6.0)
+    } else if max == g {
+        (b - r) / range + 2.0
+    } else {
+        (r - g) / range + 4.0
+    };
+    (sector / 6.0, range / max)
+}
+
 /// Amostra do modo multicolorido.
 const RAINBOW: [Rgb; 6] = [
     Rgb::new(0xff, 0x00, 0x00),
@@ -233,6 +277,30 @@ pub fn swatch(color: Option<Rgb>, button: &gtk::ToggleButton) -> gtk::DrawingAre
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn descreve_a_cor_pelo_tom() {
+        let blue = tr("a shade of blue", "tom de azul");
+        let white = tr("near white", "quase branco");
+        for (color, expected) in [
+            (Rgb::new(0xff, 0x00, 0x00), tr("red", "vermelho")),
+            (Rgb::new(0x35, 0x84, 0xe4), blue),
+            (Rgb::new(0x00, 0x00, 0x40), blue),
+            (
+                Rgb::new(0x3a, 0x94, 0x4a),
+                tr("a shade of green", "tom de verde"),
+            ),
+            // O matiz dá a volta: um vermelho levemente rosado continua vermelho.
+            (
+                Rgb::new(0xff, 0x00, 0x08),
+                tr("a shade of red", "tom de vermelho"),
+            ),
+            (Rgb::new(0xf0, 0xf0, 0xe8), white),
+            (Rgb::new(0x80, 0x80, 0x80), white),
+        ] {
+            assert_eq!(describe_color(color), expected, "{color}");
+        }
+    }
 
     #[test]
     fn converte_cores_sem_perda() {

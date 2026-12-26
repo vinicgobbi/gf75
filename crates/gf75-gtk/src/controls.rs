@@ -16,7 +16,7 @@ use gtk::{gio, glib};
 use crate::details::reset_hint;
 use crate::i18n::tr;
 use crate::palette::{ColorGrid, accent_description, color_button, from_rgba, to_rgba};
-use crate::preview::{FrameScene, KeyboardPreview};
+use crate::preview::KeyboardPreview;
 
 /// Nomes dos efeitos nativos validados, pelo número. São os do Aula-Hub, do
 /// fabricante, e a tradução deles. O 6, que não está lá, usa o do driver online.
@@ -774,7 +774,7 @@ impl Controls {
         let reacting = frame.is_some();
         let changed = self.reacting.replace(reacting) != reacting;
         match frame {
-            Some(frame) => self.preview.set_scene(FrameScene(frame)),
+            Some(frame) => self.preview.show_live(frame),
             None => {
                 if let Some(lighting) = self.still.get() {
                     self.preview.set_scene(StaticScene::new(lighting));
