@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<locatingRules>
+  <locatingRule name="Metainfo" pattern="*.metainfo.xml">
+    <documentRule localName="component" target="gf75.its"/>
+  </locatingRule>
+  <locatingRule name="Templates" pattern="*.ui">
+    <documentRule localName="interface" target="gf75.its"/>
+  </locatingRule>
+</locatingRules>

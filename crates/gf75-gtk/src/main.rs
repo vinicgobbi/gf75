@@ -1,15 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-mod controls;
-mod details;
-mod dialog;
+mod about_dialog;
+mod blocking;
+mod color_section;
+mod details_dialog;
+mod feedback;
 mod i18n;
-mod news;
-mod palette;
-mod preferences;
-mod preview;
-mod reaction;
+mod keyboard_preview;
+mod lighting_page;
+mod news_dialog;
+mod preferences_dialog;
+mod reaction_page;
+mod resources;
 mod session;
+mod settings;
+mod shortcuts_dialog;
 mod update;
 mod window;
 mod worker;
@@ -22,6 +27,8 @@ use crate::i18n::tr;
 const APP_ID: &str = "br.dev.vinicgobbi.gf75";
 
 fn main() -> glib::ExitCode {
+    i18n::init();
+    resources::register();
     let app = adw::Application::builder()
         .application_id(APP_ID)
         .flags(gio::ApplicationFlags::HANDLES_COMMAND_LINE)
@@ -31,22 +38,13 @@ fn main() -> glib::ExitCode {
         glib::Char::from(0),
         glib::OptionFlags::NONE,
         glib::OptionArg::None,
-        tr(
-            "Start without opening the window",
-            "Inicia sem abrir a janela",
-        ),
+        tr("Start without opening the window"),
         None,
     );
-    app.add_action_entries([gio::ActionEntry::builder("quit")
-        .activate(|app: &adw::Application, _, _| {
-            let confirmed = app.clone();
-            if !window::hold_quit(move || confirmed.quit()) {
-                app.quit();
-            }
-        })
-        .build()]);
+    window::add_quit(&app);
     app.set_accels_for_action("app.quit", &["<Control>q"]);
     app.set_accels_for_action("window.close", &["<Control>w"]);
+    app.set_accels_for_action("win.apply", &["<Control>s"]);
     app.set_accels_for_action("win.preferences", &["<Control>comma"]);
     app.set_accels_for_action("win.shortcuts", &["<Control>question"]);
     // Com a janela fechada em segundo plano, abrir o app de novo a mostra.
@@ -71,7 +69,6 @@ fn main() -> glib::ExitCode {
         for window in app.windows() {
             window.set_visible(false);
         }
-        window::finish();
     });
     app.run()
 }

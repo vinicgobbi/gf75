@@ -26,10 +26,11 @@ do sistema. Escrito em Rust com GTK4 e libadwaita.
 ## Prévia e ajustes
 
 Os ajustes aparecem primeiro na prévia, no topo da janela. Nada é enviado ao teclado
-até você clicar em **Aplicar**. Enquanto houver ajustes pendentes, o subtítulo da janela
-avisa e o botão **Descartar** volta a prévia e os controles ao que está no teclado.
+até você clicar em **Aplicar**. Enquanto houver ajustes pendentes, a aba Iluminação fica
+marcada com um ponto, e o botão **Descartar** volta a prévia e os controles ao que está no
+teclado.
 
-![Ajustes pendentes, com a prévia em rosa e os botões Descartar e Aplicar](data/screenshots/pendente.png)
+![Ajustes pendentes, com a prévia em rosa, o ponto na aba Iluminação e os botões Descartar e Aplicar](data/screenshots/pendente.png)
 
 Sem o teclado no cabo, a prévia e os controles continuam disponíveis, com o último
 estado lido pelo app. Um aviso no topo explica por que não dá para aplicar. Os ajustes
@@ -113,8 +114,9 @@ Detalhes em [audio.md](docs/audio.md).
   efeito em uso tiver cores próprias.
 - A prévia mostra os efeitos parados, como uma aproximação. Nos efeitos que só acendem
   enquanto você digita, ela mostra a cor escolhida acesa.
-- Enquanto a reação ao áudio lê o som, o GNOME mostra o ícone de microfone em uso,
-  mesmo sem usar o microfone. No modo **Sempre**, o ícone fica o tempo todo.
+- Enquanto a reação ao áudio lê o som, o sistema pode mostrar o ícone de microfone em
+  uso, como faz o GNOME, mesmo sem usar o microfone. No modo **Sempre**, o ícone fica o
+  tempo todo.
 - Enquanto a reação controla os LEDs, o botão **Aplicar** fica desativado. Com a
   reação ligada, a sincronização com a cor do sistema muda só a cor da reação.
 - Sem o teclado, a prévia mostra o último estado que o app leu. Se ele foi alterado
@@ -133,7 +135,7 @@ da libadwaita 1.5 ou mais recente, da libsoup 3 e do PipeWire, e a libclang, usa
 gerar as ligações com o PipeWire. No Ubuntu 24.04 e posteriores:
 
 ```sh
-sudo apt install libgtk-4-dev libadwaita-1-dev libsoup-3.0-dev libpipewire-0.3-dev libclang-dev
+sudo apt install libgtk-4-dev libadwaita-1-dev libsoup-3.0-dev libpipewire-0.3-dev libclang-dev gettext
 cargo run -p gf75-gtk
 ```
 
@@ -162,7 +164,7 @@ sudo make install
 Depois, desconecte e reconecte o cabo do teclado.
 
 Para remover, primeiro desligue **Iniciar com a sessão** nas preferências do app e
-escolha **Encerrar** no menu. Em seguida:
+encerre-o com Ctrl+Q. Em seguida:
 
 ```sh
 sudo make uninstall
@@ -228,12 +230,13 @@ sudo udevadm control --reload
 
 ## Solução de problemas
 
-**Nenhum teclado encontrado:** o aviso no topo da janela pede o cabo. Use o cabo USB e coloque a chave lateral do teclado no
-modo com fio. Confira se ele aparece em `lsusb` como `258a:010c`.
+**Nenhum teclado encontrado:** o aviso no topo da janela pede o cabo. Use o cabo USB e
+coloque a chave lateral do teclado no modo com fio. Confira se ele aparece em `lsusb` como
+`258a:010c`.
 
 **"Este teclado não é um F75 compatível":** o teclado no cabo usa o mesmo identificador
 do F75, mas tem outros dados. O app não altera nada nele. O motivo aparece em **Detalhes
-do teclado**, no menu.
+do teclado**, no menu, com um botão para copiar.
 
 **Sem acesso ao teclado:** instale a [regra udev](#acesso-ao-teclado) e reconecte o
 cabo. Se continuar, confira se o arquivo está em `/usr/lib/udev/rules.d/` ou em
@@ -243,7 +246,7 @@ cabo. Se continuar, confira se o arquivo está em `/usr/lib/udev/rules.d/` ou em
 
 | Motivo | O que fazer |
 |---|---|
-| O portal do sistema não está disponível | Instale o `xdg-desktop-portal` e o backend do seu ambiente, e reinicie a sessão |
+| Falta um componente do sistema | Instale o `xdg-desktop-portal` e o backend do seu ambiente, e reinicie a sessão |
 | Seu ambiente não fornece uma cor de destaque | Veja os [ambientes com suporte](#cor-do-sistema) |
 | Nenhuma cor de destaque definida | Escolha uma cor ou um tema com cor de destaque nas configurações do sistema |
 
@@ -264,8 +267,10 @@ idiomas. Para testar o outro, encerre o app e execute `LANGUAGE=pt_BR gf75` ou
 `LANGUAGE=en gf75`.
 
 **Outro problema:** abra uma [issue](https://github.com/vinicgobbi/gf75/issues) com a
-versão do app, a distribuição e a mensagem mostrada. Para ver mais detalhes, feche o app
-com **Encerrar** e execute `G_MESSAGES_DEBUG=gf75 gf75` em um terminal.
+versão do app, a distribuição e a mensagem mostrada. Em uma falha do teclado, inclua os
+**Detalhes técnicos**, que podem ser copiados em **Detalhes do teclado**, no menu. Para ver
+mais detalhes, encerre o app com Ctrl+Q e execute `G_MESSAGES_DEBUG=gf75 gf75` em um
+terminal.
 
 ## Se algo der errado
 
@@ -291,6 +296,17 @@ outro projeto relata 5.
 O trabalho é organizado em [milestones](https://github.com/vinicgobbi/gf75/milestones)
 e [issues](https://github.com/vinicgobbi/gf75/issues). Cada etapa tem uma branch
 própria, integrada à `development` e depois à `main`.
+
+Os padrões da interface estão no [guia](docs/guia-interface.md). Antes de enviar uma
+mudança, rode as mesmas verificações da CI:
+
+```sh
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+make check-data   # traduções, atalho, metainfo e esquema
+make check-ui     # telas, em um servidor gráfico próprio
+```
 
 ### Publicar uma versão
 
@@ -337,8 +353,9 @@ Ten of them accept any color. The other four use their own colors, which GF75 ne
 changes.
 
 Changes show up first in a preview of the keyboard, and nothing is sent to it until you
-click **Apply**. **Discard** goes back to what is on the keyboard. The preview also works
-without the keyboard, showing the last state the app read.
+click **Apply**. While there are pending changes, a dot marks the Lighting tab, and
+**Discard** goes back to what is on the keyboard. The preview also works without the
+keyboard, showing the last state the app read.
 
 ![GF75 main window, with the keyboard preview and the effect, color, brightness and speed options](data/screenshots/main.png)
 
@@ -352,8 +369,8 @@ The **Audio Reaction** tab makes the keys light up with the computer's sound, al
 only while media is playing. There are six effects: Pulse, Spectrum, Center, Meter, Waves
 and Sparks. Colors are chosen as in the lighting tab, plus a left-to-right gradient.
 Nothing is written to the keyboard: when the reaction stops, it returns to its own
-effect. While the sound is read, GNOME shows the microphone icon, but the microphone is
-not used.
+effect. While the sound is read, the system may show the microphone icon, as GNOME does,
+but the microphone is not used.
 
 ![Audio Reaction tab, with the Spectrum effect in red, purple and blue on the preview](data/screenshots/reaction.png)
 
