@@ -512,22 +512,27 @@ fn check_focus_return() {
 fn check_sizes() {
     let settings = gtk::Settings::default().unwrap();
     let normal = settings.gtk_xft_dpi();
-    for (scale, below) in [(100, false), (150, true)] {
+    for (scale, width, below) in [
+        (100, MIN_SIZE.0, true),
+        (100, 400, false),
+        (150, MIN_SIZE.0, true),
+    ] {
         settings.set_gtk_xft_dpi(normal * scale / 100);
         for page in ["lighting", "reaction"] {
-            let case = format!("{page} a {scale}%");
+            let case = format!("{page} em {width} px a {scale}%");
             let (preferences, _) = crate::settings::tests::in_memory();
             preferences.set_activation(gf75_core::Activation::Media);
             preferences.set_source_kind(crate::settings::SourceKind::Gradient);
             let window = open_window(preferences, |_| {});
             window.receive(&Status::NoPermission);
             window.imp().stack.set_visible_child_name(page);
-            window.set_default_size(MIN_SIZE.0, MIN_SIZE.1);
+            window.set_default_size(width, MIN_SIZE.1);
             window.present();
             wait_until("a janela se adaptar à largura", || {
                 window.imp().switcher_bar.reveals() && window.imp().stack.is_mapped()
             });
-            assert_eq!((window.width(), window.height()), MIN_SIZE, "{case}");
+            let size = (window.width(), window.height());
+            assert_eq!(size, (width, MIN_SIZE.1), "{case}");
 
             // Sem ajustes, a barra de baixo não ocupa espaço.
             let bar = &window.imp().action_bar;
@@ -543,9 +548,9 @@ fn check_sizes() {
             assert_eq!(window.imp().discard_button.is_mapped(), !below, "{case}");
 
             let view = window.content().unwrap();
-            let (width, ..) = view.measure(gtk::Orientation::Horizontal, -1);
-            let (height, ..) = view.measure(gtk::Orientation::Vertical, MIN_SIZE.0);
-            assert!(width <= MIN_SIZE.0, "{case}: {width} px de largura");
+            let (minimum, ..) = view.measure(gtk::Orientation::Horizontal, -1);
+            let (height, ..) = view.measure(gtk::Orientation::Vertical, width);
+            assert!(minimum <= width, "{case}: {minimum} px de largura");
             assert!(height <= MIN_SIZE.1, "{case}: {height} px de altura");
             window.destroy();
         }

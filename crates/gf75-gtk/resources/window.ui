@@ -181,10 +181,10 @@
       </object>
     </child>
     <child>
-      <!-- Descartar e Aplicar não cabem em cima. Com 360 px, só acontece com o
-           texto ampliado. Sem eles, o título volta a caber. -->
+      <!-- Descartar e Aplicar podem não caber em cima, conforme a fonte e o
+           idioma. Sem eles, o título volta a caber. -->
       <object class="AdwBreakpoint">
-        <condition>max-width: 359sp</condition>
+        <condition>max-width: 380sp</condition>
         <setter object="switcher" property="visible">false</setter>
         <setter object="window_title" property="visible">true</setter>
         <setter object="switcher_bar" property="reveal">true</setter>
