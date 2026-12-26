@@ -124,6 +124,8 @@ Módulos sem tela: `resources.rs` (GResource), `settings.rs` (GSettings), `worke
 - `var(--…)` só com GTK 4.16 ou mais recente.
 - Exceção: cores que são dados, como os LEDs, a grade de cores e o arco-íris.
 - Ícones simbólicos do tema padrão. Um ícone próprio entra no GResource.
+- O ícone do app usa cores lisas da paleta do GNOME, na grade de 2 px. O simbólico tem as mesmas teclas:
+  uma mudança em um vale para o outro.
 
 ## Layout
 
