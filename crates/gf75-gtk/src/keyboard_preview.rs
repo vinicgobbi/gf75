@@ -20,6 +20,8 @@ const MIN_WIDTH: i32 = 280;
 const NATURAL_WIDTH: i32 = 640;
 /// Altura das legendas, em u.
 const LEGEND_SIZE: f32 = 0.32;
+/// Margem das legendas, em u. Estreita e só à esquerda, para PgUp e PgDn caberem.
+const LEGEND_INSET: f32 = 0.06;
 /// Abaixo deste tamanho, em `sp`, as legendas somem. Quem amplia o texto do
 /// sistema precisa delas maiores.
 const MIN_LEGEND: f64 = 8.0;
@@ -492,18 +494,28 @@ impl KeyboardPreview {
         unit: f32,
         color: &gdk::RGBA,
     ) {
-        // Estreita, para PgUp e PgDn caberem.
-        let inset = 0.06 * unit;
-        let layout = self.create_pango_layout(Some(text));
-        let mut font = layout.context().font_description().unwrap_or_default();
-        font.set_absolute_size(f64::from(LEGEND_SIZE * unit) * f64::from(pango::SCALE));
-        layout.set_font_description(Some(&font));
-        layout.set_width(((cap.width() - 2.0 * inset).max(0.0) * pango::SCALE as f32) as i32);
-        layout.set_ellipsize(pango::EllipsizeMode::End);
+        let inset = LEGEND_INSET * unit;
         snapshot.save();
         snapshot.translate(&graphene::Point::new(cap.x() + inset, cap.y() + inset));
-        snapshot.append_layout(&layout, color);
+        snapshot.append_layout(&self.legend_layout(cap.width(), text, unit), color);
         snapshot.restore();
+    }
+
+    fn legend_layout(&self, cap_width: f32, text: &str, unit: f32) -> pango::Layout {
+        let width = (cap_width - LEGEND_INSET * unit).max(0.0);
+        let layout = self.create_pango_layout(Some(text));
+        layout.set_width((width * pango::SCALE as f32) as i32);
+        layout.set_ellipsize(pango::EllipsizeMode::End);
+        let mut font = layout.context().font_description().unwrap_or_default();
+        let size = legend_size(unit);
+        font.set_absolute_size(size * f64::from(pango::SCALE));
+        layout.set_font_description(Some(&font));
+        // Em algumas fontes, PgUp e PgDn passam um pouco da tecla.
+        if layout.is_ellipsized() {
+            font.set_absolute_size((size - 1.0) * f64::from(pango::SCALE));
+            layout.set_font_description(Some(&font));
+        }
+        layout
     }
 }
 
@@ -521,7 +533,13 @@ fn rgba(color: Rgb, alpha: f32) -> gdk::RGBA {
 fn legends_fit(unit: f32) -> bool {
     let settings = gtk::Settings::default();
     let minimum = adw::LengthUnit::Sp.to_px(MIN_LEGEND, settings.as_ref());
-    f64::from(LEGEND_SIZE * unit) >= minimum
+    legend_size(unit) >= minimum
+}
+
+/// Tamanho das legendas em pixels inteiros: com frações, o ajuste da fonte à grade corta o
+/// topo das letras.
+fn legend_size(unit: f32) -> f64 {
+    f64::from(LEGEND_SIZE * unit).floor()
 }
 
 /// Mistura `amount` de `other` em `base`, mantendo a transparência de `base`.
@@ -719,6 +737,18 @@ pub mod tests {
         settings.set_gtk_xft_dpi(normal * 3 / 2);
         assert!(!legends_fit(27.0) && legends_fit(40.0));
         settings.set_gtk_xft_dpi(normal);
+
+        // Em pixels inteiros, elas saem sem cortes e cabem nas teclas.
+        for unit in 25..=60 {
+            let unit = unit as f32;
+            for key in &widget.layout().keys {
+                let width = (key.rect.width - KEY_GAP) * unit;
+                let layout = widget.legend_layout(width, &key.label, unit);
+                let size = layout.font_description().unwrap().size();
+                assert_eq!(size % pango::SCALE, 0, "tamanho da legenda a {unit}");
+                assert!(!layout.is_ellipsized(), "{} cortada a {unit}", key.label);
+            }
+        }
 
         // Mantém a proporção do gabinete.
         let (width, height) = widget.total_size();
