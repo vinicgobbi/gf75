@@ -115,6 +115,11 @@ Módulos sem tela: `resources.rs` (GResource), `settings.rs` (GSettings), `worke
 - Desativar um controle em foco exige devolver o foco depois.
 - Linha com um controle próprio não recebe foco; o controle, sim.
 - Imagem que muda o tempo todo tem descrição fixa.
+- Toda faixa entra em `watch_banners`, que a anuncia: o leitor de tela não percebe um `AdwBanner`
+  sozinho. Os toasts já são anunciados pela libadwaita.
+- Escala que não começa em zero informa `value-min` 0 à acessibilidade. O Orca não desconta o mínimo e
+  passaria de 100%.
+- Botões repetidos com o mesmo texto têm nomes acessíveis diferentes, como "Página da versão 1.3.0".
 - Contraste mínimo de 4,5:1 em textos desenhados pelo app.
 
 ## Cores e desenho
