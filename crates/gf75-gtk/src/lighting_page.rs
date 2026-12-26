@@ -13,7 +13,7 @@ use gf75_core::{
 };
 use gtk::{gio, glib};
 
-use crate::color_section::{ColorGrid, accent_description, color_button, from_rgba, to_rgba};
+use crate::color_section::{ColorChoice, ColorSection};
 use crate::details_dialog::reset_hint;
 use crate::i18n::tr;
 use crate::keyboard_preview::KeyboardPreview;
@@ -62,13 +62,7 @@ pub struct LightingPage {
     effect_names: gtk::StringList,
     /// Na mesma ordem da lista em `effect`.
     styles: Vec<Style>,
-    colors: adw::PreferencesGroup,
-    sync: adw::SwitchRow,
-    grid: gtk::FlowBox,
-    presets: Vec<(gtk::ToggleButton, Rgb)>,
-    multicolor: gtk::ToggleButton,
-    multicolor_cell: gtk::FlowBoxChild,
-    custom: gtk::ColorDialogButton,
+    colors: ColorSection,
     brightness_row: adw::ActionRow,
     brightness: gtk::Scale,
     speed_row: adw::ActionRow,
@@ -131,26 +125,6 @@ impl LightingPage {
             .model(&effect_names)
             .build();
 
-        let sync = adw::SwitchRow::builder()
-            .title(tr("Use System Color", "Usar cor do sistema"))
-            .build();
-
-        let ColorGrid {
-            grid,
-            presets,
-            multicolor,
-            multicolor_cell,
-        } = ColorGrid::new();
-
-        let custom = color_button();
-        let custom_row = adw::ActionRow::builder()
-            .title(tr("Other Color", "Outra cor"))
-            .activatable_widget(&custom)
-            // O foco fica no botão, sem uma segunda parada na linha.
-            .focusable(false)
-            .build();
-        custom_row.add_suffix(&custom);
-
         let (brightness_row, brightness) = scale_row(tr("Brightness", "Brilho"), 9.0);
         let (speed_row, speed) = scale_row(
             tr("Speed", "Velocidade"),
@@ -162,17 +136,7 @@ impl LightingPage {
         keyboard.add(&keyboard_row);
         keyboard.add(&power);
         keyboard.add(&effect);
-        let colors = adw::PreferencesGroup::builder()
-            .title(tr("Color", "Cor"))
-            .build();
-        let grid_row = adw::PreferencesRow::builder()
-            .child(&grid)
-            .activatable(false)
-            .focusable(false)
-            .build();
-        colors.add(&sync);
-        colors.add(&grid_row);
-        colors.add(&custom_row);
+        let colors = ColorSection::default();
         let level = adw::PreferencesGroup::new();
         level.add(&brightness_row);
         level.add(&speed_row);
@@ -234,12 +198,6 @@ impl LightingPage {
             effect_names,
             styles,
             colors,
-            sync,
-            grid,
-            presets,
-            multicolor,
-            multicolor_cell,
-            custom,
             brightness_row,
             brightness,
             speed_row,
@@ -289,48 +247,9 @@ impl LightingPage {
         });
 
         let weak = Rc::downgrade(self);
-        self.sync.connect_active_notify(move |row| {
-            if let Some(controls) = weak.upgrade()
-                && !controls.updating.get()
-            {
-                let on = row.is_active();
-                controls.set_synced(on);
-                match controls.accent.get().color().filter(|_| on) {
-                    Some(color) => controls.show_color(color),
-                    // Sem a cor do sistema, volta a valer a do teclado.
-                    None => controls.edit(|edits| edits.color = None),
-                }
-            }
-        });
-
-        for (button, color) in &self.presets {
-            let (weak, color) = (Rc::downgrade(self), *color);
-            button.connect_clicked(move |_| {
-                if let Some(controls) = weak.upgrade() {
-                    controls.edit_color(color);
-                }
-            });
-        }
-
-        let weak = Rc::downgrade(self);
-        self.multicolor.connect_clicked(move |_| {
-            if let Some(controls) = weak.upgrade()
-                && !controls.updating.get()
-            {
-                controls.set_synced(false);
-                controls.edit(|edits| {
-                    edits.color = None;
-                    edits.multicolor = true;
-                    edits.power = Some(true);
-                });
-            }
-        });
-
-        // Só muda quando o usuário confirma a cor na janela de escolha.
-        let weak = Rc::downgrade(self);
-        self.custom.connect_rgba_notify(move |button| {
+        self.colors.connect_chosen(move |choice| {
             if let Some(controls) = weak.upgrade() {
-                controls.edit_color(from_rgba(&button.rgba()));
+                controls.choose(choice);
             }
         });
 
@@ -471,11 +390,29 @@ impl LightingPage {
         }
     }
 
-    /// Uma cor escolhida à mão deixa de seguir a do sistema.
-    fn edit_color(&self, color: Rgb) {
-        if !self.updating.get() {
-            self.set_synced(false);
-            self.show_color(color);
+    fn choose(&self, choice: ColorChoice) {
+        match choice {
+            ColorChoice::System(on) => {
+                self.set_synced(on);
+                match self.accent.get().color().filter(|_| on) {
+                    Some(color) => self.show_color(color),
+                    // Sem a cor do sistema, volta a valer a do teclado.
+                    None => self.edit(|edits| edits.color = None),
+                }
+            }
+            // Uma cor escolhida à mão deixa de seguir a do sistema.
+            ColorChoice::Color(color) => {
+                self.set_synced(false);
+                self.show_color(color);
+            }
+            ColorChoice::Multicolor => {
+                self.set_synced(false);
+                self.edit(|edits| {
+                    edits.color = None;
+                    edits.multicolor = true;
+                    edits.power = Some(true);
+                });
+            }
         }
     }
 
@@ -525,8 +462,7 @@ impl LightingPage {
     pub fn set_accent(&self, accent: Accent) {
         self.accent.set(accent);
         self.draft.borrow_mut().set_follow(self.follow());
-        self.sync.set_sensitive(accent.color().is_some());
-        self.sync.set_subtitle(accent_description(accent));
+        self.colors.set_accent(accent);
         self.render();
     }
 
@@ -614,9 +550,7 @@ impl LightingPage {
 
     /// Mostra nos controles o estado lido com os ajustes por cima.
     fn render(&self) {
-        self.updating.set(true);
-        self.sync.set_active(self.synced.get());
-        self.updating.set(false);
+        self.colors.show_system(self.synced.get());
         // Copiado antes de mexer nos controles, que avisam quando mudam.
         let (applied, preview, style, dirty, connected) = {
             let draft = self.draft.borrow();
@@ -687,16 +621,10 @@ impl LightingPage {
             _ => "",
         });
         self.colors.set_visible(accepts_color);
-        self.multicolor_cell.set_visible(is_effect);
-        // Com o multicolorido são 11, em duas linhas parecidas.
-        self.grid
-            .set_max_children_per_line(if is_effect { 6 } else { 10 });
-        for (button, preset) in &self.presets {
-            button.set_active(color == Some(*preset));
-        }
-        self.multicolor.set_active(multicolor);
+        self.colors.offer_multicolor(is_effect);
+        self.colors.show_color(color, multicolor);
         if let Some(color) = color {
-            self.custom.set_rgba(&to_rgba(color));
+            self.colors.show_custom(color);
         }
         self.brightness_row.set_sensitive(on && style.is_some());
         self.speed_row.set_sensitive(on);
@@ -841,7 +769,7 @@ pub mod tests {
     use gf75_core::Settings;
 
     use super::*;
-    use crate::color_section::PRESETS;
+    use crate::color_section::{PRESETS, to_rgba};
 
     impl LightingPage {
         /// Iluminação mostrada na prévia, com os ajustes.
@@ -901,11 +829,11 @@ pub mod tests {
             assert!(controls.draft.borrow().edits().is_empty());
             assert!(!controls.apply_action.is_enabled());
         }
-        assert!(controls.presets[2].0.is_active());
+        assert!(controls.colors.preset(2).is_active());
 
         // Nada é enviado antes de "Aplicar", e tudo vai em um só pedido.
-        controls.presets[5].0.emit_clicked();
-        controls.custom.set_rgba(&to_rgba(blue));
+        controls.colors.preset(5).emit_clicked();
+        controls.colors.custom_button().set_rgba(&to_rgba(blue));
         for value in [8.2, 6.0, 3.6] {
             move_to(value);
         }
@@ -940,7 +868,7 @@ pub mod tests {
 
         // Com os LEDs apagados ou em outro efeito, escolher a cor os liga.
         controls.update(&lighting(Mode::Off, Some(blue), 4));
-        controls.presets[0].0.emit_clicked();
+        controls.colors.preset(0).emit_clicked();
         assert!(controls.power.is_active());
         assert_eq!(controls.draft.borrow().edits().power, Some(true));
         // Desligar de novo mantém a cor escolhida, mas não liga os LEDs.
@@ -949,19 +877,19 @@ pub mod tests {
         assert_eq!(controls.draft.borrow().edits().color, Some(PRESETS[0].1));
         forget(&controls);
         controls.update(&lighting(Mode::Other, Some(PRESETS[0].1), 4));
-        assert!(!controls.presets[0].0.is_active());
+        assert!(!controls.colors.preset(0).is_active());
         assert!(!controls.brightness_row.is_sensitive());
-        controls.presets[0].0.emit_clicked();
+        controls.colors.preset(0).emit_clicked();
         assert_eq!(controls.draft.borrow().edits().color, Some(PRESETS[0].1));
         assert!(controls.brightness_row.is_sensitive());
 
         // Desconectar mantém os ajustes, mas não deixa aplicar.
-        controls.presets[0].0.emit_clicked();
+        controls.colors.preset(0).emit_clicked();
         controls.disconnect();
         assert!(controls.has_edits() && !controls.apply_action.is_enabled());
         assert!(controls.discard.is_visible() && controls.page.is_sensitive());
         assert!(
-            controls.presets[0].0.is_active(),
+            controls.colors.preset(0).is_active(),
             "a prévia continua com o ajuste"
         );
         controls.update(&lighting(Mode::Fixed, Some(blue), 4));
@@ -996,10 +924,13 @@ pub mod tests {
         let mut reasons = Vec::new();
         for accent in MISSING {
             controls.set_accent(accent);
-            assert!(!controls.sync.is_sensitive() && !controls.sync.is_active());
-            reasons.push(controls.sync.subtitle().unwrap());
+            assert!(
+                !controls.colors.system_row().is_sensitive()
+                    && !controls.colors.system_row().is_active()
+            );
+            reasons.push(controls.colors.system_row().subtitle().unwrap());
             assert!(!controls.has_edits() && controls.page.is_sensitive());
-            controls.presets[5].0.emit_clicked();
+            controls.colors.preset(5).emit_clicked();
             move_to(3.0);
             assert_eq!(controls.edits().color, Some(PRESETS[5].1));
             assert_eq!(controls.edits().brightness, Some(3));
@@ -1016,46 +947,52 @@ pub mod tests {
 
         // Ligar a opção oferece a cor do sistema; escolher outra a desliga.
         controls.set_accent(Accent::Available(blue));
-        assert!(controls.sync.is_sensitive() && !controls.has_edits());
-        controls.sync.set_active(true);
+        assert!(controls.colors.system_row().is_sensitive() && !controls.has_edits());
+        controls.colors.system_row().set_active(true);
         assert_eq!(synced.take(), Some(true));
         assert_eq!(controls.draft.borrow().edits().color, Some(blue));
-        controls.presets[5].0.emit_clicked();
+        controls.colors.preset(5).emit_clicked();
         assert_eq!(synced.take(), Some(false));
-        assert!(!controls.sync.is_active());
+        assert!(!controls.colors.system_row().is_active());
         assert_eq!(controls.draft.borrow().edits().color, Some(PRESETS[5].1));
 
         // Desligar a opção volta à cor do teclado.
-        controls.sync.set_active(true);
-        controls.sync.set_active(false);
+        controls.colors.system_row().set_active(true);
+        controls.colors.system_row().set_active(false);
         assert_eq!(synced.take(), Some(false));
         assert!(!controls.has_edits());
 
         // Perder o portal não apaga a preferência.
-        controls.sync.set_active(true);
+        controls.colors.system_row().set_active(true);
         synced.take();
         forget(&controls);
         controls.update(&lighting(Mode::Fixed, Some(PRESETS[2].1), 9));
         for accent in MISSING {
             controls.set_accent(accent);
-            assert!(controls.sync.is_active() && !controls.sync.is_sensitive());
+            assert!(
+                controls.colors.system_row().is_active()
+                    && !controls.colors.system_row().is_sensitive()
+            );
             assert!(!controls.has_edits(), "sem a cor, nada a aplicar");
             assert_eq!(controls.sync_change(), None);
             controls.set_accent(Accent::Available(blue));
-            assert!(controls.sync.is_active() && controls.sync.is_sensitive());
+            assert!(
+                controls.colors.system_row().is_active()
+                    && controls.colors.system_row().is_sensitive()
+            );
             assert_eq!(synced.take(), None);
         }
 
         // Escolher outra cor deixa de seguir a do sistema, mesmo sem ela.
         controls.set_accent(Accent::Unsupported);
-        controls.presets[5].0.emit_clicked();
-        assert!(!controls.sync.is_active());
+        controls.colors.preset(5).emit_clicked();
+        assert!(!controls.colors.system_row().is_active());
         assert_eq!(synced.take(), Some(false));
         controls.set_accent(Accent::Available(blue));
-        assert!(!controls.sync.is_active());
+        assert!(!controls.colors.system_row().is_active());
         assert_eq!(controls.edits().color, Some(PRESETS[5].1));
         controls.discard_edits();
-        controls.sync.set_active(true);
+        controls.colors.system_row().set_active(true);
         synced.take();
 
         // Só acompanha uma cor fixa acesa e diferente.
@@ -1088,7 +1025,7 @@ pub mod tests {
         let record = dirty.clone();
         controls.connect_dirty(move |on| record.set(Some(on)));
         assert!(!controls.discard.is_visible());
-        controls.presets[5].0.emit_clicked();
+        controls.colors.preset(5).emit_clicked();
         move_to(3.0);
         assert!(controls.discard.is_visible() && controls.apply_action.is_enabled());
         assert_eq!(dirty.take(), Some(true));
@@ -1110,19 +1047,19 @@ pub mod tests {
         assert!(!controls.has_edits());
         assert!(!controls.discard.is_visible() && !controls.apply_action.is_enabled());
         assert_eq!(dirty.take(), Some(false));
-        assert!(controls.presets[2].0.is_active());
+        assert!(controls.colors.preset(2).is_active());
         assert_eq!(controls.brightness.value(), 9.0);
 
         // Com a cor do sistema diferente, descartar deixa de segui-la.
-        controls.sync.set_active(true);
+        controls.colors.system_row().set_active(true);
         assert_eq!(synced.take(), Some(true));
         assert!(controls.has_edits());
         controls.discard_action.activate(None);
-        assert!(!controls.has_edits() && !controls.sync.is_active());
+        assert!(!controls.has_edits() && !controls.colors.system_row().is_active());
         assert_eq!(synced.take(), Some(false));
 
         // Durante a gravação, não dá para descartar.
-        controls.presets[5].0.emit_clicked();
+        controls.colors.preset(5).emit_clicked();
         controls.apply_action.activate(None);
         assert!(!controls.discard_action.is_enabled());
         assert_eq!(sent.take().len(), 1);
@@ -1138,7 +1075,7 @@ pub mod tests {
         assert_ne!(controls.keyboard_row.subtitle().unwrap(), remembered);
         // Uma gravação interrompida pela desconexão libera os controles.
         controls.update(&lighting(Mode::Fixed, Some(PRESETS[5].1), 9));
-        controls.presets[0].0.emit_clicked();
+        controls.colors.preset(0).emit_clicked();
         controls.apply_action.activate(None);
         assert_eq!(sent.take().len(), 1);
         controls.disconnect();
@@ -1181,12 +1118,12 @@ pub mod tests {
 
         // Escolher um efeito mostra os ajustes dele e descarta os do anterior.
         reset(state(Mode::Fixed, None));
-        assert!(!controls.speed_row.is_visible() && !controls.multicolor_cell.is_visible());
-        controls.presets[5].0.emit_clicked();
+        assert!(!controls.speed_row.is_visible() && !controls.colors.offers_multicolor());
+        controls.colors.preset(5).emit_clicked();
         pick(style(6));
         assert_eq!(controls.brightness.value(), 7.0);
         assert_eq!(controls.speed.value(), 4.0);
-        assert!(controls.speed_row.is_visible() && controls.multicolor.is_active());
+        assert!(controls.speed_row.is_visible() && controls.colors.multicolor_button().is_active());
         let _: bool = controls
             .speed
             .emit_by_name("change-value", &[&gtk::ScrollType::Jump, &1.0]);
@@ -1202,13 +1139,13 @@ pub mod tests {
 
         // Cor e multicolorido se excluem.
         reset(state(Mode::Effect(effect(6)), Some(red)));
-        assert!(controls.presets[0].0.is_active());
-        controls.multicolor.emit_clicked();
-        assert!(controls.request().multicolor && controls.multicolor.is_active());
-        controls.presets[3].0.emit_clicked();
+        assert!(controls.colors.preset(0).is_active());
+        controls.colors.multicolor_button().emit_clicked();
+        assert!(controls.request().multicolor && controls.colors.multicolor_button().is_active());
+        controls.colors.preset(3).emit_clicked();
         assert!(!controls.request().multicolor);
         assert_eq!(controls.request().color, Some(PRESETS[3].1));
-        controls.presets[0].0.emit_clicked();
+        controls.colors.preset(0).emit_clicked();
         assert!(!controls.has_edits());
 
         // Voltar ao efeito aceso ou à cor fixa.
@@ -1245,7 +1182,7 @@ pub mod tests {
         // A cor do sistema também vale para os efeitos que aceitam cor.
         controls.set_accent(Accent::Available(blue));
         reset(state(Mode::Effect(effect(6)), Some(red)));
-        controls.sync.set_active(true);
+        controls.colors.system_row().set_active(true);
         let follow = Change {
             style: style(6),
             color: Some(blue),
@@ -1253,11 +1190,11 @@ pub mod tests {
         };
         assert_eq!(controls.request(), follow);
         assert_eq!(controls.sync_change(), Some(follow));
-        controls.multicolor.emit_clicked();
+        controls.colors.multicolor_button().emit_clicked();
         assert!(!controls.synced.get());
 
         // Nos que têm cores próprias, a cor some e a preferência continua.
-        controls.sync.set_active(true);
+        controls.colors.system_row().set_active(true);
         for number in [3, 15, 16, 17] {
             forget(controls);
             controls.update(&state(Mode::Effect(effect(number)), None));
@@ -1286,7 +1223,7 @@ pub mod tests {
         assert!(!controls.has_edits() && !controls.effect.is_sensitive());
         assert!(!controls.effect.subtitle().unwrap().is_empty());
         controls.update(&state(Mode::Other, None));
-        controls.presets[3].0.emit_clicked();
+        controls.colors.preset(3).emit_clicked();
         assert_eq!(controls.request().style, Some(Style::Fixed));
         assert_eq!(controls.preview_lighting().unwrap().mode, Mode::Fixed);
         assert!(controls.apply_action.is_enabled());

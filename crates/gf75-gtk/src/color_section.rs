@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Cores predefinidas e amostras, as mesmas nas abas da iluminação e da reação.
+//! Seção de cores, a mesma nas abas da iluminação e da reação.
 
+use std::cell::{Cell, OnceCell};
 use std::f64::consts::TAU;
+use std::sync::OnceLock;
 
+use adw::prelude::*;
+use adw::subclass::prelude::*;
 use gf75_core::{Accent, Rgb};
-use gtk::gdk;
-use gtk::prelude::*;
+use gtk::{gdk, glib};
 
 use crate::i18n::tr;
 use crate::keyboard_preview::HIGH_CONTRAST_EDGE;
@@ -27,7 +30,7 @@ pub const PRESETS: [((&str, &str), Rgb); 10] = [
 ];
 
 /// De onde vem a cor do sistema ou por que ela não pode ser usada agora.
-pub fn accent_description(accent: Accent) -> &'static str {
+fn accent_description(accent: Accent) -> &'static str {
     match accent {
         Accent::Checking => tr(
             "Checking the accent color…",
@@ -114,62 +117,251 @@ const RAINBOW: [Rgb; 6] = [
     Rgb::new(0xff, 0x00, 0xff),
 ];
 
-/// Grade com as cores predefinidas e o multicolorido, em um grupo de botões.
-pub struct ColorGrid {
-    pub grid: gtk::FlowBox,
-    pub presets: Vec<(gtk::ToggleButton, Rgb)>,
-    pub multicolor: gtk::ToggleButton,
-    pub multicolor_cell: gtk::FlowBoxChild,
+/// O que o usuário escolheu na seção.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, glib::Boxed)]
+#[boxed_type(name = "Gf75ColorChoice")]
+pub enum ColorChoice {
+    /// Ligou ou desligou a cor do sistema.
+    System(bool),
+    Color(Rgb),
+    Multicolor,
 }
 
-impl ColorGrid {
-    pub fn new() -> Self {
-        let grid = gtk::FlowBox::builder()
-            .selection_mode(gtk::SelectionMode::None)
-            .min_children_per_line(5)
-            .max_children_per_line(10)
-            .homogeneous(true)
-            .margin_top(6)
-            .margin_bottom(6)
-            .build();
+mod imp {
+    use super::*;
+
+    #[derive(Default, gtk::CompositeTemplate)]
+    #[template(resource = "/br/dev/vinicgobbi/gf75/color_section.ui")]
+    pub struct ColorSection {
+        #[template_child]
+        pub system_row: TemplateChild<adw::SwitchRow>,
+        #[template_child]
+        pub palette_box: TemplateChild<gtk::FlowBox>,
+        #[template_child]
+        pub custom_button: TemplateChild<gtk::ColorDialogButton>,
+        pub presets: OnceCell<Vec<(gtk::ToggleButton, Rgb)>>,
+        pub multicolor: OnceCell<gtk::ToggleButton>,
+        /// Ignora os avisos dos controles enquanto uma escolha é mostrada neles.
+        pub updating: Cell<bool>,
+    }
+
+    #[glib::object_subclass]
+    impl ObjectSubclass for ColorSection {
+        const NAME: &'static str = "Gf75ColorSection";
+        type Type = super::ColorSection;
+        type ParentType = adw::PreferencesGroup;
+
+        fn class_init(klass: &mut Self::Class) {
+            klass.bind_template();
+        }
+
+        fn instance_init(object: &glib::subclass::InitializingObject<Self>) {
+            object.init_template();
+        }
+    }
+
+    impl ObjectImpl for ColorSection {
+        fn signals() -> &'static [glib::subclass::Signal] {
+            static SIGNALS: OnceLock<Vec<glib::subclass::Signal>> = OnceLock::new();
+            SIGNALS.get_or_init(|| {
+                vec![
+                    glib::subclass::Signal::builder("chosen")
+                        .param_types([ColorChoice::static_type()])
+                        .build(),
+                ]
+            })
+        }
+
+        fn constructed(&self) {
+            self.parent_constructed();
+            self.obj().fill_palette();
+            self.obj().connect_controls();
+        }
+    }
+    impl WidgetImpl for ColorSection {}
+    impl PreferencesGroupImpl for ColorSection {}
+}
+
+glib::wrapper! {
+    pub struct ColorSection(ObjectSubclass<imp::ColorSection>)
+        @extends adw::PreferencesGroup, gtk::Widget,
+        @implements gtk::Accessible, gtk::Buildable, gtk::ConstraintTarget;
+}
+
+impl Default for ColorSection {
+    fn default() -> Self {
+        glib::Object::new()
+    }
+}
+
+impl ColorSection {
+    /// As cores predefinidas e o multicolorido, em um grupo de botões.
+    fn fill_palette(&self) {
+        let imp = self.imp();
         let mut presets: Vec<(gtk::ToggleButton, Rgb)> = Vec::new();
         for ((english, portuguese), color) in PRESETS {
-            let name = tr(english, portuguese);
-            let button = gtk::ToggleButton::builder()
-                .tooltip_text(name)
-                .css_classes(["circular", "flat"])
-                .halign(gtk::Align::Center)
-                .build();
-            button.update_property(&[gtk::accessible::Property::Label(name)]);
-            button.set_child(Some(&swatch(Some(color), &button)));
+            let button = palette_button(tr(english, portuguese), Some(color));
             button.set_group(presets.first().map(|(first, _)| first));
-            grid.append(&button);
+            imp.palette_box.append(&button);
             presets.push((button, color));
         }
-        let name = tr("Multicolor", "Multicolorido");
-        let multicolor = gtk::ToggleButton::builder()
-            .tooltip_text(name)
-            .css_classes(["circular", "flat"])
-            .halign(gtk::Align::Center)
-            .build();
-        multicolor.update_property(&[gtk::accessible::Property::Label(name)]);
-        multicolor.set_child(Some(&swatch(None, &multicolor)));
+        let multicolor = palette_button(tr("Multicolor", "Multicolorido"), None);
         multicolor.set_group(presets.first().map(|(first, _)| first));
-        let multicolor_cell = gtk::FlowBoxChild::builder().child(&multicolor).build();
-        grid.append(&multicolor_cell);
+        imp.palette_box.append(&multicolor);
         // O foco fica nos botões, não nas células que os contêm.
-        let mut cell = grid.first_child();
+        let mut cell = imp.palette_box.first_child();
         while let Some(widget) = cell {
             widget.set_focusable(false);
             cell = widget.next_sibling();
         }
+        let _ = imp.presets.set(presets);
+        let _ = imp.multicolor.set(multicolor);
+        self.offer_multicolor(true);
+    }
 
-        Self {
-            grid,
-            presets,
-            multicolor,
-            multicolor_cell,
+    fn connect_controls(&self) {
+        let imp = self.imp();
+        imp.system_row.connect_active_notify(glib::clone!(
+            #[weak(rename_to = section)]
+            self,
+            move |row| section.choose(ColorChoice::System(row.is_active()))
+        ));
+        for (button, color) in self.presets() {
+            let color = *color;
+            button.connect_clicked(glib::clone!(
+                #[weak(rename_to = section)]
+                self,
+                move |_| section.choose(ColorChoice::Color(color))
+            ));
         }
+        self.multicolor().connect_clicked(glib::clone!(
+            #[weak(rename_to = section)]
+            self,
+            move |_| section.choose(ColorChoice::Multicolor)
+        ));
+        // Só muda quando o usuário confirma a cor na janela de escolha.
+        imp.custom_button.connect_rgba_notify(glib::clone!(
+            #[weak(rename_to = section)]
+            self,
+            move |button| section.choose(ColorChoice::Color(from_rgba(&button.rgba())))
+        ));
+    }
+
+    fn choose(&self, choice: ColorChoice) {
+        if !self.imp().updating.get() {
+            self.emit_by_name::<()>("chosen", &[&choice]);
+        }
+    }
+
+    /// Avisa só das escolhas do usuário, não das mostradas pelos métodos abaixo.
+    pub fn connect_chosen(&self, on_chosen: impl Fn(ColorChoice) + 'static) {
+        self.connect_closure(
+            "chosen",
+            false,
+            glib::closure_local!(move |_: Self, choice: ColorChoice| on_chosen(choice)),
+        );
+    }
+
+    fn update(&self, change: impl FnOnce(&imp::ColorSection)) {
+        let imp = self.imp();
+        let before = imp.updating.replace(true);
+        change(imp);
+        imp.updating.set(before);
+    }
+
+    /// Se a cor do sistema está em uso.
+    pub fn show_system(&self, on: bool) {
+        self.update(|imp| imp.system_row.set_active(on));
+    }
+
+    /// Marca a cor em uso na grade, se for uma das predefinidas, ou o multicolorido.
+    pub fn show_color(&self, color: Option<Rgb>, multicolor: bool) {
+        self.update(|_| {
+            for (button, preset) in self.presets() {
+                button.set_active(color == Some(*preset));
+            }
+            self.multicolor().set_active(multicolor);
+        });
+    }
+
+    /// A cor mostrada em "Outra cor".
+    pub fn show_custom(&self, color: Rgb) {
+        self.update(|imp| imp.custom_button.set_rgba(&to_rgba(color)));
+    }
+
+    /// Sem uma cor do sistema, a opção fica desativada e explica o motivo.
+    pub fn set_accent(&self, accent: Accent) {
+        let row = &self.imp().system_row;
+        row.set_sensitive(accent.color().is_some());
+        row.set_subtitle(accent_description(accent));
+    }
+
+    /// Se o multicolorido aparece na grade.
+    pub fn offer_multicolor(&self, offered: bool) {
+        if let Some(cell) = self.multicolor().parent() {
+            cell.set_visible(offered);
+        }
+        // Com ele são 11, em duas linhas parecidas.
+        self.imp()
+            .palette_box
+            .set_max_children_per_line(if offered { 6 } else { 10 });
+    }
+
+    fn presets(&self) -> &[(gtk::ToggleButton, Rgb)] {
+        self.imp().presets.get().map_or(&[], Vec::as_slice)
+    }
+
+    fn multicolor(&self) -> &gtk::ToggleButton {
+        self.imp()
+            .multicolor
+            .get()
+            .expect("criado com a seção, em constructed")
+    }
+}
+
+fn palette_button(name: &str, color: Option<Rgb>) -> gtk::ToggleButton {
+    let button = gtk::ToggleButton::builder()
+        .tooltip_text(name)
+        .css_classes(["circular", "flat"])
+        .halign(gtk::Align::Center)
+        .build();
+    button.update_property(&[gtk::accessible::Property::Label(name)]);
+    button.set_child(Some(&swatch(color, &button)));
+    button
+}
+
+/// Os controles, para os testes das abas agirem como o usuário.
+#[cfg(test)]
+impl ColorSection {
+    pub fn system_row(&self) -> adw::SwitchRow {
+        self.imp().system_row.get()
+    }
+
+    pub fn custom_button(&self) -> gtk::ColorDialogButton {
+        self.imp().custom_button.get()
+    }
+
+    pub fn preset(&self, index: usize) -> gtk::ToggleButton {
+        self.presets()[index].0.clone()
+    }
+
+    pub fn multicolor_button(&self) -> gtk::ToggleButton {
+        self.multicolor().clone()
+    }
+
+    pub fn offers_multicolor(&self) -> bool {
+        self.multicolor()
+            .parent()
+            .is_some_and(|cell| cell.is_visible())
+    }
+
+    /// As cores marcadas na grade.
+    pub fn marked(&self) -> Vec<Rgb> {
+        self.presets()
+            .iter()
+            .filter(|(button, _)| button.is_active())
+            .map(|(_, color)| *color)
+            .collect()
     }
 }
 
@@ -199,7 +391,7 @@ pub fn from_rgba(rgba: &gdk::RGBA) -> Rgb {
 
 /// Amostra decorativa, marcada quando o botão está ativo. O nome da cor fica nele.
 /// Sem uma cor, mostra várias.
-pub fn swatch(color: Option<Rgb>, button: &gtk::ToggleButton) -> gtk::DrawingArea {
+fn swatch(color: Option<Rgb>, button: &gtk::ToggleButton) -> gtk::DrawingArea {
     let area = gtk::DrawingArea::builder()
         .content_width(28)
         .content_height(28)

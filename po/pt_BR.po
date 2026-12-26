@@ -108,3 +108,15 @@ msgstr "Fechar janela"
 
 msgid "Quit"
 msgstr "Encerrar"
+
+msgid "Color"
+msgstr "Cor"
+
+msgid "Use System Color"
+msgstr "Usar cor do sistema"
+
+msgid "Other Color"
+msgstr "Outra cor"
+
+msgid "Choose Color"
+msgstr "Escolher cor"
