@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-<interface>
+<interface domain="gf75">
   <requires lib="gtk" version="4.14"/>
   <requires lib="libadwaita" version="1.5"/>
 
@@ -141,7 +141,8 @@
                   <object class="AdwPreferencesGroup" id="report_group">
                     <child>
                       <object class="AdwActionRow">
-                        <property name="title" translatable="yes">How to Report This Revision</property>
+                        <property name="title" translatable="yes">_How to Report This Revision</property>
+                        <property name="use-underline">true</property>
                         <property name="activatable">true</property>
                         <property name="action-name">win.report-revision</property>
                         <child type="suffix">

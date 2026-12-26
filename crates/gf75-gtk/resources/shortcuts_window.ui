@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-<interface>
+<interface domain="gf75">
   <!-- Reserva para a libadwaita anterior à 1.8, com os mesmos atalhos de
        shortcuts_dialog.ui. O GtkShortcutsWindow está descontinuado desde o GTK 4.18. -->
   <object class="GtkShortcutsWindow" id="shortcuts">

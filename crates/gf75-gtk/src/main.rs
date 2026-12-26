@@ -25,6 +25,7 @@ use crate::i18n::tr;
 const APP_ID: &str = "br.dev.vinicgobbi.gf75";
 
 fn main() -> glib::ExitCode {
+    i18n::init();
     resources::register();
     let app = adw::Application::builder()
         .application_id(APP_ID)
@@ -35,10 +36,7 @@ fn main() -> glib::ExitCode {
         glib::Char::from(0),
         glib::OptionFlags::NONE,
         glib::OptionArg::None,
-        tr(
-            "Start without opening the window",
-            "Inicia sem abrir a janela",
-        ),
+        tr("Start without opening the window"),
         None,
     );
     window::add_quit(&app);

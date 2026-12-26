@@ -11,47 +11,32 @@ use adw::subclass::prelude::*;
 use gf75_core::{Accent, Rgb};
 use gtk::{gdk, glib};
 
-use crate::i18n::tr;
+use crate::i18n::{mark, tr, tr_with};
 use crate::keyboard_preview::HIGH_CONTRAST_EDGE;
 
 /// Cores puras, que ficam mais fiéis nos LEDs. Com exceção de laranja, roxo e
 /// rosa, todas já existem na paleta de fábrica do teclado.
-pub const PRESETS: [((&str, &str), Rgb); 10] = [
-    (("Red", "Vermelho"), Rgb::new(0xff, 0x00, 0x00)),
-    (("Orange", "Laranja"), Rgb::new(0xff, 0x60, 0x00)),
-    (("Yellow", "Amarelo"), Rgb::new(0xff, 0xff, 0x00)),
-    (("Green", "Verde"), Rgb::new(0x00, 0xff, 0x00)),
-    (("Cyan", "Ciano"), Rgb::new(0x00, 0xff, 0xff)),
-    (("Blue", "Azul"), Rgb::new(0x00, 0x00, 0xff)),
-    (("Purple", "Roxo"), Rgb::new(0x80, 0x00, 0xff)),
-    (("Magenta", "Magenta"), Rgb::new(0xff, 0x00, 0xff)),
-    (("Pink", "Rosa"), Rgb::new(0xff, 0x40, 0x80)),
-    (("White", "Branco"), Rgb::new(0xff, 0xff, 0xff)),
+pub const PRESETS: [(&str, Rgb); 10] = [
+    (mark("Red"), Rgb::new(0xff, 0x00, 0x00)),
+    (mark("Orange"), Rgb::new(0xff, 0x60, 0x00)),
+    (mark("Yellow"), Rgb::new(0xff, 0xff, 0x00)),
+    (mark("Green"), Rgb::new(0x00, 0xff, 0x00)),
+    (mark("Cyan"), Rgb::new(0x00, 0xff, 0xff)),
+    (mark("Blue"), Rgb::new(0x00, 0x00, 0xff)),
+    (mark("Purple"), Rgb::new(0x80, 0x00, 0xff)),
+    (mark("Magenta"), Rgb::new(0xff, 0x00, 0xff)),
+    (mark("Pink"), Rgb::new(0xff, 0x40, 0x80)),
+    (mark("White"), Rgb::new(0xff, 0xff, 0xff)),
 ];
 
 /// De onde vem a cor do sistema ou por que ela não pode ser usada agora.
 fn accent_description(accent: Accent) -> &'static str {
     match accent {
-        Accent::Checking => tr(
-            "Checking the accent color…",
-            "Consultando a cor de destaque…",
-        ),
-        Accent::NoPortal => tr(
-            "A system component is missing. See the GF75 page for help.",
-            "Falta um componente do sistema. Veja a ajuda na página do GF75.",
-        ),
-        Accent::Unsupported => tr(
-            "Your desktop environment does not provide an accent color",
-            "Seu ambiente não fornece uma cor de destaque",
-        ),
-        Accent::Unset => tr(
-            "No accent color is set in the system settings",
-            "Nenhuma cor de destaque definida nas configurações do sistema",
-        ),
-        Accent::Available(_) => tr(
-            "Follows the accent color chosen in Settings",
-            "Segue a cor de destaque definida nas Configurações",
-        ),
+        Accent::Checking => tr("Checking the accent color…"),
+        Accent::NoPortal => tr("A system component is missing. See the GF75 page for help."),
+        Accent::Unsupported => tr("Your desktop environment does not provide an accent color"),
+        Accent::Unset => tr("No accent color is set in the system settings"),
+        Accent::Available(_) => tr("Follows the accent color chosen in Settings"),
     }
 }
 
@@ -60,7 +45,7 @@ pub fn color_name(color: Rgb) -> Option<&'static str> {
     PRESETS
         .iter()
         .find(|(_, preset)| *preset == color)
-        .map(|((english, portuguese), _)| tr(english, portuguese))
+        .map(|(name, _)| tr(name))
 }
 
 /// Cor em palavras, para o leitor de tela: a predefinida ou a de tom mais próximo.
@@ -70,22 +55,19 @@ pub fn describe_color(color: Rgb) -> String {
     }
     let (found, saturation) = hue_saturation(color);
     if saturation < 0.2 {
-        return tr("near white", "quase branco").to_owned();
+        return tr("near white").to_owned();
     }
     let distance = |other: Rgb| {
         let gap = (hue_saturation(other).0 - found).abs();
         gap.min(1.0 - gap)
     };
-    let ((english, portuguese), _) = PRESETS
+    let (name, _) = PRESETS
         .iter()
         .filter(|(_, preset)| hue_saturation(*preset).1 > 0.0)
         .min_by(|(_, a), (_, b)| distance(*a).total_cmp(&distance(*b)))
         .expect("há cores predefinidas");
-    format!(
-        "{} {}",
-        tr("a shade of", "tom de"),
-        tr(english, portuguese).to_lowercase()
-    )
+    // TRANSLATORS: goes inside “All keys in {color}”.
+    tr_with("a shade of {color}", &[("color", &tr(name).to_lowercase())])
 }
 
 /// Matiz e saturação, de 0 a 1. O `gtk::rgb_to_hsv` só funciona depois do
@@ -199,13 +181,13 @@ impl ColorSection {
     fn fill_palette(&self) {
         let imp = self.imp();
         let mut presets: Vec<(gtk::ToggleButton, Rgb)> = Vec::new();
-        for ((english, portuguese), color) in PRESETS {
-            let button = palette_button(tr(english, portuguese), Some(color));
+        for (name, color) in PRESETS {
+            let button = palette_button(tr(name), Some(color));
             button.set_group(presets.first().map(|(first, _)| first));
             imp.palette_box.append(&button);
             presets.push((button, color));
         }
-        let multicolor = palette_button(tr("Multicolor", "Multicolorido"), None);
+        let multicolor = palette_button(tr("Multicolor"), None);
         multicolor.set_group(presets.first().map(|(first, _)| first));
         imp.palette_box.append(&multicolor);
         // O foco fica nos botões, não nas células que os contêm.
@@ -370,7 +352,7 @@ pub fn color_button() -> gtk::ColorDialogButton {
     gtk::ColorDialogButton::builder()
         .dialog(
             &gtk::ColorDialog::builder()
-                .title(tr("Choose Color", "Escolher cor"))
+                .title(tr("Choose Color"))
                 .with_alpha(false)
                 .build(),
         )
@@ -472,22 +454,20 @@ mod tests {
 
     #[test]
     fn descreve_a_cor_pelo_tom() {
-        let blue = tr("a shade of blue", "tom de azul");
-        let white = tr("near white", "quase branco");
+        let shade = |name| {
+            let name: &str = tr(name);
+            tr_with("a shade of {color}", &[("color", &name.to_lowercase())])
+        };
+        let blue = shade("Blue");
+        let white = tr("near white").to_owned();
         for (color, expected) in [
-            (Rgb::new(0xff, 0x00, 0x00), tr("red", "vermelho")),
-            (Rgb::new(0x35, 0x84, 0xe4), blue),
+            (Rgb::new(0xff, 0x00, 0x00), tr("Red").to_lowercase()),
+            (Rgb::new(0x35, 0x84, 0xe4), blue.clone()),
             (Rgb::new(0x00, 0x00, 0x40), blue),
-            (
-                Rgb::new(0x3a, 0x94, 0x4a),
-                tr("a shade of green", "tom de verde"),
-            ),
+            (Rgb::new(0x3a, 0x94, 0x4a), shade("Green")),
             // O matiz dá a volta: um vermelho levemente rosado continua vermelho.
-            (
-                Rgb::new(0xff, 0x00, 0x08),
-                tr("a shade of red", "tom de vermelho"),
-            ),
-            (Rgb::new(0xf0, 0xf0, 0xe8), white),
+            (Rgb::new(0xff, 0x00, 0x08), shade("Red")),
+            (Rgb::new(0xf0, 0xf0, 0xe8), white.clone()),
             (Rgb::new(0x80, 0x80, 0x80), white),
         ] {
             assert_eq!(describe_color(color), expected, "{color}");

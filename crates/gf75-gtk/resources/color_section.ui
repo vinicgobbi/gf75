@@ -1,13 +1,14 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-<interface>
+<interface domain="gf75">
   <requires lib="gtk" version="4.14"/>
   <requires lib="libadwaita" version="1.5"/>
   <template class="Gf75ColorSection" parent="AdwPreferencesGroup">
     <property name="title" translatable="yes">Color</property>
     <child>
       <object class="AdwSwitchRow" id="system_row">
-        <property name="title" translatable="yes">Use System Color</property>
+        <property name="title" translatable="yes">Use System _Color</property>
+        <property name="use-underline">true</property>
       </object>
     </child>
     <child>
@@ -29,7 +30,8 @@
     <child>
       <!-- O foco fica no botão, sem uma segunda parada na linha. -->
       <object class="AdwActionRow">
-        <property name="title" translatable="yes">Other Color</property>
+        <property name="title" translatable="yes">_Other Color</property>
+        <property name="use-underline">true</property>
         <property name="activatable-widget">custom_button</property>
         <property name="focusable">false</property>
         <child type="suffix">

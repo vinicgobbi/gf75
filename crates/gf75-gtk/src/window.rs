@@ -17,7 +17,7 @@ use gtk::{gio, glib};
 
 use crate::about_dialog::about_dialog;
 use crate::details_dialog::{DetailsDialog, REPORT};
-use crate::i18n::{apply_failure, is_portuguese, read_failure, tr};
+use crate::i18n::{apply_failure, read_failure, tr, tr_with};
 use crate::lighting_page::LightingPage;
 use crate::news_dialog::NewsDialog;
 use crate::preferences_dialog::PreferencesDialog;
@@ -277,14 +277,11 @@ impl Window {
             entry("shortcuts", show_shortcuts),
             entry("about", |window| about_dialog().present(Some(window))),
             entry("report-revision", |window| {
-                window.open_help(tr(REPORT.0, REPORT.1));
+                window.open_help(tr(REPORT));
             }),
             entry("permission-help", |window| {
-                window.open_help(if is_portuguese() {
-                    "#acesso-ao-teclado"
-                } else {
-                    "#keyboard-access"
-                });
+                // TRANSLATORS: section of README.md in your language.
+                window.open_help(tr("#keyboard-access"));
             }),
         ]);
     }
@@ -408,10 +405,7 @@ impl Window {
                 // Na tela, os botões mudam. Se falhou, os ajustes continuam pendentes,
                 // e o aviso da falha já foi anunciado.
                 if wrote && !imp.lighting_page.has_edits() {
-                    self.announce(tr(
-                        "Changes applied to the keyboard",
-                        "Ajustes aplicados ao teclado",
-                    ));
+                    self.announce(tr("Changes applied to the keyboard"));
                 }
                 self.show_connection(status);
                 self.preferences()
@@ -510,10 +504,7 @@ impl Window {
         if !imp.toasts.is_mapped() || !imp.loss_due.replace(false) || !self.follows_system() {
             return;
         }
-        let toast = adw::Toast::new(tr(
-            "System color unavailable. The last color was kept.",
-            "Cor do sistema indisponível. A última cor foi mantida.",
-        ));
+        let toast = adw::Toast::new(tr("System color unavailable. The last color was kept."));
         toast.connect_dismissed(glib::clone!(
             #[weak(rename_to = window)]
             self,
@@ -570,18 +561,12 @@ impl Window {
     /// Pergunta antes de encerrar com ajustes que ainda não foram aplicados.
     fn confirm_discard(&self, discard: impl Fn() + 'static) -> adw::AlertDialog {
         let dialog = adw::AlertDialog::builder()
-            .heading(tr("Discard Changes?", "Descartar ajustes?"))
-            .body(tr(
-                "The changes have not been applied to the keyboard",
-                "Os ajustes ainda não foram aplicados ao teclado",
-            ))
+            .heading(tr("Discard Changes?"))
+            .body(tr("The changes have not been applied to the keyboard"))
             .default_response("cancel")
             .close_response("cancel")
             .build();
-        dialog.add_responses(&[
-            ("cancel", tr("Cancel", "Cancelar")),
-            ("discard", tr("Discard", "Descartar")),
-        ]);
+        dialog.add_responses(&[("cancel", tr("_Cancel")), ("discard", tr("_Discard"))]);
         dialog.set_response_appearance("discard", adw::ResponseAppearance::Destructive);
         dialog.connect_response(None, move |_, response| {
             if response == "discard" {
@@ -597,7 +582,6 @@ impl Window {
     fn warn_writing(&self) {
         let toast = adw::Toast::new(tr(
             "Writing to the keyboard. Wait for it to finish before quitting.",
-            "Gravando no teclado. Aguarde terminar para encerrar.",
         ));
         toast.set_priority(adw::ToastPriority::High);
         self.present();
@@ -614,8 +598,7 @@ impl Window {
         let imp = self.imp();
         imp.quit_item.remove_all();
         if self.preferences().background() {
-            imp.quit_item
-                .append(Some(tr("Quit", "Encerrar")), Some("app.quit"));
+            imp.quit_item.append(Some(tr("_Quit")), Some("app.quit"));
         }
     }
 
@@ -659,17 +642,18 @@ impl Window {
         .any(|banner| banner.is_revealed());
         imp.update_banner.set_revealed(version.is_some() && !busy);
 
-        let label = version
-            .map(|version| format!("GF75 {version} {}", tr("is available", "está disponível")));
-        if let Some(label) = &label {
-            imp.update_banner.set_title(label);
+        let version = version.map(ToString::to_string);
+        let version = version.as_deref().map(|version| [("version", version)]);
+        if let Some(version) = &version {
+            imp.update_banner
+                .set_title(&tr_with("GF75 {version} is available", version));
             imp.menu_button.add_css_class("accent");
         } else {
             imp.menu_button.remove_css_class("accent");
         }
-        imp.menu_button.set_tooltip_text(Some(&match &label {
-            Some(label) => format!("{} · {label}", tr("Main Menu", "Menu principal")),
-            None => tr("Main Menu", "Menu principal").to_owned(),
+        imp.menu_button.set_tooltip_text(Some(&match &version {
+            Some(version) => tr_with("Main Menu · GF75 {version} is available", version),
+            None => tr("Main Menu").to_owned(),
         }));
         if imp.updater.get().is_none() || imp.app_items.n_items() < UPDATE_ITEM {
             return;
@@ -678,12 +662,14 @@ impl Window {
         if imp.app_items.n_items() > UPDATE_ITEM {
             imp.app_items.remove(UPDATE_ITEM);
         }
-        match &label {
-            Some(label) => imp.app_items.append(Some(label), Some("win.news")),
-            None => imp.app_items.append(
-                Some(tr("Check for Updates", "Verificar atualizações")),
-                Some("win.check-updates"),
+        match &version {
+            Some(version) => imp.app_items.append(
+                Some(&tr_with("GF75 {version} Is Ava_ilable", version)),
+                Some("win.news"),
             ),
+            None => imp
+                .app_items
+                .append(Some(tr("Check for _Updates")), Some("win.check-updates")),
         }
     }
 
@@ -697,7 +683,7 @@ impl Window {
         if asked {
             // Repetir o pedido não repete a mensagem.
             if !imp.asked.replace(true) {
-                let toast = self.toast(tr("Checking for updates…", "Verificando atualizações…"));
+                let toast = self.toast(tr("Checking for updates…"));
                 imp.checking.replace(Some(toast));
             }
         } else if !updater.is_due() {
@@ -731,13 +717,9 @@ impl Window {
         if let Err(error) = result {
             self.toast(&update::describe(error));
         } else if !self.open_news() {
-            self.toast(&format!(
-                "{} ({})",
-                tr(
-                    "You have the latest version",
-                    "Você já tem a versão mais recente"
-                ),
-                update::installed()
+            self.toast(&tr_with(
+                "You have the latest version ({version})",
+                &[("version", &update::installed().to_string())],
             ));
         }
     }
@@ -773,58 +755,27 @@ impl Window {
     /// alguns podem.
     fn show_connection(&self, status: &Status) {
         let imp = self.imp();
-        let use_cable = tr(
-            "Use the USB cable to apply.",
-            "Use o cabo USB para aplicar.",
-        );
         let (title, button) = match status {
             Status::Disconnected => (
-                tr(
-                    "Connect the keyboard by USB cable, in wired mode, to apply",
-                    "Conecte o teclado pelo cabo USB, no modo com fio, para aplicar",
-                )
-                .to_owned(),
+                tr("Connect the keyboard by USB cable, in wired mode, to apply"),
                 None,
             ),
             Status::Receiver => (
-                format!(
-                    "{}. {use_cable}",
-                    tr(
-                        "Connected by the 2.4 GHz receiver",
-                        "Conectado pelo receptor 2.4 GHz"
-                    )
-                ),
+                tr("Connected by the 2.4 GHz receiver. Use the USB cable to apply."),
                 None,
             ),
             Status::Bluetooth => (
-                format!(
-                    "{}. {use_cable}",
-                    tr("Connected by Bluetooth", "Conectado por Bluetooth")
-                ),
+                tr("Connected by Bluetooth. Use the USB cable to apply."),
                 None,
             ),
             Status::NoPermission => (
-                tr(
-                    "No access to the keyboard. A system file is missing.",
-                    "Sem acesso ao teclado. Falta um arquivo do sistema.",
-                )
-                .to_owned(),
-                Some((
-                    tr("See Instructions", "Ver instruções"),
-                    "win.permission-help",
-                )),
+                tr("No access to the keyboard. A system file is missing."),
+                Some((tr("See I_nstructions"), "win.permission-help")),
             ),
-            Status::Failed(error) => (
-                read_failure(error).to_owned(),
-                Some((tr("Try Again", "Tentar novamente"), "win.retry")),
-            ),
+            Status::Failed(error) => (read_failure(error), Some((tr("Tr_y Again"), "win.retry"))),
             Status::Unrecognized(_) => (
-                tr(
-                    "This keyboard is not a supported F75. Nothing was changed on it.",
-                    "Este teclado não é um F75 compatível. Nada foi alterado nele.",
-                )
-                .to_owned(),
-                Some((tr("Details", "Detalhes"), "win.keyboard")),
+                tr("This keyboard is not a supported F75. Nothing was changed on it."),
+                Some((tr("Deta_ils"), "win.keyboard")),
             ),
             Status::Ready(_)
                 if imp
@@ -834,12 +785,8 @@ impl Window {
                     .is_some_and(|revision| !revision.known) =>
             {
                 (
-                    tr(
-                        "Revision not tested: limited effects",
-                        "Revisão não testada: efeitos limitados",
-                    )
-                    .to_owned(),
-                    Some((tr("Details", "Detalhes"), "win.keyboard")),
+                    tr("Revision not tested: limited effects"),
+                    Some((tr("Deta_ils"), "win.keyboard")),
                 )
             }
             // Dura pouco: aparece só na linha do teclado.
@@ -852,7 +799,7 @@ impl Window {
                 return;
             }
         };
-        imp.connection_banner.set_title(&title);
+        imp.connection_banner.set_title(title);
         imp.connection_banner
             .set_button_label(button.map(|(label, _)| label));
         imp.connection_banner

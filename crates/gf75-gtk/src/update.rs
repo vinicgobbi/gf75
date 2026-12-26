@@ -147,26 +147,16 @@ impl Updater {
 /// Por que a verificação pedida pelo usuário falhou.
 pub fn describe(error: UpdateError) -> String {
     match error {
-        UpdateError::Network => tr(
-            "Could not reach GitHub. Check your internet connection.",
-            "Não foi possível acessar o GitHub. Verifique sua conexão com a internet.",
-        )
-        .into(),
-        UpdateError::RateLimited => tr(
-            "Too many requests to GitHub from your network. Try again in an hour.",
-            "Muitos pedidos ao GitHub a partir da sua rede. Tente de novo em uma hora.",
-        )
-        .into(),
-        UpdateError::Server(_) => tr(
-            "GitHub could not answer. Try again later.",
-            "O GitHub não conseguiu responder. Tente mais tarde.",
-        )
-        .into(),
-        UpdateError::InvalidResponse => tr(
-            "Unexpected answer from GitHub. Try again later.",
-            "Resposta inesperada do GitHub. Tente mais tarde.",
-        )
-        .into(),
+        UpdateError::Network => {
+            tr("Could not reach GitHub. Check your internet connection.").into()
+        }
+        UpdateError::RateLimited => {
+            tr("Too many requests to GitHub from your network. Try again in an hour.").into()
+        }
+        UpdateError::Server(_) => tr("GitHub could not answer. Try again later.").into(),
+        UpdateError::InvalidResponse => {
+            tr("Unexpected answer from GitHub. Try again later.").into()
+        }
     }
 }
 

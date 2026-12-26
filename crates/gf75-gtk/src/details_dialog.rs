@@ -9,24 +9,19 @@ use adw::subclass::prelude::*;
 use gf75_core::{Error, KnobMode, Revision, States, System};
 use gtk::glib;
 
-use crate::i18n::{describe, describe_mismatch, tr};
+use crate::i18n::{describe, describe_mismatch, mark, tr, tr_with};
 use crate::update;
 use crate::worker::Status;
 
-/// Onde está explicado como relatar uma revisão, em inglês e em português.
-pub const REPORT: (&str, &str) = (
-    "#report-an-untested-revision",
-    "/blob/main/docs/protocolo.md#relatar-uma-revis%C3%A3o-nova",
-);
+/// Onde está explicado como relatar uma revisão, no idioma em uso.
+// TRANSLATORS: section of README.md, or a page of the repository, in your language.
+pub const REPORT: &str = mark("#report-an-untested-revision");
 
 /// Como voltar o teclado à configuração de fábrica, sem o app.
 pub fn reset_hint() -> &'static str {
     tr(
         "If the keyboard misbehaves, hold Fn + Esc for 3 seconds. The keyboard resets itself, \
          without the app: its settings are lost, and macros and remapped keys may be erased.",
-        "Se o teclado se comportar mal, segure Fn + Esc por 3 segundos. O próprio teclado se \
-         restaura, sem o app: a configuração é perdida, e macros e teclas remapeadas podem ser \
-         apagadas.",
     )
 }
 
@@ -62,24 +57,16 @@ impl Summary {
         states: States,
         failure: Option<&Error>,
     ) -> Self {
-        let cable = tr("USB cable", "Cabo USB");
-        let only_cable = tr(
-            "Identified only over the USB cable",
-            "Identificado só pelo cabo USB",
-        );
+        let cable = tr("USB cable");
+        let only_cable = tr("Identified only over the USB cable");
         let (model, connection) = match status {
-            Status::Disconnected => (
-                tr("No keyboard found", "Nenhum teclado encontrado"),
-                tr("Not connected", "Não conectado"),
-            ),
-            Status::Receiver => (only_cable, tr("2.4 GHz receiver", "Receptor 2.4 GHz")),
+            Status::Disconnected => (tr("No keyboard found"), tr("Not connected")),
+            Status::Receiver => (only_cable, tr("2.4 GHz receiver")),
             Status::Bluetooth => (only_cable, "Bluetooth"),
             Status::Ready(_) => ("Epomaker x Aula F75", cable),
-            Status::Unrecognized(_) => {
-                (tr("Not a supported F75", "Não é um F75 compatível"), cable)
-            }
+            Status::Unrecognized(_) => (tr("Not a supported F75"), cable),
             // A confirmação do modelo depende da resposta do teclado.
-            _ => (tr("Not confirmed yet", "Ainda não confirmado"), cable),
+            _ => (tr("Not confirmed yet"), cable),
         };
         if let Status::Unrecognized(mismatch) = status {
             return Self {
@@ -90,17 +77,15 @@ impl Summary {
                 win: None,
                 knob: None,
                 notice: Some(Notice {
-                    title: tr("Keyboard Not Recognized", "Teclado não reconhecido"),
+                    title: tr("Keyboard Not Recognized"),
                     text: tr(
                         "GF75 changed nothing on it. The preview still works, but nothing can be applied.",
-                        "O GF75 não alterou nada nele. A prévia funciona, mas nada pode ser aplicado.",
                     ),
                     report: false,
                 }),
-                technical: Some(format!(
-                    "{}: {}",
-                    tr("Not recognized", "Não reconhecido"),
-                    describe_mismatch(mismatch)
+                technical: Some(tr_with(
+                    "Not recognized: {reason}",
+                    &[("reason", &describe_mismatch(mismatch))],
                 )),
                 reset: false,
             };
@@ -119,41 +104,35 @@ impl Summary {
             }),
             win: states.win_locked.map(|locked| {
                 if locked {
-                    tr("Locked", "Travada")
+                    tr("Locked")
                 } else {
-                    tr("Unlocked", "Livre")
+                    tr("Unlocked")
                 }
             }),
             knob: states.knob.map(|knob| match knob {
-                KnobMode::Office => tr("Office, changes the volume", "Escritório, muda o volume"),
-                KnobMode::Game => tr(
-                    "Gaming, changes the brightness",
-                    "Jogo, muda o brilho das teclas",
-                ),
+                KnobMode::Office => tr("Office, changes the volume"),
+                KnobMode::Game => tr("Gaming, changes the brightness"),
             }),
             revision: revision.map(|revision| {
-                let tested = if revision.known {
-                    tr("tested", "testada")
+                let usb = usb(revision);
+                let values = [("revision", usb.as_str())];
+                if revision.known {
+                    tr_with("{revision} (tested)", &values)
                 } else {
-                    tr("not tested", "não testada")
-                };
-                format!("{} ({tested})", usb(revision))
+                    tr_with("{revision} (not tested)", &values)
+                }
             }),
             notice: revision
                 .filter(|revision| !revision.known)
                 .map(|_| Notice {
-                    title: tr("Revision Not Tested", "Revisão não testada"),
-                    text: tr(
-                        "Only the Static effect, brightness and on/off are available. The other effects and the audio reaction stay off until someone tests this revision.",
-                        "Só o efeito Estático, brilho e liga/desliga estão disponíveis. Os outros efeitos e a reação ao áudio ficam desativados até que alguém teste esta revisão.",
-                    ),
+                    title: tr("Revision Not Tested"),
+                    text: tr("Only the Static effect, brightness and on/off are available. The other effects and the audio reaction stay off until someone tests this revision."),
                     report: true,
                 }),
             technical: failure.map(|error| {
-                format!(
-                    "{}: {}",
-                    tr("Last failure", "Última falha"),
-                    describe(error)
+                tr_with(
+                    "Last failure: {reason}",
+                    &[("reason", &describe(error))],
                 )
             }),
             reset: true,
@@ -165,17 +144,16 @@ fn usb(revision: &Revision) -> String {
     revision
         .usb
         .clone()
-        .unwrap_or_else(|| tr("Not reported", "Não informada").into())
+        .unwrap_or_else(|| tr("Not reported").into())
 }
 
 /// O que copiar para o relato, com a versão do app e a revisão do teclado.
 fn report(technical: &str, revision: Option<&Revision>) -> String {
     let mut lines = vec![format!("GF75 {}", update::installed())];
     if let Some(revision) = revision {
-        lines.push(format!(
-            "{}: {}",
-            tr("USB Revision", "Revisão USB"),
-            usb(revision)
+        lines.push(tr_with(
+            "USB Revision: {revision}",
+            &[("revision", &usb(revision))],
         ));
     }
     lines.push(technical.to_owned());
@@ -258,8 +236,7 @@ mod imp {
         fn copy(&self) {
             let dialog = self.obj();
             dialog.clipboard().set_text(&self.report.borrow());
-            self.toasts
-                .add_toast(adw::Toast::new(tr("Copied", "Copiado")));
+            self.toasts.add_toast(adw::Toast::new(tr("Copied")));
         }
     }
 }
@@ -282,12 +259,9 @@ impl DetailsDialog {
         let refresh = &self.imp().refresh_button;
         refresh.set_sensitive(!reacting);
         refresh.set_tooltip_text(Some(if reacting {
-            tr(
-                "Paused During Audio Reaction",
-                "Pausado durante a reação ao áudio",
-            )
+            tr("Paused During Audio Reaction")
         } else {
-            tr("Refresh", "Atualizar")
+            tr("Refresh")
         }));
     }
 

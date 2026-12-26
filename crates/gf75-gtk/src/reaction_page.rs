@@ -17,7 +17,7 @@ use gf75_core::{
 use gtk::glib;
 
 use crate::color_section::{ColorChoice, ColorSection, color_button, from_rgba, to_rgba};
-use crate::i18n::tr;
+use crate::i18n::{tr, tr_with};
 use crate::keyboard_preview::KeyboardPreview;
 use crate::settings::{Preferences, ReactionChoices, SourceKind};
 
@@ -321,18 +321,18 @@ impl ReactionPage {
     }
 
     fn color_row(&self, index: usize) -> ColorRow {
-        let title = format!("{} {}", tr("Color", "Cor"), index + 1);
+        let number = (index + 1).to_string();
+        let title = tr_with("Color {number}", &[("number", &number)]);
         let button = color_button();
         let remove = gtk::Button::builder()
             .icon_name("list-remove-symbolic")
-            .tooltip_text(tr("Remove Color", "Remover cor"))
+            .tooltip_text(tr("Remove Color"))
             .valign(gtk::Align::Center)
             .css_classes(["flat", "circular"])
             .build();
-        remove.update_property(&[gtk::accessible::Property::Label(&format!(
-            "{} {}",
-            tr("Remove Color", "Remover cor"),
-            index + 1
+        remove.update_property(&[gtk::accessible::Property::Label(&tr_with(
+            "Remove Color {number}",
+            &[("number", &number)],
         ))]);
         let row = adw::ActionRow::builder()
             .title(&title)
@@ -416,41 +416,23 @@ fn choose(preferences: &Preferences, choice: ColorChoice) {
 
 fn effect_name(effect: ReactionEffect) -> &'static str {
     match effect {
-        ReactionEffect::Pulse => tr("Pulse", "Pulso"),
-        ReactionEffect::Spectrum => tr("Spectrum", "Espectro"),
-        ReactionEffect::Center => tr("Center", "Centro"),
-        ReactionEffect::Meter => tr("Meter", "Medidor"),
-        ReactionEffect::Waves => tr("Waves", "Ondas"),
-        ReactionEffect::Sparks => tr("Sparks", "Faíscas"),
+        ReactionEffect::Pulse => tr("Pulse"),
+        ReactionEffect::Spectrum => tr("Spectrum"),
+        ReactionEffect::Center => tr("Center"),
+        ReactionEffect::Meter => tr("Meter"),
+        ReactionEffect::Waves => tr("Waves"),
+        ReactionEffect::Sparks => tr("Sparks"),
     }
 }
 
 fn effect_description(effect: ReactionEffect) -> &'static str {
     match effect {
-        ReactionEffect::Pulse => tr(
-            "The whole keyboard pulses with the sound",
-            "O teclado todo pulsa com o som",
-        ),
-        ReactionEffect::Spectrum => tr(
-            "Bars by frequency, with the bass on the left",
-            "Barras por frequência, com os graves à esquerda",
-        ),
-        ReactionEffect::Center => tr(
-            "Bars by frequency, with the bass in the middle",
-            "Barras por frequência, com os graves no meio",
-        ),
-        ReactionEffect::Meter => tr(
-            "A volume bar that rises from the bottom",
-            "Uma barra de volume que sobe de baixo",
-        ),
-        ReactionEffect::Waves => tr(
-            "Each beat sends a wave up the keyboard",
-            "Cada batida solta uma onda que sobe pelo teclado",
-        ),
-        ReactionEffect::Sparks => tr(
-            "The treble lights up random keys",
-            "Os agudos acendem teclas ao acaso",
-        ),
+        ReactionEffect::Pulse => tr("The whole keyboard pulses with the sound"),
+        ReactionEffect::Spectrum => tr("Bars by frequency, with the bass on the left"),
+        ReactionEffect::Center => tr("Bars by frequency, with the bass in the middle"),
+        ReactionEffect::Meter => tr("A volume bar that rises from the bottom"),
+        ReactionEffect::Waves => tr("Each beat sends a wave up the keyboard"),
+        ReactionEffect::Sparks => tr("The treble lights up random keys"),
     }
 }
 

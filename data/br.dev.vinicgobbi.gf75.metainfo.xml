@@ -7,29 +7,19 @@
 
   <name>GF75</name>
   <summary>Control the lighting of the Aula F75 keyboard</summary>
-  <summary xml:lang="pt_BR">Controle a iluminação do teclado Aula F75</summary>
 
   <description>
     <p>GF75 controls the RGB lighting of the Epomaker x Aula F75 keyboard and can keep it in sync with the accent color of your desktop.</p>
-    <p xml:lang="pt_BR">O GF75 controla a iluminação RGB do teclado Epomaker x Aula F75 e pode mantê-la igual à cor de destaque do sistema.</p>
     <ul>
       <li>A preview of the keyboard that shows changes before they are applied, even with the keyboard disconnected</li>
-      <li xml:lang="pt_BR">Prévia do teclado, que mostra os ajustes antes de aplicá-los, mesmo com o teclado desconectado</li>
       <li>Preset colors and a free color picker</li>
-      <li xml:lang="pt_BR">Cores predefinidas e escolha livre de cor</li>
-      <li>Fourteen of the keyboard's own effects, with brightness and speed</li>
-      <li xml:lang="pt_BR">Quatorze efeitos do próprio teclado, com brilho e velocidade</li>
+      <li>Fourteen of the keyboard’s own effects, with brightness and speed</li>
       <li>Automatic sync with the accent color, even with the window closed</li>
-      <li xml:lang="pt_BR">Sincronização automática com a cor de destaque, mesmo com a janela fechada</li>
-      <li>Six effects that react to the computer's sound, always or only while media is playing</li>
-      <li xml:lang="pt_BR">Seis efeitos que reagem ao som do computador, sempre ou só com mídia tocando</li>
+      <li>Six effects that react to the computer’s sound, always or only while media is playing</li>
     </ul>
     <p>Lighting can only be changed over the USB cable. The 2.4 GHz receiver and Bluetooth are detected, but not controlled.</p>
-    <p xml:lang="pt_BR">A iluminação só pode ser alterada pelo cabo USB. O receptor 2.4 GHz e o Bluetooth são detectados, mas não controlados.</p>
     <p>Access to the keyboard requires a udev rule, which the Flatpak version cannot install. See the project page for instructions.</p>
-    <p xml:lang="pt_BR">O acesso ao teclado exige uma regra udev, que a versão Flatpak não consegue instalar. Veja as instruções na página do projeto.</p>
     <p>This is an independent project, not affiliated with Epomaker or Aula.</p>
-    <p xml:lang="pt_BR">Projeto independente, sem vínculo com Epomaker ou Aula.</p>
   </description>
 
   <developer id="br.dev.vinicgobbi">
@@ -50,33 +40,28 @@
   <screenshots>
     <screenshot type="default">
       <image>https://raw.githubusercontent.com/vinicgobbi/gf75/main/data/screenshots/main.png</image>
-      <image xml:lang="pt_BR">https://raw.githubusercontent.com/vinicgobbi/gf75/main/data/screenshots/principal.png</image>
+      <image xml:lang="pt">https://raw.githubusercontent.com/vinicgobbi/gf75/main/data/screenshots/principal.png</image>
       <caption>Keyboard preview with effect, color, brightness and speed</caption>
-      <caption xml:lang="pt_BR">Prévia do teclado com efeito, cor, brilho e velocidade</caption>
     </screenshot>
     <screenshot>
       <image>https://raw.githubusercontent.com/vinicgobbi/gf75/main/data/screenshots/pending.png</image>
-      <image xml:lang="pt_BR">https://raw.githubusercontent.com/vinicgobbi/gf75/main/data/screenshots/pendente.png</image>
+      <image xml:lang="pt">https://raw.githubusercontent.com/vinicgobbi/gf75/main/data/screenshots/pendente.png</image>
       <caption>Pending changes, ready to apply or discard</caption>
-      <caption xml:lang="pt_BR">Ajustes pendentes, prontos para aplicar ou descartar</caption>
     </screenshot>
     <screenshot>
       <image>https://raw.githubusercontent.com/vinicgobbi/gf75/main/data/screenshots/reaction.png</image>
-      <image xml:lang="pt_BR">https://raw.githubusercontent.com/vinicgobbi/gf75/main/data/screenshots/reacao.png</image>
+      <image xml:lang="pt">https://raw.githubusercontent.com/vinicgobbi/gf75/main/data/screenshots/reacao.png</image>
       <caption>Keys reacting to the sound with the Spectrum effect</caption>
-      <caption xml:lang="pt_BR">Teclas reagindo ao som com o efeito Espectro</caption>
     </screenshot>
     <screenshot>
       <image>https://raw.githubusercontent.com/vinicgobbi/gf75/main/data/screenshots/light.png</image>
-      <image xml:lang="pt_BR">https://raw.githubusercontent.com/vinicgobbi/gf75/main/data/screenshots/claro.png</image>
+      <image xml:lang="pt">https://raw.githubusercontent.com/vinicgobbi/gf75/main/data/screenshots/claro.png</image>
       <caption>Light style</caption>
-      <caption xml:lang="pt_BR">Tema claro</caption>
     </screenshot>
     <screenshot>
       <image>https://raw.githubusercontent.com/vinicgobbi/gf75/main/data/screenshots/preferences.png</image>
-      <image xml:lang="pt_BR">https://raw.githubusercontent.com/vinicgobbi/gf75/main/data/screenshots/preferencias.png</image>
+      <image xml:lang="pt">https://raw.githubusercontent.com/vinicgobbi/gf75/main/data/screenshots/preferencias.png</image>
       <caption>Background and startup options</caption>
-      <caption xml:lang="pt_BR">Opções de segundo plano e início automático</caption>
     </screenshot>
   </screenshots>
 
@@ -86,9 +71,7 @@
       <description>
         <ul>
           <li>Checks for new versions once a day and shows what changed in each one, without downloading or installing anything</li>
-          <li xml:lang="pt_BR">Verifica uma vez por dia se há versões novas e mostra o que mudou em cada uma, sem baixar nem instalar nada</li>
           <li>Explains why the system color is unavailable, and follows it as soon as the desktop provides one</li>
-          <li xml:lang="pt_BR">Explica por que a cor do sistema está indisponível e passa a segui-la assim que o ambiente a fornece</li>
         </ul>
       </description>
       <url type="details">https://github.com/vinicgobbi/gf75/releases/tag/v0.7.0</url>

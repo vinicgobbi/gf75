@@ -13,7 +13,7 @@ use adw::subclass::prelude::*;
 use gf75_core::{Accuracy, Frame, Layout, Led, Rgb, Scene};
 use gtk::{gdk, glib, graphene, gsk, pango};
 
-use crate::i18n::tr;
+use crate::i18n::{tr, tr_with};
 
 /// Largura mínima, em pixels, para o desenho ainda ser reconhecível.
 const MIN_WIDTH: i32 = 280;
@@ -168,10 +168,7 @@ mod imp {
             self.parent_constructed();
             let widget = self.obj();
             let _ = self.layout.set(Layout::f75());
-            widget.update_property(&[gtk::accessible::Property::Label(tr(
-                "Keyboard Preview",
-                "Prévia do teclado",
-            ))]);
+            widget.update_property(&[gtk::accessible::Property::Label(tr("Keyboard Preview"))]);
             widget.describe(None);
             let mut handlers = self.handlers.borrow_mut();
 
@@ -279,7 +276,7 @@ impl KeyboardPreview {
         if !imp.live.replace(true) {
             imp.scene.replace(None);
             self.update_animation();
-            self.set_description(tr("Reacting to the audio", "Reagindo ao áudio"));
+            self.set_description(tr("Reacting to the audio"));
         }
         imp.frame.replace(Some(frame));
         self.queue_draw();
@@ -352,10 +349,7 @@ impl KeyboardPreview {
 
     /// Descrição para leitores de tela.
     fn describe(&self, frame: Option<&Frame>) {
-        let text = frame.map_or_else(
-            || tr("Lighting not known yet", "Iluminação ainda desconhecida").to_owned(),
-            describe_frame,
-        );
+        let text = frame.map_or_else(|| tr("Lighting not known yet").to_owned(), describe_frame);
         self.set_description(&text);
     }
 
@@ -553,39 +547,29 @@ fn border(snapshot: &gtk::Snapshot, outline: &gsk::RoundedRect, color: &gdk::RGB
 /// Texto para leitores de tela, como "Todas as teclas em azul, brilho 100%".
 fn describe_frame(frame: &Frame) -> String {
     if frame.accuracy == Accuracy::Unknown {
-        return tr(
-            "The keyboard is in a mode GF75 does not show",
-            "O teclado está em um modo que o GF75 não mostra",
-        )
-        .to_owned();
+        return tr("The keyboard is in a mode GF75 does not show").to_owned();
     }
     let lit: Vec<&Led> = frame.leds.iter().filter(|led| led.is_lit()).collect();
     let Some(first) = lit.first() else {
-        return tr("Lighting off", "Iluminação desligada").to_owned();
+        return tr("Lighting off").to_owned();
     };
     let percent = (lit.iter().map(|led| led.level).fold(0.0, f32::max) * 100.0).round();
     let same = lit.iter().all(|led| led.color == first.color);
-    let mut text = if same {
-        format!(
-            "{} {}, {} {percent}%",
-            tr("All keys in", "Todas as teclas em"),
-            crate::color_section::describe_color(first.color),
-            tr("brightness", "brilho"),
-        )
-    } else {
-        format!(
-            "{}, {} {percent}%",
-            tr("Keys in many colors", "Teclas em várias cores"),
-            tr("brightness", "brilho"),
-        )
-    };
-    if frame.accuracy == Accuracy::Approximate {
-        text.push_str(tr(
-            ". The effect is shown still.",
-            ". O efeito aparece parado.",
-        ));
+    let still = frame.accuracy == Accuracy::Approximate;
+    let color = crate::color_section::describe_color(first.color);
+    let values = [("color", color.as_str()), ("percent", &percent.to_string())];
+    match (same, still) {
+        (true, false) => tr_with("All keys in {color}, brightness {percent}%", &values),
+        (true, true) => tr_with(
+            "All keys in {color}, brightness {percent}%. The effect is shown still.",
+            &values,
+        ),
+        (false, false) => tr_with("Keys in many colors, brightness {percent}%", &values),
+        (false, true) => tr_with(
+            "Keys in many colors, brightness {percent}%. The effect is shown still.",
+            &values,
+        ),
     }
-    text
 }
 
 #[cfg(test)]
@@ -748,25 +732,27 @@ pub mod tests {
         // Cena parada: um quadro só, sem animação.
         widget.set_scene(StaticScene::new(lighting(Mode::Fixed, Some(BLUE), 9)));
         assert!(!widget.is_animating());
-        assert!(description(&widget).contains(tr("a shade of blue", "tom de azul")));
+        assert!(description(&widget).contains(&crate::color_section::describe_color(BLUE)));
         widget.set_scene(StaticScene::new(lighting(
             Mode::Fixed,
             Some(Rgb::new(0xff, 0, 0)),
             9,
         )));
-        assert!(description(&widget).contains(&tr("Red", "Vermelho").to_lowercase()));
+        assert!(description(&widget).contains(&tr("Red").to_lowercase()));
         widget.set_scene(StaticScene::new(lighting(Mode::Off, Some(BLUE), 9)));
-        assert_eq!(
-            description(&widget),
-            tr("Lighting off", "Iluminação desligada")
-        );
+        assert_eq!(description(&widget), tr("Lighting off"));
         widget.set_scene(StaticScene::new(lighting(
             Mode::Effect(Effect::new(3).unwrap()),
             None,
             9,
         )));
         assert!(
-            description(&widget).starts_with(tr("Keys in many colors", "Teclas em várias cores"))
+            description(&widget).starts_with(
+                tr("Keys in many colors, brightness {percent}%")
+                    .split("{percent}")
+                    .next()
+                    .unwrap()
+            )
         );
 
         // Durante a reação, a descrição não muda a cada quadro.
@@ -779,13 +765,10 @@ pub mod tests {
         }
         assert_eq!(
             *widget.imp().descriptions.borrow(),
-            [tr("Reacting to the audio", "Reagindo ao áudio")]
+            [tr("Reacting to the audio")]
         );
         widget.set_scene(StaticScene::new(lighting(Mode::Off, Some(BLUE), 9)));
-        assert_eq!(
-            description(&widget),
-            tr("Lighting off", "Iluminação desligada")
-        );
+        assert_eq!(description(&widget), tr("Lighting off"));
 
         // Cena animada: só com as animações do sistema ligadas.
         let settings = gtk::Settings::default().unwrap();

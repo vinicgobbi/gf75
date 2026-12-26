@@ -868,6 +868,81 @@ fn check_updates() {
     window.destroy();
 }
 
+/// Todo controle com rótulo tem uma tecla de acesso, sem repetir na janela. As duas
+/// abas contam juntas, e os avisos, cada botão que podem mostrar.
+fn check_access_keys() {
+    /// Textos com tecla de acesso, por tecla. O mesmo texto pode aparecer duas vezes,
+    /// como os botões que descem em janelas estreitas.
+    fn collect(widget: &gtk::Widget, keys: &mut std::collections::BTreeMap<char, String>) {
+        if let Some(label) = widget.downcast_ref::<gtk::Label>()
+            && label.uses_underline()
+            && let Some((_, rest)) = label.label().split_once('_')
+            && let Some(key) = rest.chars().next()
+        {
+            let text = label.text().to_string();
+            assert!(!text.contains('_'), "{text}");
+            let other = keys.insert(key.to_ascii_lowercase(), text.clone());
+            assert!(
+                other.as_ref().is_none_or(|other| *other == text),
+                "{key}: {other:?} e {text}"
+            );
+        }
+        let mut child = widget.first_child();
+        while let Some(widget) = child {
+            // Aberto, um menu tem as próprias teclas.
+            if !widget.is::<gtk::Popover>() {
+                collect(&widget, keys);
+            }
+            child = widget.next_sibling();
+        }
+    }
+    let (preferences, _) = crate::settings::tests::in_memory();
+    let window = open_window(preferences.clone(), |_| {});
+    let mut keys = std::collections::BTreeMap::new();
+    for status in [
+        Status::NoPermission,
+        Status::Failed(Error::Ambiguous(2)),
+        Status::Unrecognized(Mismatch::Descriptor),
+    ] {
+        window.receive(&status);
+        collect(window.upcast_ref(), &mut keys);
+    }
+    // Duas abas, Aplicar, Descartar, cinco botões de avisos e dez linhas.
+    assert_eq!(keys.len(), 19, "{keys:?}");
+
+    let mut keys = std::collections::BTreeMap::new();
+    let menu = window.imp().menu_button.popover().unwrap();
+    collect(menu.upcast_ref(), &mut keys);
+    assert_eq!(keys.len(), 4, "{keys:?}");
+
+    let dialogs: [(adw::Dialog, usize); 2] = [
+        (PreferencesDialog::new(&preferences).upcast(), 4),
+        (DetailsDialog::default().upcast(), 1),
+    ];
+    for (dialog, count) in dialogs {
+        let mut keys = std::collections::BTreeMap::new();
+        // Fechado, o conteúdo ainda não está na árvore dele.
+        collect(&dialog.child().unwrap(), &mut keys);
+        assert_eq!(keys.len(), count, "{keys:?}");
+    }
+
+    // A tecla da linha chega ao controle dela.
+    window.present();
+    wait(Duration::from_millis(200));
+    window.receive(&Status::Ready(Lighting::fallback()));
+    let page = window.imp().lighting_page.imp();
+    let row = page
+        .brightness_scale
+        .ancestor(adw::ActionRow::static_type());
+    assert!(row.unwrap().mnemonic_activate(false));
+    assert!(page.brightness_scale.has_focus());
+    let row = page
+        .brightness_scale
+        .ancestor(adw::ActionRow::static_type());
+    assert!(!row.unwrap().is_focusable());
+    window.destroy();
+}
+
 fn check_background() {
     let (preferences, _) = crate::settings::tests::in_memory();
     let app = adw::Application::builder()
@@ -1019,6 +1094,7 @@ fn wait_until(what: &str, done: impl Fn() -> bool) {
 #[ignore = "precisa de um servidor gráfico: make check-ui"]
 fn verifica_a_interface() {
     adw::init().unwrap();
+    crate::i18n::init();
     crate::resources::register();
     // O Broadway do GTK 4.14 não informa o DPI do texto, e os breakpoints em
     // `sp` nunca se aplicam. Fixo, o resultado é igual em qualquer ambiente.
@@ -1040,6 +1116,7 @@ fn verifica_a_interface() {
     check_portal();
     check_sync();
     check_loss();
+    check_access_keys();
     check_background();
     check_updates();
     check_menu();
@@ -1063,6 +1140,7 @@ fn captura_as_telas() {
     let dir = std::env::var("GF75_CAPTURAS").expect("defina GF75_CAPTURAS");
     let dir = std::path::Path::new(&dir);
     adw::init().unwrap();
+    crate::i18n::init();
     crate::resources::register();
 
     let lighting = Lighting {

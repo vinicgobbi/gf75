@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-<interface>
+<interface domain="gf75">
   <requires lib="gtk" version="4.14"/>
   <requires lib="libadwaita" version="1.5"/>
   <template class="Gf75Window" parent="AdwApplicationWindow">
@@ -18,7 +18,8 @@
               <object class="GtkBox" id="start_actions">
                 <child>
                   <object class="GtkButton" id="discard_button">
-                    <property name="label" translatable="yes">Discard</property>
+                    <property name="label" translatable="yes">_Discard</property>
+                    <property name="use-underline">true</property>
                     <property name="tooltip-text" translatable="yes">Restore Keyboard State</property>
                     <property name="action-name">win.discard</property>
                     <property name="visible" bind-source="lighting_page" bind-property="dirty" bind-flags="sync-create"/>
@@ -54,7 +55,8 @@
               <object class="GtkBox" id="end_actions">
                 <child>
                   <object class="GtkButton" id="apply_button">
-                    <property name="label" translatable="yes">Apply</property>
+                    <property name="label" translatable="yes">_Apply</property>
+                    <property name="use-underline">true</property>
                     <property name="tooltip-text" bind-source="lighting_page" bind-property="apply-tooltip" bind-flags="sync-create"/>
                     <property name="action-name">win.apply</property>
                     <style>
@@ -77,7 +79,7 @@
           <!-- Aparece enquanto a última escolha está pronta para aplicar. -->
           <object class="AdwBanner" id="offer_banner">
             <property name="title" translatable="yes">Your last choice is ready to apply</property>
-            <property name="button-label" translatable="yes">Keep Current</property>
+            <property name="button-label" translatable="yes">_Keep Current</property>
             <signal name="button-clicked" handler="keep_current" swapped="true"/>
             <signal name="notify::revealed" handler="show_update" swapped="true"/>
           </object>
@@ -92,7 +94,7 @@
         <child type="top">
           <!-- Versão nova do app. Dá lugar aos outros avisos, que são do teclado. -->
           <object class="AdwBanner" id="update_banner">
-            <property name="button-label" translatable="yes">See What’s New</property>
+            <property name="button-label" translatable="yes">See _What’s New</property>
             <property name="action-name">win.news</property>
           </object>
         </child>
@@ -104,7 +106,8 @@
                 <child>
                   <object class="AdwViewStackPage">
                     <property name="name">lighting</property>
-                    <property name="title" translatable="yes">Lighting</property>
+                    <property name="title" translatable="yes">_Lighting</property>
+                    <property name="use-underline">true</property>
                     <property name="icon-name">keyboard-brightness-symbolic</property>
                     <property name="needs-attention" bind-source="lighting_page" bind-property="dirty" bind-flags="sync-create"/>
                     <property name="child">
@@ -115,7 +118,8 @@
                 <child>
                   <object class="AdwViewStackPage">
                     <property name="name">reaction</property>
-                    <property name="title" translatable="yes">Audio Reaction</property>
+                    <property name="title" translatable="yes">A_udio Reaction</property>
+                    <property name="use-underline">true</property>
                     <property name="icon-name">audio-speakers-symbolic</property>
                     <property name="child">
                       <object class="Gf75ReactionPage" id="reaction_page"/>
@@ -136,14 +140,16 @@
                 <property name="revealed" bind-source="lighting_page" bind-property="dirty" bind-flags="sync-create"/>
                 <child type="start">
                   <object class="GtkButton">
-                    <property name="label" translatable="yes">Discard</property>
+                    <property name="label" translatable="yes">_Discard</property>
+                    <property name="use-underline">true</property>
                     <property name="tooltip-text" translatable="yes">Restore Keyboard State</property>
                     <property name="action-name">win.discard</property>
                   </object>
                 </child>
                 <child type="end">
                   <object class="GtkButton">
-                    <property name="label" translatable="yes">Apply</property>
+                    <property name="label" translatable="yes">_Apply</property>
+                    <property name="use-underline">true</property>
                     <property name="tooltip-text" bind-source="lighting_page" bind-property="apply-tooltip" bind-flags="sync-create"/>
                     <property name="action-name">win.apply</property>
                     <style>
@@ -198,21 +204,21 @@
     <!-- Os itens próprios do app. A atualização é incluída pelo código. -->
     <section id="app_items">
       <item>
-        <attribute name="label" translatable="yes">Keyboard Details</attribute>
+        <attribute name="label" translatable="yes">Keyboard _Details</attribute>
         <attribute name="action">win.keyboard</attribute>
       </item>
     </section>
     <section>
       <item>
-        <attribute name="label" translatable="yes">Preferences</attribute>
+        <attribute name="label" translatable="yes">_Preferences</attribute>
         <attribute name="action">win.preferences</attribute>
       </item>
       <item>
-        <attribute name="label" translatable="yes">Keyboard Shortcuts</attribute>
+        <attribute name="label" translatable="yes">_Keyboard Shortcuts</attribute>
         <attribute name="action">win.shortcuts</attribute>
       </item>
       <item>
-        <attribute name="label" translatable="yes">About GF75</attribute>
+        <attribute name="label" translatable="yes">_About GF75</attribute>
         <attribute name="action">win.about</attribute>
       </item>
     </section>

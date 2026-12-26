@@ -18,12 +18,7 @@ pub fn about_dialog() -> adw::AboutDialog {
     if !dialog.release_notes().is_empty() {
         dialog.set_release_notes_version(version);
     }
-    dialog.set_comments(tr(
-        "Lighting control for the Epomaker x Aula F75 keyboard.\n\n\
-             Independent project, not affiliated with Epomaker or Aula.",
-        "Controle da iluminação do teclado Epomaker x Aula F75.\n\n\
-             Projeto independente, sem vínculo com Epomaker ou Aula.",
-    ));
+    dialog.set_comments(tr("Lighting control for the Epomaker x Aula F75 keyboard.\n\nIndependent project, not affiliated with Epomaker or Aula."));
     dialog.set_copyright("© 2026 Vinícius Gobbi");
     dialog
 }
@@ -40,7 +35,6 @@ fn find_release(metainfo: &str, version: &str) -> Option<String> {
 #[cfg(test)]
 pub mod tests {
     use super::*;
-    use crate::i18n::is_portuguese;
 
     #[test]
     fn encontra_as_versoes_de_teste() {
@@ -60,13 +54,12 @@ pub mod tests {
         assert_eq!(dialog.license_type(), gtk::License::Gpl30);
         assert!(dialog.issue_url().ends_with("/issues"));
 
-        // Um idioma só no metainfo, o mesmo do app.
-        let data = gio::resources_lookup_data(METAINFO, gio::ResourceLookupFlags::NONE).unwrap();
-        let metainfo = String::from_utf8_lossy(&data);
-        assert!(!metainfo.contains("xml:lang"));
+        // As notas no idioma do app, inclusive em português de Portugal.
+        let notes = adw::AboutDialog::from_appdata(METAINFO, Some("0.7.0")).release_notes();
+        assert!(!notes.is_empty());
         assert_eq!(
-            metainfo.contains("<summary>Controle a iluminação"),
-            is_portuguese()
+            notes.contains("Verifica uma vez por dia"),
+            tr("Refresh") == "Atualizar"
         );
     }
 }

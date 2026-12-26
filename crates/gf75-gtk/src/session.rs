@@ -83,11 +83,7 @@ pub async fn request(request: Request, preferences: &Preferences) -> Result<(), 
 /// O detalhe fica só no log.
 fn autostart_failed(error: &str) -> String {
     glib::g_warning!("gf75", "Início automático: {error}");
-    tr(
-        "Could not change this option. Try again.",
-        "Não foi possível mudar esta opção. Tente de novo.",
-    )
-    .to_owned()
+    tr("Could not change this option. Try again.").to_owned()
 }
 
 async fn ask_portal(request: Request, autostart: bool) -> Result<(), String> {
@@ -95,7 +91,6 @@ async fn ask_portal(request: Request, autostart: bool) -> Result<(), String> {
         Background::request()
             .reason(tr(
                 "Keep the keyboard color in sync with the system accent color",
-                "Manter a cor do teclado igual à cor de destaque do sistema",
             ))
             .auto_start(autostart)
             .command(["gf75", "--background"])
@@ -110,26 +105,16 @@ async fn ask_portal(request: Request, autostart: bool) -> Result<(), String> {
                 Request::Background => reply.run_in_background(),
                 Request::Autostart(on) => reply.auto_start() == on,
             };
-            granted.then_some(()).ok_or_else(|| {
-                tr(
-                    "Not allowed. Check the app permissions in Settings.",
-                    "Não autorizado. Veja as permissões do app nas Configurações.",
-                )
-                .to_owned()
-            })
+            granted
+                .then_some(())
+                .ok_or_else(|| tr("Not allowed. Check the app permissions in Settings.").to_owned())
         }
-        Err(ashpd::Error::Response(_)) => Err(tr(
-            "Not allowed. Check the app permissions in Settings.",
-            "Não autorizado. Veja as permissões do app nas Configurações.",
-        )
-        .to_owned()),
+        Err(ashpd::Error::Response(_)) => {
+            Err(tr("Not allowed. Check the app permissions in Settings.").to_owned())
+        }
         Err(error) => {
             glib::g_warning!("gf75", "Portal de segundo plano: {error}");
-            Err(tr(
-                "The system did not respond. Try again.",
-                "O sistema não respondeu. Tente de novo.",
-            )
-            .to_owned())
+            Err(tr("The system did not respond. Try again.").to_owned())
         }
     }
 }

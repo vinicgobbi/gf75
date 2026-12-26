@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-<interface>
+<interface domain="gf75">
   <requires lib="gtk" version="4.14"/>
   <requires lib="libadwaita" version="1.5"/>
   <template class="Gf75ReactionPage" parent="AdwPreferencesPage">
@@ -34,7 +34,8 @@
         <property name="description" translatable="yes">The keys light up with the computer’s sound. Works only over the USB cable, and nothing is written to the keyboard: when the reaction stops or the app closes, it returns to its own effect.</property>
         <child>
           <object class="AdwComboRow" id="mode_row">
-            <property name="title" translatable="yes">React to Audio</property>
+            <property name="title" translatable="yes">Reac_t to Audio</property>
+            <property name="use-underline">true</property>
             <!-- Ao lado do título, a escolha seria cortada em janelas estreitas. -->
             <property name="use-subtitle">true</property>
             <property name="model">
@@ -51,12 +52,14 @@
         </child>
         <child>
           <object class="AdwComboRow" id="effect_row">
-            <property name="title" translatable="yes">Effect</property>
+            <property name="title" translatable="yes">_Effect</property>
+            <property name="use-underline">true</property>
           </object>
         </child>
         <child>
           <object class="AdwSpinRow" id="silence_row">
-            <property name="title" translatable="yes">Silence Before Stopping</property>
+            <property name="title" translatable="yes">Silence Before Sto_pping</property>
+            <property name="use-underline">true</property>
             <property name="subtitle" translatable="yes">Seconds without sound before the keyboard returns to its effect</property>
             <property name="adjustment">
               <object class="GtkAdjustment">
@@ -89,7 +92,8 @@
       <object class="Gf75ColorSection" id="color_section">
         <child>
           <object class="AdwActionRow">
-            <property name="title" translatable="yes">Several Colors</property>
+            <property name="title" translatable="yes">Se_veral Colors</property>
+            <property name="use-underline">true</property>
             <property name="subtitle" translatable="yes">From the left to the right of the keyboard</property>
             <property name="activatable-widget">gradient_check</property>
             <property name="focusable">false</property>
@@ -103,7 +107,8 @@
         </child>
         <child>
           <object class="AdwActionRow" id="add_row">
-            <property name="title" translatable="yes">Add Color</property>
+            <property name="title" translatable="yes">Add Colo_r</property>
+            <property name="use-underline">true</property>
             <property name="activatable">true</property>
             <child type="prefix">
               <object class="GtkImage">

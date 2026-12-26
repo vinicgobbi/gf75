@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-<interface>
+<interface domain="gf75">
   <!-- Só com a libadwaita 1.8 ou mais nova. Nas outras, vale shortcuts_window.ui.
        Um arquivo chamado shortcuts-dialog.ui seria aberto pelo próprio AdwApplication. -->
   <object class="AdwShortcutsDialog" id="shortcuts">

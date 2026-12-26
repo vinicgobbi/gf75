@@ -7,7 +7,7 @@ use adw::subclass::prelude::*;
 use gf75_core::{Block, Channel, Release, Span, Updates, Version};
 use gtk::glib;
 
-use crate::i18n::{is_portuguese, tr};
+use crate::i18n::{tr, tr_with};
 
 mod imp {
     use super::*;
@@ -83,24 +83,19 @@ impl NewsDialog {
 
 /// Versão instalada e como atualizar.
 fn introduction(installed: &Version, channel: Channel) -> String {
-    let how = match channel {
-        Channel::Release => tr(
-            "To update, download the new .deb or .rpm package from the release page and install it.",
-            "Para atualizar, baixe o novo pacote .deb ou .rpm na página da versão e instale-o.",
+    let version = installed.to_string();
+    match channel {
+        // TRANSLATORS: leave the last sentence out in Portuguese.
+        Channel::Release => tr_with(
+            "You have version {version}. To update, download the new .deb or .rpm package from the release page and install it. The notes below are in Portuguese.",
+            &[("version", &version)],
         ),
-        _ => tr(
-            "To update, get the new source code and install it again.",
-            "Para atualizar, baixe o código novo e instale de novo.",
+        // TRANSLATORS: leave the last sentence out in Portuguese.
+        _ => tr_with(
+            "You have version {version}. To update, get the new source code and install it again. The notes below are in Portuguese.",
+            &[("version", &version)],
         ),
-    };
-    let mut text = format!(
-        "{} {installed}. {how}",
-        tr("You have version", "Você tem a versão")
-    );
-    if !is_portuguese() {
-        text.push_str(" The notes below are in Portuguese.");
     }
-    text
 }
 
 fn section(release: &Release) -> gtk::Box {
@@ -124,8 +119,8 @@ fn section(release: &Release) -> gtk::Box {
     }
 
     let open = gtk::Button::builder()
-        .label(tr("Release Page", "Página da versão"))
-        .tooltip_text(tr("Open in Browser", "Abrir no navegador"))
+        .label(tr("Release Page"))
+        .tooltip_text(tr("Open in Browser"))
         .valign(gtk::Align::Center)
         .build();
     let url = release.url.clone();
@@ -140,7 +135,7 @@ fn section(release: &Release) -> gtk::Box {
     let section = gtk::Box::new(gtk::Orientation::Vertical, 6);
     section.append(&top);
     if release.notes.is_empty() {
-        let empty = paragraph(tr("No notes for this version", "Esta versão não tem notas"));
+        let empty = paragraph(tr("No notes for this version"));
         empty.add_css_class("dim-label");
         section.append(&empty);
     }

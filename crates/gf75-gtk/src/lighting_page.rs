@@ -14,26 +14,26 @@ use gtk::{gio, glib};
 
 use crate::color_section::{ColorChoice, ColorSection};
 use crate::details_dialog::reset_hint;
-use crate::i18n::tr;
+use crate::i18n::{mark, tr};
 use crate::keyboard_preview::KeyboardPreview;
 
 /// Nomes dos efeitos nativos validados, pelo número. São os do Aula-Hub, do
 /// fabricante, e a tradução deles. O 6, que não está lá, usa o do driver online.
-const EFFECTS: [(u8, (&str, &str)); 14] = [
-    (2, ("Breathing", "Respiração")),
-    (3, ("Dream Rainbow", "Arco-íris dos sonhos")),
-    (4, ("Instant Trigger", "Disparo instantâneo")),
-    (5, ("Rain Walk", "Passeio na chuva")),
-    (6, ("Rainbow Wheel", "Roda arco-íris")),
-    (7, ("Ripple Spread", "Ondas expansivas")),
-    (8, ("Starry Sky", "Céu estrelado")),
-    (10, ("Flowing Stream", "Correnteza")),
-    (11, ("Drifting", "À deriva")),
-    (12, ("Shadow Follow", "Sombra que segue")),
-    (13, ("Sine Wave", "Onda senoidal")),
-    (15, ("Rotating Windmill", "Moinho giratório")),
-    (16, ("Colorful Waterfall", "Cachoeira colorida")),
-    (17, ("Flower Bloom", "Flor desabrochando")),
+const EFFECTS: [(u8, &str); 14] = [
+    (2, mark("Breathing")),
+    (3, mark("Dream Rainbow")),
+    (4, mark("Instant Trigger")),
+    (5, mark("Rain Walk")),
+    (6, mark("Rainbow Wheel")),
+    (7, mark("Ripple Spread")),
+    (8, mark("Starry Sky")),
+    (10, mark("Flowing Stream")),
+    (11, mark("Drifting")),
+    (12, mark("Shadow Follow")),
+    (13, mark("Sine Wave")),
+    (15, mark("Rotating Windmill")),
+    (16, mark("Colorful Waterfall")),
+    (17, mark("Flower Bloom")),
 ];
 
 /// Quem acompanha uma mudança, registrado depois da criação.
@@ -145,9 +145,9 @@ mod imp {
             self.parent_constructed();
             let page = self.obj();
             self.reset_group.set_description(Some(reset_hint()));
-            self.effect_names.append(tr("Static", "Estático"));
-            for (_, (english, portuguese)) in EFFECTS {
-                self.effect_names.append(tr(english, portuguese));
+            self.effect_names.append(tr("Static"));
+            for (_, name) in EFFECTS {
+                self.effect_names.append(tr(name));
             }
             self.effect_row.set_model(Some(&self.effect_names));
             page.connect_controls();
@@ -574,15 +574,9 @@ impl LightingPage {
         imp.power_row.set_active(on);
         let effects_allowed = !imp.effects_blocked.get();
         imp.power_row.set_subtitle(if on && style.is_none() && !effects_allowed {
-            tr(
-                "The keyboard is in a mode GF75 does not control. Choosing a color replaces it.",
-                "O teclado está em um modo que o GF75 não controla. Escolher uma cor o substitui.",
-            )
+            tr("The keyboard is in a mode GF75 does not control. Choosing a color replaces it.")
         } else if on && style.is_none() {
-            tr(
-                "The keyboard is in a mode GF75 does not control. Choosing an effect or a color replaces it.",
-                "O teclado está em um modo que o GF75 não controla. Escolher um efeito ou uma cor o substitui.",
-            )
+            tr("The keyboard is in a mode GF75 does not control. Choosing an effect or a color replaces it.")
         } else {
             ""
         });
@@ -590,8 +584,7 @@ impl LightingPage {
         let unknown = styles().len() as u32;
         let has_unknown = imp.effect_names.n_items() > unknown;
         if applied.mode == Mode::Other && !has_unknown {
-            imp.effect_names
-                .append(tr("Other keyboard mode", "Outro modo do teclado"));
+            imp.effect_names.append(tr("Other keyboard mode"));
         }
         imp.effect_row.set_selected(
             style
@@ -603,17 +596,11 @@ impl LightingPage {
         }
         imp.effect_row.set_sensitive(effects_allowed);
         imp.effect_row.set_subtitle(match style {
-            _ if !effects_allowed => tr(
-                "Effects not tested on this keyboard’s revision",
-                "Efeitos não testados na revisão deste teclado",
-            ),
-            Some(Style::Effect(effect)) if effect.is_reactive() => tr(
-                "Lights up only while you type",
-                "Só acende enquanto você digita",
-            ),
-            Some(style) if !style.accepts_color() => {
-                tr("Uses its own colors", "Usa as próprias cores")
+            _ if !effects_allowed => tr("Effects not tested on this keyboard’s revision"),
+            Some(Style::Effect(effect)) if effect.is_reactive() => {
+                tr("Lights up only while you type")
             }
+            Some(style) if !style.accepts_color() => tr("Uses its own colors"),
             _ => "",
         });
         imp.color_section.set_visible(accepts_color);
@@ -633,28 +620,19 @@ impl LightingPage {
             .set_enabled(dirty && connected && !reacting && !writing);
         self.discard_action().set_enabled(dirty && !writing);
         self.set_apply_tooltip(if reacting {
-            tr(
-                "Audio Reaction Is Controlling the LEDs",
-                "A reação ao áudio está controlando os LEDs",
-            )
+            tr("Audio Reaction Is Controlling the LEDs")
         } else if connected {
-            tr("Write Changes to Keyboard", "Gravar os ajustes no teclado")
+            tr("Write Changes to Keyboard")
         } else {
-            tr(
-                "Connect the USB Cable to Apply",
-                "Conecte o cabo USB para aplicar",
-            )
+            tr("Connect the USB Cable to Apply")
         });
         imp.keyboard_row
             .set_subtitle(match (connected, imp.remembered.get()) {
-                _ if imp.reading.get() => tr("Reading the keyboard…", "Lendo o teclado…"),
-                (true, _) => tr("Connected by USB cable", "Conectado pelo cabo USB"),
+                _ if imp.reading.get() => tr("Reading the keyboard…"),
+                (true, _) => tr("Connected by USB cable"),
                 // O motivo aparece no aviso acima da prévia.
-                (false, true) => tr(
-                    "Showing the last known state",
-                    "Mostrando o último estado conhecido",
-                ),
-                (false, false) => tr("Showing the default state", "Mostrando o estado padrão"),
+                (false, true) => tr("Showing the last known state"),
+                (false, false) => tr("Showing the default state"),
             });
         self.set_dirty(dirty);
         imp.updating.set(false);
