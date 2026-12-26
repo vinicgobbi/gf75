@@ -23,6 +23,11 @@ use crate::worker::{Status, Worker};
 
 const HELP: &str = "https://github.com/vinicgobbi/gf75";
 
+/// Menor tamanho da janela, o que a HIG pede para telas de celular.
+const MIN_SIZE: (i32, i32) = (360, 294);
+/// Abaixo desta largura, Descartar e Aplicar não cabem na barra de título. Com
+/// 360 px, isso só acontece com o texto ampliado.
+const ACTIONS_BELOW: &str = "max-width: 359sp";
 /// Abaixo desta largura, a barra de título não comporta o título com os botões.
 const NARROW: &str = "max-width: 420sp";
 /// Abaixo desta largura, os nomes das abas não cabem na barra de título.
@@ -52,6 +57,10 @@ struct Content {
     switcher_bar: adw::ViewSwitcherBar,
     /// No lugar das abas, quando elas descem para a barra de baixo.
     title: adw::WindowTitle,
+    /// Descartar e Aplicar na barra de título, cada um de um lado.
+    top_actions: [gtk::Box; 2],
+    /// Os mesmos botões embaixo, só quando não cabem em cima.
+    bottom_actions: gtk::Box,
     /// Aparece enquanto a reação ao áudio está com os LEDs.
     reacting: adw::Banner,
     preferences: Preferences,
@@ -135,6 +144,8 @@ impl Content {
                 .title("GF75")
                 .visible(false)
                 .build(),
+            top_actions: [gtk::Box::default(), gtk::Box::default()],
+            bottom_actions: gtk::Box::builder().visible(false).build(),
             reacting: adw::Banner::new(tr(
                 "The audio reaction is controlling the LEDs",
                 "A reação ao áudio está controlando os LEDs",
@@ -503,14 +514,19 @@ impl Content {
         title.append(&self.switcher);
         title.append(&self.title);
         header.set_title_widget(Some(&title));
-        header.pack_start(&self.controls.discard);
-        header.pack_end(&self.controls.apply);
+        let [start, end] = &self.top_actions;
+        start.append(&self.controls.discard);
+        end.append(&self.controls.apply);
+        header.pack_start(start);
+        header.pack_end(end);
+        self.bottom_actions.append(&self.controls.bottom_bar());
         let view = adw::ToolbarView::builder().content(&self.toasts).build();
         view.add_top_bar(&header);
         view.add_top_bar(&self.connection);
         view.add_top_bar(&self.offer);
         view.add_top_bar(&self.reacting);
         view.add_top_bar(&self.update);
+        view.add_bottom_bar(&self.bottom_actions);
         view.add_bottom_bar(&self.switcher_bar);
         view
     }
@@ -740,23 +756,27 @@ impl Content {
 
     /// Em janelas médias, as abas descem para a barra de baixo, e o título fica
     /// no lugar delas. Nas estreitas, o título também sai, para caberem Descartar
-    /// e Aplicar. Os ajustes pendentes continuam visíveis pelos dois botões e pela
-    /// marca na aba da iluminação.
-    fn breakpoints(&self) -> [adw::Breakpoint; 2] {
-        let breakpoint = |condition: &str| {
-            adw::Breakpoint::new(
+    /// e Aplicar. Se ainda assim não couberem, eles descem para uma barra que só
+    /// aparece com ajustes pendentes.
+    fn breakpoints(&self) -> [adw::Breakpoint; 3] {
+        let breakpoint = |condition: &str, title: bool| {
+            let breakpoint = adw::Breakpoint::new(
                 adw::BreakpointCondition::parse(condition).expect("condição válida"),
-            )
+            );
+            breakpoint.add_setter(&self.switcher, "visible", Some(&false.to_value()));
+            breakpoint.add_setter(&self.title, "visible", Some(&title.to_value()));
+            breakpoint.add_setter(&self.switcher_bar, "reveal", Some(&true.to_value()));
+            breakpoint
         };
-        let medium = breakpoint(TABS_BELOW);
-        medium.add_setter(&self.switcher, "visible", Some(&false.to_value()));
-        medium.add_setter(&self.title, "visible", Some(&true.to_value()));
-        medium.add_setter(&self.switcher_bar, "reveal", Some(&true.to_value()));
-        let narrow = breakpoint(NARROW);
-        narrow.add_setter(&self.switcher, "visible", Some(&false.to_value()));
-        narrow.add_setter(&self.title, "visible", Some(&false.to_value()));
-        narrow.add_setter(&self.switcher_bar, "reveal", Some(&true.to_value()));
-        [medium, narrow]
+        let medium = breakpoint(TABS_BELOW, true);
+        let narrow = breakpoint(NARROW, false);
+        // Sem os botões em cima, o título volta a caber.
+        let tiny = breakpoint(ACTIONS_BELOW, true);
+        for actions in &self.top_actions {
+            tiny.add_setter(actions, "visible", Some(&false.to_value()));
+        }
+        tiny.add_setter(&self.bottom_actions, "visible", Some(&true.to_value()));
+        [medium, narrow, tiny]
     }
 
     /// Mantém os controles no lugar, para não perder o foco a cada atualização.
@@ -839,8 +859,8 @@ pub fn build(app: &adw::Application, hidden: bool) -> adw::ApplicationWindow {
         .title("GF75")
         .default_width(480)
         .default_height(700)
-        .width_request(360)
-        .height_request(360)
+        .width_request(MIN_SIZE.0)
+        .height_request(MIN_SIZE.1)
         .content(&view)
         .build();
     for breakpoint in content.breakpoints() {
@@ -1385,8 +1405,8 @@ mod tests {
         let window = adw::Window::builder()
             .default_width(480)
             .default_height(700)
-            .width_request(360)
-            .height_request(360)
+            .width_request(MIN_SIZE.0)
+            .height_request(MIN_SIZE.1)
             .content(&content.view())
             .build();
         // A janela real tem a ação; sem ela, o botão do aviso fica desativado.
@@ -1536,6 +1556,62 @@ mod tests {
         assert_eq!(focus(), moved);
         assert_ne!(moved.as_ref(), Some(&before));
         window.close();
+    }
+
+    /// No menor tamanho, com texto normal e a 150%, nada passa da janela, e
+    /// Descartar e Aplicar aparecem em um lugar só.
+    fn check_sizes() {
+        let settings = gtk::Settings::default().unwrap();
+        let normal = settings.gtk_xft_dpi();
+        for (scale, below) in [(100, false), (150, true)] {
+            settings.set_gtk_xft_dpi(normal * scale / 100);
+            for page in ["lighting", "reaction"] {
+                let case = format!("{page} a {scale}%");
+                let (preferences, _) = crate::preferences::tests::in_memory();
+                preferences.set_activation(gf75_core::Activation::Media);
+                preferences.set_source_kind(crate::preferences::SourceKind::Gradient);
+                let content = Content::new(preferences, |_| {});
+                content.show(&Status::NoPermission);
+                content.stack.set_visible_child_name(page);
+                let view = content.view();
+                let window = adw::Window::builder()
+                    .default_width(MIN_SIZE.0)
+                    .default_height(MIN_SIZE.1)
+                    .width_request(MIN_SIZE.0)
+                    .height_request(MIN_SIZE.1)
+                    .content(&view)
+                    .build();
+                for breakpoint in content.breakpoints() {
+                    window.add_breakpoint(breakpoint);
+                }
+                window.present();
+                wait_until("a janela se adaptar à largura", || {
+                    content.switcher_bar.reveals() && content.stack.is_mapped()
+                });
+                assert_eq!((window.width(), window.height()), MIN_SIZE, "{case}");
+
+                // Sem ajustes, a barra de baixo não ocupa espaço.
+                let bar = content.bottom_actions.first_child().unwrap();
+                let bar = bar.downcast::<gtk::ActionBar>().unwrap();
+                assert!(!bar.is_revealed(), "{case}");
+                content.controls.offer(Change {
+                    style: Effect::new(6).map(Style::Effect),
+                    brightness: Some(3),
+                    ..Change::default()
+                });
+                wait(Duration::from_millis(400));
+                assert_eq!(bar.is_mapped() && bar.is_revealed(), below, "{case}");
+                assert_eq!(content.controls.apply.is_mapped(), !below, "{case}");
+                assert_eq!(content.controls.discard.is_mapped(), !below, "{case}");
+
+                let (width, ..) = view.measure(gtk::Orientation::Horizontal, -1);
+                let (height, ..) = view.measure(gtk::Orientation::Vertical, MIN_SIZE.0);
+                assert!(width <= MIN_SIZE.0, "{case}: {width} px de largura");
+                assert!(height <= MIN_SIZE.1, "{case}: {height} px de altura");
+                window.close();
+            }
+        }
+        settings.set_gtk_xft_dpi(normal);
     }
 
     /// Qualquer que seja o ambiente desta sessão, a situação dele chega logo.
@@ -1921,6 +1997,7 @@ mod tests {
         // que o mesmo processo abre depois.
         check_focus();
         check_focus_return();
+        check_sizes();
         crate::controls::tests::check_controls();
         crate::preview::tests::check_preview();
         crate::reaction::tests::check_reaction();
@@ -2040,6 +2117,8 @@ mod tests {
             ("estreita-pendente", Status::Ready(lighting)),
             ("pendente", Status::Ready(lighting)),
             ("estreita-alta", effect(6)),
+            ("estreita-ampliada", Status::NoPermission),
+            ("estreita-ampliada-detalhes", Status::Ready(lighting)),
             ("larga", effect(6)),
             (
                 "claro",
@@ -2100,6 +2179,12 @@ mod tests {
                     adw::ColorScheme::Default
                 },
             );
+            // Texto a 150% só nestas telas.
+            let settings = gtk::Settings::default().unwrap();
+            settings.reset_property("gtk-xft-dpi");
+            if name.contains("ampliada") {
+                settings.set_gtk_xft_dpi(settings.gtk_xft_dpi() * 3 / 2);
+            }
             let content = Content::new(preferences, |_| {});
             content.set_accent(match name {
                 "modo-desconhecido" => Accent::NoPortal,
@@ -2151,7 +2236,7 @@ mod tests {
                 let frame = reaction.frame(&levels, std::time::Duration::ZERO);
                 content.show_live(Some(frame.preview()));
             }
-            if name == "pendente" {
+            if ["pendente", "estreita-ampliada"].contains(&name) {
                 content.controls.offer(Change {
                     color: Some(Rgb::new(0xff, 0x40, 0x80)),
                     brightness: Some(6),
@@ -2176,7 +2261,8 @@ mod tests {
                     "larga" => 800,
                     "estreita-alta" => 900,
                     "reacao-cores" | "reacao-sem-cor-do-sistema" => 1300,
-                    _ if name.starts_with("estreita") => 360,
+                    _ if name.starts_with("estreita-ampliada") => 640,
+                    _ if name.starts_with("estreita") => MIN_SIZE.1,
                     _ => 700,
                 })
                 .content(&content.view())
@@ -2192,7 +2278,7 @@ mod tests {
                 let (preferences, _) = crate::preferences::tests::in_memory();
                 preferences_dialog(&preferences).present(Some(&window));
             }
-            if name.starts_with("detalhes") {
+            if name.starts_with("detalhes") || name.ends_with("detalhes") {
                 content.open_details(&window);
             }
             if name == "novidades" {

@@ -383,7 +383,7 @@ impl Controls {
             window.connect_focus_widget_notify(move |window| {
                 if let Some(controls) = weak.upgrade()
                     && let Some(focus) = gtk::prelude::GtkWindowExt::focus(window)
-                    && !controls.is_button(&focus)
+                    && !Self::is_button(&focus)
                 {
                     controls.last_focus.set(Some(&focus));
                 }
@@ -391,9 +391,36 @@ impl Controls {
         });
     }
 
-    fn is_button(&self, widget: &gtk::Widget) -> bool {
-        widget == self.apply.upcast_ref::<gtk::Widget>()
-            || widget == self.discard.upcast_ref::<gtk::Widget>()
+    /// Se é um dos botões de aplicar e descartar, em cima ou embaixo.
+    fn is_button(widget: &gtk::Widget) -> bool {
+        widget
+            .downcast_ref::<gtk::Button>()
+            .and_then(|button| button.action_name())
+            .is_some_and(|action| ["win.apply", "win.discard"].contains(&&*action))
+    }
+
+    /// Outros dois botões para as mesmas ações, em uma barra que só aparece com
+    /// ajustes pendentes.
+    pub fn bottom_bar(&self) -> gtk::ActionBar {
+        let copy = |button: &gtk::Button, class: &[&str]| {
+            let copy = gtk::Button::builder().css_classes(class).build();
+            for property in ["label", "tooltip-text"] {
+                button
+                    .bind_property(property, &copy, property)
+                    .sync_create()
+                    .build();
+            }
+            copy.set_action_name(button.action_name().as_deref());
+            copy
+        };
+        let bar = gtk::ActionBar::builder().hexpand(true).build();
+        bar.pack_start(&copy(&self.discard, &[]));
+        bar.pack_end(&copy(&self.apply, &["suggested-action"]));
+        self.discard
+            .bind_property("visible", &bar, "revealed")
+            .sync_create()
+            .build();
+        bar
     }
 
     /// Libera os controles depois de uma gravação, que pode ter falhado ou sido
@@ -415,7 +442,7 @@ impl Controls {
         };
         let usable = |widget: &gtk::Widget| widget.is_mapped() && widget.is_sensitive();
         if gtk::prelude::GtkWindowExt::focus(&window)
-            .is_some_and(|focus| usable(&focus) && !self.is_button(&focus))
+            .is_some_and(|focus| usable(&focus) && !Self::is_button(&focus))
         {
             return;
         }
@@ -775,7 +802,8 @@ fn scale_row(title: &str, max: f64) -> (adw::ActionRow, gtk::Scale) {
         scale.add_mark(value, gtk::PositionType::Bottom, None);
         value += 1.0;
     }
-    scale.set_width_request(200);
+    // Deixa espaço para o título inteiro em 360 px com texto a 150%.
+    scale.set_width_request(150);
     scale.set_hexpand(true);
     scale.update_property(&[gtk::accessible::Property::Label(title)]);
     let row = adw::ActionRow::builder().title(title).build();

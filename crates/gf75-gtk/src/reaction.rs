@@ -78,6 +78,8 @@ impl ReactionPage {
                 tr("Always", "Sempre"),
                 tr("While Media Plays", "Com mídia tocando"),
             ]))
+            // Ao lado do título, a escolha seria cortada em janelas estreitas.
+            .use_subtitle(true)
             .build();
         let effect = adw::ComboRow::builder()
             .title(tr("Effect", "Efeito"))
