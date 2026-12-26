@@ -292,6 +292,17 @@ O trabalho é organizado em [milestones](https://github.com/vinicgobbi/gf75/mile
 e [issues](https://github.com/vinicgobbi/gf75/issues). Cada etapa tem uma branch
 própria, integrada à `development` e depois à `main`.
 
+Os padrões da interface estão no [guia](docs/guia-interface.md). Antes de enviar uma
+mudança, rode as mesmas verificações da CI:
+
+```sh
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+make check-data   # atalho, metainfo e esquema
+make check-ui     # telas, em um servidor gráfico próprio
+```
+
 ### Publicar uma versão
 
 O workflow [Release](https://github.com/vinicgobbi/gf75/actions/workflows/release.yml) é

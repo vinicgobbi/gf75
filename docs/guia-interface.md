@@ -149,4 +149,4 @@ iguais dentro do grupo. A HIG pede estilo de frase nesses dois; é uma exceção
 - [ ] Português e inglês
 - [ ] Todas as ações só com o teclado, com o foco em ordem lógica
 - [ ] Leitura com o Orca
-- [ ] `cargo fmt`, `cargo clippy`, testes e `make check-data`
+- [ ] `cargo fmt`, `cargo clippy`, testes, `make check-data` e `make check-ui`
