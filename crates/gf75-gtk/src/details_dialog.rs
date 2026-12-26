@@ -189,6 +189,8 @@ mod imp {
     #[template(resource = "/br/dev/vinicgobbi/gf75/details_dialog.ui")]
     pub struct DetailsDialog {
         #[template_child]
+        pub toasts: TemplateChild<adw::ToastOverlay>,
+        #[template_child]
         pub model_row: TemplateChild<adw::ActionRow>,
         #[template_child]
         pub connection_row: TemplateChild<adw::ActionRow>,
@@ -224,7 +226,7 @@ mod imp {
     impl ObjectSubclass for DetailsDialog {
         const NAME: &'static str = "Gf75DetailsDialog";
         type Type = super::DetailsDialog;
-        type ParentType = adw::PreferencesDialog;
+        type ParentType = adw::Dialog;
 
         fn class_init(klass: &mut Self::Class) {
             klass.bind_template();
@@ -244,7 +246,6 @@ mod imp {
     }
     impl WidgetImpl for DetailsDialog {}
     impl AdwDialogImpl for DetailsDialog {}
-    impl PreferencesDialogImpl for DetailsDialog {}
 
     #[gtk::template_callbacks]
     impl DetailsDialog {
@@ -257,14 +258,15 @@ mod imp {
         fn copy(&self) {
             let dialog = self.obj();
             dialog.clipboard().set_text(&self.report.borrow());
-            dialog.add_toast(adw::Toast::new(tr("Copied", "Copiado")));
+            self.toasts
+                .add_toast(adw::Toast::new(tr("Copied", "Copiado")));
         }
     }
 }
 
 glib::wrapper! {
     pub struct DetailsDialog(ObjectSubclass<imp::DetailsDialog>)
-        @extends adw::PreferencesDialog, adw::Dialog, gtk::Widget,
+        @extends adw::Dialog, gtk::Widget,
         @implements gtk::Accessible, gtk::Buildable, gtk::ConstraintTarget, gtk::ShortcutManager;
 }
 
@@ -281,8 +283,8 @@ impl DetailsDialog {
         refresh.set_sensitive(!reacting);
         refresh.set_tooltip_text(Some(if reacting {
             tr(
-                "Not updated while the audio reaction controls the LEDs",
-                "Sem atualização enquanto a reação ao áudio controla os LEDs",
+                "Paused During Audio Reaction",
+                "Pausado durante a reação ao áudio",
             )
         } else {
             tr("Refresh", "Atualizar")
