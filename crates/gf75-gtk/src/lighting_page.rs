@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Controles de cor, brilho e liga/desliga.
+//! Aba da iluminação: liga/desliga, efeito, cor, brilho e velocidade.
 //!
-//! Os ajustes ficam só na janela até o usuário clicar em tr("Apply", "Aplicar").
+//! Os ajustes ficam só na janela até o usuário clicar em "Aplicar".
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -856,7 +856,6 @@ pub mod tests {
         controls.draft.borrow_mut().discard();
     }
 
-    /// Chamado pelo teste com sessão gráfica, em `window`.
     /// As situações em que o ambiente não fornece a cor de destaque.
     const MISSING: [Accent; 4] = [
         Accent::Checking,
@@ -865,6 +864,7 @@ pub mod tests {
         Accent::Unset,
     ];
 
+    /// Chamado pelo teste com sessão gráfica, em `window`.
     pub fn check_controls() {
         let sent = Rc::new(Cell::new(Vec::new()));
         let record = sent.clone();
