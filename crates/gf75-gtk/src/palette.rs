@@ -9,6 +9,7 @@ use gtk::gdk;
 use gtk::prelude::*;
 
 use crate::i18n::tr;
+use crate::preview::HIGH_CONTRAST_EDGE;
 
 /// Cores puras, que ficam mais fiéis nos LEDs. Com exceção de laranja, roxo e
 /// rosa, todas já existem na paleta de fábrica do teclado.
@@ -166,8 +167,14 @@ pub fn swatch(color: Option<Rgb>, button: &gtk::ToggleButton) -> gtk::DrawingAre
             area.queue_draw();
         }
     });
+    let redraw = area.downgrade();
+    adw::StyleManager::default().connect_high_contrast_notify(move |_| {
+        if let Some(area) = redraw.upgrade() {
+            area.queue_draw();
+        }
+    });
     let button = button.downgrade();
-    area.set_draw_func(move |_, context, width, height| {
+    area.set_draw_func(move |area, context, width, height| {
         let (x, y) = (f64::from(width) / 2.0, f64::from(height) / 2.0);
         let radius = x.min(y) - 0.5;
         let channels =
@@ -195,8 +202,19 @@ pub fn swatch(color: Option<Rgb>, button: &gtk::ToggleButton) -> gtk::DrawingAre
         }
         context.new_path();
         context.arc(x, y, radius, 0.0, TAU);
-        // Contorno para as cores claras aparecerem no tema claro.
-        context.set_source_rgba(0.0, 0.0, 0.0, 0.25);
+        // Contorno para as cores parecidas com o fundo aparecerem.
+        let edge = area.color();
+        let high_contrast = adw::StyleManager::default().is_high_contrast();
+        context.set_source_rgba(
+            edge.red().into(),
+            edge.green().into(),
+            edge.blue().into(),
+            if high_contrast {
+                HIGH_CONTRAST_EDGE.into()
+            } else {
+                0.25
+            },
+        );
         context.set_line_width(1.0);
         let _ = context.stroke();
 

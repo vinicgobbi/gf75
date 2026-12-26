@@ -31,8 +31,16 @@ impl Scene for FrameScene {
 /// Largura mínima, em pixels, para o desenho ainda ser reconhecível.
 const MIN_WIDTH: i32 = 280;
 const NATURAL_WIDTH: i32 = 640;
-/// Abaixo deste tamanho de tecla, em pixels, os textos somem.
-const MIN_LEGEND_UNIT: f32 = 26.0;
+/// Altura das legendas, em u.
+const LEGEND_SIZE: f32 = 0.32;
+/// Abaixo deste tamanho, em `sp`, as legendas somem. Quem amplia o texto do
+/// sistema precisa delas maiores.
+const MIN_LEGEND: f64 = 8.0;
+/// Opacidade das bordas em alto contraste, para chegarem a 3:1 mesmo com a cor de
+/// texto mais clara do Ubuntu.
+pub const HIGH_CONTRAST_EDGE: f32 = 0.7;
+/// Contraste mínimo da WCAG para texto pequeno.
+const MIN_CONTRAST: f32 = 4.5;
 
 /// Folga entre as teclas e arredondamento, em u.
 const KEY_GAP: f32 = 0.08;
@@ -41,43 +49,98 @@ const KEY_RADIUS: f32 = 0.12;
 const GLOW_RADIUS: f32 = 0.45;
 const GLOW_SPREAD: f32 = 0.04;
 
-/// Cores neutras do desenho, para cada tema.
+/// Cores neutras do desenho, tiradas da cor do texto do tema.
 struct Palette {
     case: gdk::RGBA,
-    case_edge: gdk::RGBA,
     key: gdk::RGBA,
-    key_edge: gdk::RGBA,
     knob: gdk::RGBA,
+    /// Brilho no alto do knob.
+    shine: gdk::RGBA,
+    case_edge: gdk::RGBA,
+    key_edge: gdk::RGBA,
     knob_edge: gdk::RGBA,
     /// O brilho aparece menos em fundo claro e é reforçado.
     glow: f32,
 }
 
 impl Palette {
-    fn new(dark: bool) -> Self {
-        let gray = |value: f32, alpha: f32| gdk::RGBA::new(value, value, value, alpha);
-        if dark {
-            Self {
-                case: gray(0.16, 1.0),
-                case_edge: gray(1.0, 0.08),
-                key: gray(0.24, 1.0),
-                key_edge: gray(1.0, 0.10),
-                knob: gray(0.32, 1.0),
-                knob_edge: gray(1.0, 0.16),
-                glow: 0.85,
-            }
+    fn new(ink: &gdk::RGBA, high_contrast: bool) -> Self {
+        let ink = ink.with_alpha(1.0);
+        let dark = luminance(&ink) > 0.5;
+        // O extremo oposto ao texto faz as vezes do fundo. As teclas precisam ser
+        // opacas: senão, o brilho das vizinhas apareceria através delas.
+        let paper = if dark {
+            gdk::RGBA::BLACK
         } else {
-            Self {
-                case: gray(0.80, 1.0),
-                case_edge: gray(0.0, 0.10),
-                key: gray(0.95, 1.0),
-                key_edge: gray(0.0, 0.14),
-                knob: gray(0.70, 1.0),
-                knob_edge: gray(0.0, 0.20),
-                glow: 1.0,
-            }
+            gdk::RGBA::WHITE
+        };
+        let tone = |amount: f32| mix(&paper, &ink, amount);
+        let edge = |alpha: f32| {
+            ink.with_alpha(if high_contrast {
+                HIGH_CONTRAST_EDGE
+            } else {
+                alpha
+            })
+        };
+        // As teclas são mais claras que o gabinete nos dois temas.
+        let [case, key, knob] = if dark {
+            [0.16, 0.24, 0.32]
+        } else {
+            [0.20, 0.05, 0.30]
+        };
+        Self {
+            case: tone(case),
+            key: tone(key),
+            knob: tone(knob),
+            shine: if dark { ink } else { paper },
+            case_edge: edge(0.10),
+            key_edge: edge(0.12),
+            knob_edge: edge(0.18),
+            glow: if dark { 0.85 } else { 1.0 },
         }
     }
+
+    /// A tecla é translúcida: a luz passa por ela.
+    fn cap(&self, led: &Led) -> gdk::RGBA {
+        if led.is_lit() {
+            let light = rgba(led.color, 1.0);
+            mix(&self.key, &light, 0.15 + 0.35 * intensity(led.level))
+        } else {
+            self.key
+        }
+    }
+}
+
+/// Cor da legenda sobre `fill`: a do texto do tema ou, se ela não contrastar o
+/// bastante com a luz da tecla, preto ou branco, dos quais um sempre contrasta.
+fn legend_color(ink: &gdk::RGBA, fill: &gdk::RGBA) -> gdk::RGBA {
+    if contrast(ink, fill) >= MIN_CONTRAST {
+        return *ink;
+    }
+    if contrast(&gdk::RGBA::BLACK, fill) >= contrast(&gdk::RGBA::WHITE, fill) {
+        gdk::RGBA::BLACK
+    } else {
+        gdk::RGBA::WHITE
+    }
+}
+
+/// Contraste da WCAG entre um texto, que pode ser translúcido, e o fundo opaco.
+fn contrast(text: &gdk::RGBA, fill: &gdk::RGBA) -> f32 {
+    let shown = mix(fill, text, text.alpha());
+    let (a, b) = (luminance(&shown), luminance(fill));
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
+}
+
+/// Luminância relativa da WCAG.
+fn luminance(color: &gdk::RGBA) -> f32 {
+    let [r, g, b] = [color.red(), color.green(), color.blue()].map(|channel| {
+        if channel <= 0.04045 {
+            channel / 12.92
+        } else {
+            ((channel + 0.055) / 1.055).powf(2.4)
+        }
+    });
+    0.2126 * r + 0.7152 * g + 0.0722 * b
 }
 
 mod imp {
@@ -305,9 +368,9 @@ impl KeyboardPreview {
             (width - total_width * unit) / 2.0,
             (height - total_height * unit) / 2.0,
         );
-        let style = adw::StyleManager::default();
-        let palette = Palette::new(style.is_dark());
-        let high_contrast = style.is_high_contrast();
+        let ink = self.color();
+        let high_contrast = adw::StyleManager::default().is_high_contrast();
+        let palette = Palette::new(&ink, high_contrast);
         let frame = self.current_frame();
         let leds: Vec<Led> = match &frame {
             Some(frame) if frame.accuracy != Accuracy::Unknown => frame.leds.clone(),
@@ -367,17 +430,9 @@ impl KeyboardPreview {
             }
         }
 
-        let ink = self.color();
-        let legends = unit >= MIN_LEGEND_UNIT;
+        let legends = legends_fit(unit);
         for ((cap, led), key) in caps.iter().zip(&leds).zip(&layout.keys) {
-            let lit = intensity(led.level);
-            let light = rgba(led.color, 1.0);
-            // A tecla é translúcida: a luz passa por ela.
-            let fill = mix(
-                &palette.key,
-                &light,
-                if led.is_lit() { 0.15 + 0.35 * lit } else { 0.0 },
-            );
+            let fill = palette.cap(led);
             snapshot.push_rounded_clip(cap);
             snapshot.append_color(&fill, cap.bounds());
             snapshot.pop();
@@ -389,11 +444,7 @@ impl KeyboardPreview {
             );
 
             if legends && !key.label.is_empty() {
-                let color = if led.is_lit() && !high_contrast {
-                    mix(&ink, &light, 0.5 * lit)
-                } else {
-                    ink
-                };
+                let color = legend_color(&ink, &fill);
                 self.legend(snapshot, cap.bounds(), &key.label, unit, &color);
             }
         }
@@ -414,7 +465,7 @@ impl KeyboardPreview {
                 &graphene::Point::new(bounds.x(), bounds.y()),
                 &graphene::Point::new(bounds.x(), bounds.y() + size),
                 &[
-                    gsk::ColorStop::new(0.0, mix(&palette.knob, &gray_white(), 0.25)),
+                    gsk::ColorStop::new(0.0, mix(&palette.knob, &palette.shine, 0.25)),
                     gsk::ColorStop::new(1.0, palette.knob),
                 ],
             );
@@ -437,18 +488,16 @@ impl KeyboardPreview {
         unit: f32,
         color: &gdk::RGBA,
     ) {
-        let inset = 0.1 * unit;
+        // Estreita, para PgUp e PgDn caberem.
+        let inset = 0.06 * unit;
         let layout = self.create_pango_layout(Some(text));
         let mut font = layout.context().font_description().unwrap_or_default();
-        font.set_absolute_size(f64::from(0.25 * unit) * f64::from(pango::SCALE));
+        font.set_absolute_size(f64::from(LEGEND_SIZE * unit) * f64::from(pango::SCALE));
         layout.set_font_description(Some(&font));
         layout.set_width(((cap.width() - 2.0 * inset).max(0.0) * pango::SCALE as f32) as i32);
         layout.set_ellipsize(pango::EllipsizeMode::End);
         snapshot.save();
-        snapshot.translate(&graphene::Point::new(
-            cap.x() + inset,
-            cap.y() + inset * 0.6,
-        ));
+        snapshot.translate(&graphene::Point::new(cap.x() + inset, cap.y() + inset));
         snapshot.append_layout(&layout, color);
         snapshot.restore();
     }
@@ -464,8 +513,11 @@ fn rgba(color: Rgb, alpha: f32) -> gdk::RGBA {
     gdk::RGBA::new(r, g, b, alpha.clamp(0.0, 1.0))
 }
 
-fn gray_white() -> gdk::RGBA {
-    gdk::RGBA::new(1.0, 1.0, 1.0, 1.0)
+/// Se as legendas ficam legíveis com teclas de `unit` pixels.
+fn legends_fit(unit: f32) -> bool {
+    let settings = gtk::Settings::default();
+    let minimum = adw::LengthUnit::Sp.to_px(MIN_LEGEND, settings.as_ref());
+    f64::from(LEGEND_SIZE * unit) >= minimum
 }
 
 /// Mistura `amount` de `other` em `base`, mantendo a transparência de `base`.
@@ -574,6 +626,68 @@ pub mod tests {
         assert_eq!(mix(&base, &white, 3.0).red(), 1.0);
     }
 
+    /// Cores de texto da libadwaita nos temas escuro e claro e em alto contraste, e
+    /// a do tema claro do Ubuntu.
+    const INKS: [gdk::RGBA; 4] = [
+        gdk::RGBA::new(0.24, 0.24, 0.24, 1.0),
+        gdk::RGBA::WHITE,
+        gdk::RGBA::new(0.0, 0.0, 6.0 / 255.0, 0.8),
+        gdk::RGBA::BLACK,
+    ];
+
+    #[test]
+    fn calcula_o_contraste_da_wcag() {
+        let near = |value: f32, expected: f32| (value - expected).abs() < 0.01;
+        assert!(near(contrast(&gdk::RGBA::BLACK, &gdk::RGBA::WHITE), 21.0));
+        // O exemplo conhecido do cinza #767676 sobre branco.
+        let gray = rgba(Rgb::new(0x76, 0x76, 0x76), 1.0);
+        assert!(near(contrast(&gray, &gdk::RGBA::WHITE), 4.54));
+        // Um texto transparente some no fundo.
+        let clear = gdk::RGBA::BLACK.with_alpha(0.0);
+        assert!(near(contrast(&clear, &gdk::RGBA::WHITE), 1.0));
+    }
+
+    #[test]
+    fn legendas_contrastam_com_todas_as_cores() {
+        let colors = crate::palette::PRESETS.map(|(_, color)| color);
+        for ink in INKS {
+            for high_contrast in [false, true] {
+                let palette = Palette::new(&ink, high_contrast);
+                for color in colors.into_iter().chain([BLUE]) {
+                    for level in 0..=9 {
+                        let level = level as f32 / 9.0;
+                        let fill = palette.cap(&Led { color, level });
+                        let value = contrast(&legend_color(&ink, &fill), &fill);
+                        assert!(value >= MIN_CONTRAST, "{color} a {level}: {value}");
+                    }
+                }
+            }
+        }
+    }
+
+    /// Nos dois temas, e a do gabinete inclusive contra o fundo da página.
+    #[test]
+    fn bordas_aparecem_em_alto_contraste() {
+        for ink in INKS {
+            let palette = Palette::new(&ink, true);
+            let page = if luminance(&ink) > 0.5 {
+                rgba(Rgb::new(0x24, 0x24, 0x24), 1.0)
+            } else {
+                gdk::RGBA::WHITE
+            };
+            for (edge, inside) in [
+                (palette.case_edge, palette.case),
+                (palette.key_edge, palette.key),
+                (palette.knob_edge, palette.knob),
+            ] {
+                let value = contrast(&edge, &inside);
+                assert!(value >= 3.0, "{value}");
+            }
+            let shown = mix(&palette.case, &palette.case_edge, 0.5);
+            assert!(contrast(&shown, &page) >= 3.0);
+        }
+    }
+
     /// Cena que muda com o tempo, só para conferir a animação.
     struct Blink(Rc<Cell<u32>>);
 
@@ -607,6 +721,14 @@ pub mod tests {
         let widget = KeyboardPreview::new(Layout::f75());
         assert_eq!(widget.accessible_role(), gtk::AccessibleRole::Img);
         assert!(widget.current_frame().is_none());
+
+        // As legendas somem antes de ficarem ilegíveis, e antes com texto ampliado.
+        let settings = gtk::Settings::default().unwrap();
+        let normal = settings.gtk_xft_dpi();
+        assert!(legends_fit(27.0) && !legends_fit(20.0));
+        settings.set_gtk_xft_dpi(normal * 3 / 2);
+        assert!(!legends_fit(27.0) && legends_fit(40.0));
+        settings.set_gtk_xft_dpi(normal);
 
         // Mantém a proporção do gabinete.
         let (width, height) = widget.total_size();
