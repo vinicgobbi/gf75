@@ -32,9 +32,6 @@ const RELEASE_POLL: Duration = Duration::from_millis(100);
 /// Depois de uma falha ao enviar um quadro, espera antes de tentar de novo.
 const FRAME_RETRY: Duration = Duration::from_secs(1);
 
-/// Cor de destaque usada até o portal responder.
-const DEFAULT_ACCENT: Rgb = Rgb::new(0x35, 0x84, 0xe4);
-
 /// Situação do teclado, como mostrada na janela.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Status {
@@ -101,7 +98,7 @@ impl Worker {
             let _sleep = SleepWatcher::start(move |asleep| {
                 let _ = sleeps.send(Event::Sleep(asleep));
             });
-            let mut engine = ReactionEngine::new(&Layout::f75(), settings, DEFAULT_ACCENT);
+            let mut engine = ReactionEngine::new(&Layout::f75(), settings, None);
             serve(
                 &events,
                 &mut Cable::default(),

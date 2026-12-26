@@ -5,16 +5,20 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use adw::prelude::*;
-use gf75_core::{Change, Features, Frame, Revision, States};
+use gf75_core::{
+    Accent, AccentWatcher, Change, ColorSource, Features, Frame, Revision, States, UpdateError,
+    Updates,
+};
 use gtk::{gio, glib};
 
-use crate::accent::Accent;
 use crate::controls::Controls;
 use crate::details::{Details, REPORT};
 use crate::dialog::{about_dialog, preferences_dialog};
 use crate::i18n::{is_portuguese, tr};
+use crate::news;
 use crate::preferences::Preferences;
 use crate::reaction::ReactionPage;
+use crate::update::{self, Updater};
 use crate::worker::{Status, Worker};
 
 const HELP: &str = "https://github.com/vinicgobbi/gf75";
@@ -27,10 +31,14 @@ const TABS_BELOW: &str = "max-width: 560sp";
 /// Trocas seguidas da cor do sistema viram uma gravação só.
 const SYNC_DELAY: Duration = Duration::from_millis(500);
 
+/// Posição de "Verificar atualizações" no menu, depois dos detalhes do teclado.
+const UPDATE_ITEM: i32 = 2;
+
 thread_local! {
     /// Conteúdo da janela, acessado só pela thread da interface.
     static CONTENT: OnceCell<Rc<Content>> = const { OnceCell::new() };
     static WORKER: OnceCell<Worker> = const { OnceCell::new() };
+    static ACCENT: OnceCell<AccentWatcher> = const { OnceCell::new() };
 }
 
 struct Content {
@@ -53,6 +61,15 @@ struct Content {
     offer: adw::Banner,
     /// Explica por que não dá para aplicar, enquanto o teclado não está no cabo.
     connection: adw::Banner,
+    /// Versão nova do app. Dá lugar aos outros avisos, que são sobre o teclado.
+    update: adw::Banner,
+    updater: OnceCell<Rc<Updater>>,
+    /// O usuário pediu a verificação e espera o resultado.
+    asked: Cell<bool>,
+    /// Mensagem de verificação em andamento.
+    checking: RefCell<Option<adw::Toast>>,
+    menu: gio::Menu,
+    menu_button: gtk::MenuButton,
     /// Última situação do teclado, para a janela de detalhes.
     status: RefCell<Status>,
     revision: RefCell<Option<Revision>>,
@@ -62,6 +79,12 @@ struct Content {
     /// A cor do sistema mudou ou o cabo foi reconectado, e falta acompanhar.
     sync_due: Cell<bool>,
     accent_known: Cell<bool>,
+    /// Se a última situação tinha uma cor do sistema.
+    accent_present: Cell<bool>,
+    /// A cor do sistema sumiu, e o usuário ainda não foi avisado.
+    loss_due: Cell<bool>,
+    /// Aviso da perda, enquanto estiver na tela.
+    loss: RefCell<Option<adw::Toast>>,
     sync_timer: RefCell<Option<glib::SourceId>>,
     apply: Rc<dyn Fn(Change)>,
 }
@@ -124,12 +147,27 @@ impl Content {
                 .button_label(tr("Keep Current", "Manter atual"))
                 .build(),
             connection: adw::Banner::builder().use_markup(false).build(),
+            update: adw::Banner::builder()
+                .button_label(tr("See What’s New", "Ver novidades"))
+                .action_name("win.news")
+                .build(),
+            updater: OnceCell::new(),
+            asked: Cell::default(),
+            checking: RefCell::default(),
+            menu: gio::Menu::new(),
+            menu_button: gtk::MenuButton::builder()
+                .icon_name("open-menu-symbolic")
+                .primary(true)
+                .build(),
             status: RefCell::new(Status::Reading),
             revision: RefCell::default(),
             states: Cell::default(),
             details: RefCell::default(),
             sync_due: Cell::default(),
             accent_known: Cell::default(),
+            accent_present: Cell::default(),
+            loss_due: Cell::default(),
+            loss: RefCell::default(),
             sync_timer: RefCell::default(),
             apply,
         });
@@ -147,6 +185,20 @@ impl Content {
                 reaction.set_still(lighting);
             }
         });
+        let weak = Rc::downgrade(&content);
+        content.toasts.connect_map(move |_| {
+            if let Some(content) = weak.upgrade() {
+                content.warn_loss();
+            }
+        });
+        for banner in [&content.connection, &content.offer, &content.reacting] {
+            let weak = Rc::downgrade(&content);
+            banner.connect_revealed_notify(move |_| {
+                if let Some(content) = weak.upgrade() {
+                    content.show_update();
+                }
+            });
+        }
         // Descartar a última escolha oferecida é o mesmo que ficar com a atual.
         let weak = Rc::downgrade(&content);
         content.controls.discard.connect_clicked(move |_| {
@@ -279,6 +331,16 @@ impl Content {
     fn set_accent(self: &Rc<Self>, accent: Accent) {
         let first = !self.accent_known.replace(true);
         self.controls.set_accent(accent);
+        self.reaction.set_accent(accent);
+        let present = accent.color().is_some();
+        if self.accent_present.replace(present) != present {
+            self.loss_due.set(!present);
+            // Se a cor voltou, o aviso que ainda estiver na tela já não vale.
+            if let Some(toast) = self.loss.take() {
+                toast.dismiss();
+            }
+            self.warn_loss();
+        }
         if !self.controls.has_edits() {
             self.dismiss_offer();
         }
@@ -297,6 +359,35 @@ impl Content {
         if let Some(previous) = self.sync_timer.replace(Some(timer)) {
             previous.remove();
         }
+    }
+
+    /// Avisa uma vez que a cor do sistema sumiu, se ela estava em uso. Com a janela
+    /// fechada, o aviso espera a próxima abertura.
+    fn warn_loss(self: &Rc<Self>) {
+        if !self.toasts.is_mapped() || !self.loss_due.replace(false) || !self.follows_system() {
+            return;
+        }
+        let toast = adw::Toast::new(tr(
+            "System color unavailable. The last color was kept.",
+            "Cor do sistema indisponível. A última cor foi mantida.",
+        ));
+        let weak = Rc::downgrade(self);
+        toast.connect_dismissed(move |_| {
+            if let Some(content) = weak.upgrade() {
+                content.loss.take();
+            }
+        });
+        self.loss.replace(Some(toast.clone()));
+        self.toasts.add_toast(toast);
+    }
+
+    /// Se a iluminação ou a reação ao áudio em uso segue a cor do sistema.
+    fn follows_system(&self) -> bool {
+        let reaction = self.preferences.reaction();
+        self.preferences.sync()
+            || (reaction.activation.is_enabled()
+                && reaction.source == ColorSource::System
+                && self.reaction.is_supported())
     }
 
     /// Leva a cor do sistema ao teclado sem esperar o clique em "Aplicar".
@@ -376,7 +467,7 @@ impl Content {
 
     fn view(&self) -> adw::ToolbarView {
         let header = adw::HeaderBar::new();
-        let menu = gio::Menu::new();
+        let menu = &self.menu;
         menu.append(
             Some(tr("Preferences", "Preferências")),
             Some("win.preferences"),
@@ -391,14 +482,9 @@ impl Content {
         );
         menu.append(Some(tr("About GF75", "Sobre o GF75")), Some("win.about"));
         menu.append(Some(tr("Quit", "Encerrar")), Some("app.quit"));
-        header.pack_end(
-            &gtk::MenuButton::builder()
-                .icon_name("open-menu-symbolic")
-                .tooltip_text(tr("Main Menu", "Menu principal"))
-                .menu_model(&menu)
-                .primary(true)
-                .build(),
-        );
+        header.pack_end(&self.menu_button);
+        self.menu_button.set_menu_model(Some(menu));
+        self.show_update();
         let title = gtk::Box::new(gtk::Orientation::Horizontal, 0);
         title.append(&self.switcher);
         title.append(&self.title);
@@ -410,8 +496,145 @@ impl Content {
         view.add_top_bar(&self.connection);
         view.add_top_bar(&self.offer);
         view.add_top_bar(&self.reacting);
+        view.add_top_bar(&self.update);
         view.add_bottom_bar(&self.switcher_bar);
         view
+    }
+
+    fn set_updater(self: &Rc<Self>, updater: Rc<Updater>) {
+        let weak = Rc::downgrade(self);
+        self.preferences.connect_updates(move || {
+            if let Some(content) = weak.upgrade() {
+                content.show_update();
+            }
+        });
+        let _ = self.updater.set(updater);
+    }
+
+    /// Avisa da versão nova, se houver uma. Com outro aviso na janela, fica só a
+    /// marca no menu.
+    fn show_update(&self) {
+        let updates = self.updater.get().map(|updater| updater.updates());
+        let version = updates
+            .as_ref()
+            .filter(|updates| updates.notify)
+            .and_then(Updates::latest);
+        let busy = [&self.connection, &self.offer, &self.reacting]
+            .iter()
+            .any(|banner| banner.is_revealed());
+        self.update.set_revealed(version.is_some() && !busy);
+
+        let label = version
+            .map(|version| format!("GF75 {version} {}", tr("is available", "está disponível")));
+        if let Some(label) = &label {
+            self.update.set_title(label);
+            self.menu_button.add_css_class("accent");
+        } else {
+            self.menu_button.remove_css_class("accent");
+        }
+        self.menu_button.set_tooltip_text(Some(&match &label {
+            Some(label) => format!("{} · {label}", tr("Main Menu", "Menu principal")),
+            None => tr("Main Menu", "Menu principal").to_owned(),
+        }));
+        if self.updater.get().is_none() || self.menu.n_items() <= UPDATE_ITEM {
+            return;
+        }
+        // Um item ou o outro, sempre na mesma posição.
+        let shown = self
+            .menu
+            .item_attribute_value(UPDATE_ITEM, gio::MENU_ATTRIBUTE_ACTION, None)
+            .and_then(|action| action.get::<String>());
+        if shown.is_some_and(|action| ["win.news", "win.check-updates"].contains(&&*action)) {
+            self.menu.remove(UPDATE_ITEM);
+        }
+        match &label {
+            Some(label) => self.menu.insert(UPDATE_ITEM, Some(label), Some("win.news")),
+            None => self.menu.insert(
+                UPDATE_ITEM,
+                Some(tr("Check for Updates", "Verificar atualizações")),
+                Some("win.check-updates"),
+            ),
+        }
+    }
+
+    /// Procura versões novas. Sem o usuário pedir (`asked`), no máximo uma vez por
+    /// dia, e as falhas ficam só no log.
+    fn check_updates(self: &Rc<Self>, asked: bool) {
+        let Some(updater) = self.updater.get().cloned() else {
+            return;
+        };
+        if asked {
+            // Repetir o pedido não repete a mensagem.
+            if !self.asked.replace(true) {
+                let toast = self.toast(tr("Checking for updates…", "Verificando atualizações…"));
+                self.checking.replace(Some(toast));
+            }
+        } else if !updater.is_due() {
+            return;
+        }
+        // Se já houver uma em andamento, é ela que responde ao usuário.
+        if updater.is_checking() {
+            return;
+        }
+        let weak = Rc::downgrade(self);
+        glib::spawn_future_local(async move {
+            let result = updater.check().await;
+            if let Some(content) = weak.upgrade() {
+                content.show_update();
+                content.finish_check(result);
+            }
+        });
+    }
+
+    fn finish_check(self: &Rc<Self>, result: Result<(), UpdateError>) {
+        if let Err(error) = result {
+            glib::g_info!("gf75", "Verificação de atualizações: {error}");
+        }
+        if !self.asked.take() {
+            return;
+        }
+        if let Some(toast) = self.checking.take() {
+            toast.dismiss();
+        }
+        if let Err(error) = result {
+            self.toast(&update::describe(error));
+        } else if !self.open_news() {
+            self.toast(&format!(
+                "{} ({})",
+                tr(
+                    "You have the latest version",
+                    "Você já tem a versão mais recente"
+                ),
+                update::installed()
+            ));
+        }
+    }
+
+    fn toast(&self, title: &str) -> adw::Toast {
+        let toast = adw::Toast::new(title);
+        toast.set_use_markup(false);
+        self.toasts.add_toast(toast.clone());
+        toast
+    }
+
+    /// Abre a janela de novidades. Devolve `false` se não há versão nova.
+    fn open_news(self: &Rc<Self>) -> bool {
+        let Some(updater) = self.updater.get() else {
+            return false;
+        };
+        let updates = updater.updates();
+        if updates.releases.is_empty() {
+            return false;
+        }
+        let ignoring = updater.clone();
+        news::dialog(
+            &updates,
+            &updater.installed,
+            update::channel(),
+            move |version| ignoring.ignore(version),
+        )
+        .present(Some(&self.toasts));
+        true
     }
 
     /// Explica por que os ajustes não podem ser aplicados agora, ou por que só
@@ -569,18 +792,21 @@ pub fn build(app: &adw::Application, hidden: bool) -> adw::ApplicationWindow {
     content.sync_due.set(hidden);
     content.show(&Status::Reading);
 
-    let accent = Rc::downgrade(&content);
     let reaction_accent = worker.clone();
-    glib::spawn_future_local(async move {
-        Accent::watch(|color| {
-            if let Some(rgb) = color.color() {
-                reaction_accent.set_accent(rgb);
-            }
-            if let Some(content) = accent.upgrade() {
-                content.set_accent(color);
-            }
-        })
-        .await;
+    let accent = AccentWatcher::start(move |accent| {
+        if let Some(color) = accent.color() {
+            reaction_accent.set_accent(color);
+        }
+        glib::idle_add_once(move || {
+            CONTENT.with(|content| {
+                if let Some(content) = content.get() {
+                    content.set_accent(accent);
+                }
+            });
+        });
+    });
+    ACCENT.with(|slot| {
+        let _ = slot.set(accent);
     });
 
     // Escolhas da reação mudadas pela interface ou por fora, como pelo `gsettings`.
@@ -598,6 +824,9 @@ pub fn build(app: &adw::Application, hidden: bool) -> adw::ApplicationWindow {
         }
     });
 
+    if let Some(updater) = Updater::new(preferences.clone()) {
+        content.set_updater(updater);
+    }
     let view = content.view();
     let window = adw::ApplicationWindow::builder()
         .application(app)
@@ -611,6 +840,14 @@ pub fn build(app: &adw::Application, hidden: bool) -> adw::ApplicationWindow {
     for breakpoint in content.breakpoints() {
         window.add_breakpoint(breakpoint);
     }
+    // Ao iniciar, mesmo sem mostrar a janela, e sempre que ela reaparecer.
+    content.check_updates(false);
+    let weak = Rc::downgrade(&content);
+    window.connect_map(move |_| {
+        if let Some(content) = weak.upgrade() {
+            content.check_updates(false);
+        }
+    });
     CONTENT.with(|slot| {
         let _ = slot.set(content);
     });
@@ -651,6 +888,24 @@ pub fn build(app: &adw::Application, hidden: bool) -> adw::ApplicationWindow {
                 CONTENT.with(|content| {
                     if let Some(content) = content.get() {
                         content.open_details(window);
+                    }
+                });
+            })
+            .build(),
+        gio::ActionEntry::builder("check-updates")
+            .activate(|_, _, _| {
+                CONTENT.with(|content| {
+                    if let Some(content) = content.get() {
+                        content.check_updates(true);
+                    }
+                });
+            })
+            .build(),
+        gio::ActionEntry::builder("news")
+            .activate(|_, _, _| {
+                CONTENT.with(|content| {
+                    if let Some(content) = content.get() {
+                        content.open_news();
                     }
                 });
             })
@@ -883,7 +1138,7 @@ mod tests {
         let content = Content::new(preferences, |_| {});
         content.show(&ready(yellow));
         assert!(content.offer.is_revealed());
-        content.set_accent(Accent::Color(yellow));
+        content.set_accent(Accent::Available(yellow));
         assert!(!content.controls.has_edits());
         assert!(!content.offer.is_revealed());
         assert!(content.preferences.sync());
@@ -1016,8 +1271,8 @@ mod tests {
             Some("win.keyboard")
         );
         assert!(content.controls.preview_lighting().is_some());
-        content.set_accent(Accent::Color(red));
-        content.set_accent(Accent::Color(blue));
+        content.set_accent(Accent::Available(red));
+        content.set_accent(Accent::Available(blue));
         wait(SYNC_DELAY * 2);
         assert_eq!(
             sent.take(),
@@ -1097,7 +1352,7 @@ mod tests {
     fn check_focus() {
         let (preferences, _) = crate::preferences::tests::in_memory();
         let content = Content::new(preferences, |_| {});
-        content.set_accent(Accent::Color(Rgb::new(0x35, 0x84, 0xe4)));
+        content.set_accent(Accent::Available(Rgb::new(0x35, 0x84, 0xe4)));
         content.show(&Status::NoPermission);
         content.controls.offer(Change {
             brightness: Some(3),
@@ -1153,15 +1408,15 @@ mod tests {
         window.close();
     }
 
-    /// O portal desta sessão precisa responder pelo laço principal do GTK.
+    /// Qualquer que seja o ambiente desta sessão, a situação dele chega logo.
     fn check_portal() {
-        let accent = Rc::new(Cell::new(Accent::Loading));
-        let record = accent.clone();
-        let task = glib::spawn_future_local(Accent::watch(move |color| record.set(color)));
-        wait(Duration::from_secs(1));
-        eprintln!("cor de destaque: {:?}", accent.get());
-        assert_ne!(accent.get(), Accent::Loading);
-        task.abort();
+        let (sender, accents) = std::sync::mpsc::channel();
+        let _watcher = AccentWatcher::start(move |accent| {
+            let _ = sender.send(accent);
+        });
+        let accent = accents.recv_timeout(Duration::from_secs(5)).unwrap();
+        eprintln!("cor de destaque: {accent:?}");
+        assert_ne!(accent, Accent::Checking);
     }
 
     fn check_sync() {
@@ -1191,12 +1446,12 @@ mod tests {
         // Ao abrir, a cor só é oferecida. Trocas seguidas geram um só envio.
         let (content, applied) = open(true);
         content.show(&ready(blue));
-        content.set_accent(Accent::Color(orange));
+        content.set_accent(Accent::Available(orange));
         wait(SYNC_DELAY * 2);
         assert_eq!(applied.take(), []);
         assert!(content.controls.has_edits());
         for color in [blue, orange, green] {
-            content.set_accent(Accent::Color(color));
+            content.set_accent(Accent::Available(color));
             // Uma releitura no meio não antecipa o envio.
             content.show(&ready(blue));
         }
@@ -1222,7 +1477,7 @@ mod tests {
 
         // Uma troca com o teclado desconectado vale ao reconectar.
         content.show(&Status::Disconnected);
-        content.set_accent(Accent::Color(orange));
+        content.set_accent(Accent::Available(orange));
         wait(SYNC_DELAY * 2);
         assert_eq!(applied.take(), []);
         content.show(&ready(green));
@@ -1233,14 +1488,14 @@ mod tests {
         content.show(&Status::Disconnected);
         content.show(&ready(blue));
         assert_eq!(applied.take(), []);
-        content.set_accent(Accent::Color(green));
+        content.set_accent(Accent::Available(green));
         assert_eq!(applied.take(), [green]);
 
         // Iniciado sem janela, aplica já na primeira leitura.
         let (content, applied) = open(true);
         content.sync_due.set(true);
         content.show(&Status::Reading);
-        content.set_accent(Accent::Color(green));
+        content.set_accent(Accent::Available(green));
         content.show(&ready(blue));
         assert_eq!(applied.take(), [green]);
 
@@ -1249,7 +1504,7 @@ mod tests {
         content.sync_due.set(true);
         content.show(&ready(blue));
         for color in [green, orange] {
-            content.set_accent(Accent::Color(color));
+            content.set_accent(Accent::Available(color));
         }
         wait(SYNC_DELAY * 2);
         content.show(&Status::Disconnected);
@@ -1266,12 +1521,12 @@ mod tests {
             record.borrow_mut().push(change);
         });
         content.show(&ready(blue));
-        content.set_accent(Accent::Color(blue));
+        content.set_accent(Accent::Available(blue));
         content.controls.offer(Change {
             brightness: Some(2),
             ..Change::default()
         });
-        content.set_accent(Accent::Color(green));
+        content.set_accent(Accent::Available(green));
         wait(SYNC_DELAY * 2);
         assert_eq!(
             sent.take(),
@@ -1283,6 +1538,181 @@ mod tests {
         );
         content.show(&ready(green));
         assert!(content.controls.has_edits(), "o ajuste continua pendente");
+    }
+
+    fn check_loss() {
+        let blue = Rgb::new(0x35, 0x84, 0xe4);
+        let green = Rgb::new(0x3a, 0x94, 0x4a);
+        let ready = |color| {
+            Status::Ready(Lighting {
+                mode: Mode::Fixed,
+                color: Some(color),
+                brightness: 9,
+                custom_slot: color,
+                effects: Default::default(),
+            })
+        };
+        let open = |synced| {
+            let (preferences, _) = crate::preferences::tests::in_memory();
+            preferences.set_sync(synced);
+            let applied = Rc::new(RefCell::new(Vec::new()));
+            let record = applied.clone();
+            let content = Content::new(preferences, move |change: Change| {
+                record.borrow_mut().push(change.color);
+            });
+            let window = adw::Window::builder().content(&content.view()).build();
+            content.show(&ready(blue));
+            (content, applied, window)
+        };
+        let warned = |content: &Content| content.loss.borrow().is_some();
+
+        // Nada é gravado quando a cor some, e o aviso aparece uma vez.
+        let (content, applied, window) = open(true);
+        window.present();
+        wait(Duration::from_millis(200));
+        content.set_accent(Accent::Unsupported);
+        assert!(!warned(&content), "sem cor desde o início não é perda");
+        content.set_accent(Accent::Available(blue));
+        content.set_accent(Accent::Unset);
+        assert!(warned(&content));
+        content.loss.take().unwrap().dismiss();
+        content.set_accent(Accent::NoPortal);
+        assert!(!warned(&content), "a mesma perda só é avisada uma vez");
+        wait(SYNC_DELAY * 2);
+        assert_eq!(applied.take(), []);
+        assert!(content.preferences.sync() && !content.controls.has_edits());
+
+        // De volta, a sincronização continua, e o aviso que restar sai da tela.
+        content.set_accent(Accent::Available(green));
+        wait(SYNC_DELAY * 2);
+        assert_eq!(applied.take(), [Some(green)]);
+        content.show(&ready(green));
+        content.set_accent(Accent::Unset);
+        assert!(warned(&content));
+        content.set_accent(Accent::Available(green));
+        assert!(!warned(&content));
+        wait(SYNC_DELAY * 2);
+        assert_eq!(applied.take(), [], "a mesma cor não é gravada de novo");
+
+        // Uma troca que some antes do envio não é gravada.
+        content.set_accent(Accent::Available(blue));
+        content.set_accent(Accent::Unset);
+        wait(SYNC_DELAY * 2);
+        assert_eq!(applied.take(), []);
+        window.close();
+
+        // Com a janela fechada, o aviso espera a próxima abertura.
+        let (content, _, window) = open(true);
+        content.set_accent(Accent::Available(blue));
+        content.set_accent(Accent::Unset);
+        assert!(!warned(&content));
+        window.present();
+        wait(Duration::from_millis(200));
+        assert!(warned(&content));
+        window.close();
+
+        // Se a cor voltar antes disso, não há o que avisar.
+        let (content, _, window) = open(true);
+        content.set_accent(Accent::Available(blue));
+        content.set_accent(Accent::Unset);
+        content.set_accent(Accent::Available(blue));
+        window.present();
+        wait(Duration::from_millis(200));
+        assert!(!warned(&content));
+        window.close();
+
+        // Sem seguir o sistema, não avisa. A reação que o segue avisa também.
+        let (content, applied, window) = open(false);
+        window.present();
+        wait(Duration::from_millis(200));
+        content.set_accent(Accent::Available(green));
+        content.set_accent(Accent::Unset);
+        assert!(!warned(&content));
+        content
+            .preferences
+            .set_activation(gf75_core::Activation::Always);
+        content.set_accent(Accent::Available(green));
+        content.set_accent(Accent::Unset);
+        assert!(warned(&content));
+
+        // Com a reação ligada, a retomada espera ela ser desligada.
+        let (content, applied_on, other) = open(true);
+        content
+            .preferences
+            .set_activation(gf75_core::Activation::Always);
+        content.set_accent(Accent::Available(blue));
+        content.set_accent(Accent::Unset);
+        content.set_accent(Accent::Available(green));
+        wait(SYNC_DELAY * 2);
+        assert_eq!(applied_on.take(), []);
+        content
+            .preferences
+            .set_activation(gf75_core::Activation::Off);
+        content.sync_if_due();
+        assert_eq!(applied_on.take(), [Some(green)]);
+        assert_eq!(applied.take(), []);
+        window.close();
+        other.close();
+    }
+
+    /// Versão nova: aviso, marca no menu, novidades e "Ignorar esta versão".
+    fn check_updates() {
+        use crate::update::tests::{RESPONSE, offline};
+        let action = |content: &Content| {
+            content
+                .menu
+                .item_attribute_value(UPDATE_ITEM, gio::MENU_ATTRIBUTE_ACTION, None)
+                .and_then(|action| action.get::<String>())
+        };
+        let open = |body: &str| {
+            let (preferences, _) = crate::preferences::tests::in_memory();
+            let content = Content::new(preferences.clone(), |_| {});
+            content.set_updater(Rc::new(offline(preferences, body)));
+            let window = adw::Window::builder().content(&content.view()).build();
+            window.present();
+            (content, window)
+        };
+
+        // Nada novo: só a opção no menu.
+        let (content, window) = open("[]");
+        assert!(!content.update.is_revealed());
+        assert_eq!(action(&content).as_deref(), Some("win.check-updates"));
+        assert!(!content.open_news());
+        // Uma falha só aparece para quem pediu a verificação.
+        content.check_updates(false);
+        content.check_updates(true);
+        content.check_updates(true);
+        assert!(content.asked.get());
+        wait(Duration::from_millis(500));
+        assert!(!content.asked.get());
+        assert!(content.checking.borrow().is_none());
+        assert!(!content.updater.get().unwrap().is_checking());
+        window.close();
+
+        // Versão nova: o aviso dá lugar aos do teclado, mas o menu fica marcado.
+        let (content, window) = open(RESPONSE);
+        let items = content.menu.n_items();
+        content.show(&Status::Disconnected);
+        assert!(!content.update.is_revealed());
+        assert!(content.menu_button.has_css_class("accent"));
+        assert_eq!(action(&content).as_deref(), Some("win.news"));
+        content.connection.set_revealed(false);
+        assert!(content.update.is_revealed());
+        assert!(content.update.title().contains("1.3.0"));
+        assert!(content.open_news());
+
+        // Ignorada: tudo volta ao normal, mas a lista ainda pode ser aberta.
+        content
+            .updater
+            .get()
+            .unwrap()
+            .ignore(&gf75_core::Version::new(1, 3, 0));
+        assert!(!content.update.is_revealed());
+        assert!(!content.menu_button.has_css_class("accent"));
+        assert_eq!(action(&content).as_deref(), Some("win.check-updates"));
+        assert_eq!(content.menu.n_items(), items);
+        assert!(content.open_news());
+        window.close();
     }
 
     fn check_background() {
@@ -1351,7 +1781,9 @@ mod tests {
         check_focus();
         check_portal();
         check_sync();
+        check_loss();
         check_background();
+        check_updates();
         crate::dialog::tests::check_dialog(|| wait(Duration::from_millis(100)));
 
         let lighting = Lighting {
@@ -1394,6 +1826,9 @@ mod tests {
                 Status::Unrecognized(Mismatch::Product(Some("Outro <teclado>".into()))),
             ),
             ("cabo", Status::Ready(lighting)),
+            ("cor-do-sistema-perdida", Status::Ready(lighting)),
+            ("sem-cor-do-sistema", Status::Ready(lighting)),
+            ("reacao-sem-cor-do-sistema", Status::Ready(lighting)),
             (
                 "principal",
                 Status::Ready(Lighting {
@@ -1409,6 +1844,8 @@ mod tests {
             ("ultima-escolha", Status::Ready(lighting)),
             ("preferencias", Status::Ready(lighting)),
             ("sobre", Status::Ready(lighting)),
+            ("atualizacao", Status::Ready(lighting)),
+            ("novidades", Status::Ready(lighting)),
             ("atalhos", Status::Ready(lighting)),
             ("estreita", Status::Ready(lighting)),
             (
@@ -1459,6 +1896,9 @@ mod tests {
                     ..Change::default()
                 });
             }
+            if ["sem-cor-do-sistema", "cor-do-sistema-perdida"].contains(&name) {
+                preferences.set_sync(true);
+            }
             if name.starts_with("reacao") {
                 preferences.set_activation(if name == "reacao" {
                     gf75_core::Activation::Media
@@ -1474,6 +1914,9 @@ mod tests {
                 if name == "reacao-ativa" {
                     preferences.set_reaction_effect(gf75_core::ReactionEffect::Spectrum);
                 }
+                if name == "reacao-sem-cor-do-sistema" {
+                    preferences.set_source_kind(crate::preferences::SourceKind::System);
+                }
                 if name == "reacao-cores" {
                     preferences.set_source_kind(crate::preferences::SourceKind::Multicolor);
                 }
@@ -1487,8 +1930,9 @@ mod tests {
             );
             let content = Content::new(preferences, |_| {});
             content.set_accent(match name {
-                "modo-desconhecido" => Accent::Unavailable,
-                _ => Accent::Color(Rgb::new(0x35, 0x84, 0xe4)),
+                "modo-desconhecido" => Accent::NoPortal,
+                "sem-cor-do-sistema" | "reacao-sem-cor-do-sistema" => Accent::Unsupported,
+                _ => Accent::Available(Rgb::new(0x35, 0x84, 0xe4)),
             });
             if name.contains("nao-testada") {
                 content.show(&untested());
@@ -1542,6 +1986,13 @@ mod tests {
                     ..Change::default()
                 });
             }
+            if ["atualizacao", "novidades"].contains(&name) {
+                let updater = crate::update::tests::offline(
+                    content.preferences.clone(),
+                    crate::update::tests::RESPONSE,
+                );
+                content.set_updater(Rc::new(updater));
+            }
             let window = adw::Window::builder()
                 .title("GF75")
                 .default_width(match name {
@@ -1552,7 +2003,7 @@ mod tests {
                 .default_height(match name {
                     "larga" => 800,
                     "estreita-alta" => 900,
-                    "reacao-cores" => 1300,
+                    "reacao-cores" | "reacao-sem-cor-do-sistema" => 1300,
                     _ if name.starts_with("estreita") => 360,
                     _ => 700,
                 })
@@ -1562,12 +2013,18 @@ mod tests {
                 window.add_breakpoint(breakpoint);
             }
             window.present();
+            if name == "cor-do-sistema-perdida" {
+                content.set_accent(Accent::Unset);
+            }
             if name == "preferencias" {
                 let (preferences, _) = crate::preferences::tests::in_memory();
                 preferences_dialog(&preferences).present(Some(&window));
             }
             if name.starts_with("detalhes") {
                 content.open_details(&window);
+            }
+            if name == "novidades" {
+                content.open_news();
             }
             if name == "sobre" {
                 about_dialog().present(Some(&window));

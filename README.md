@@ -4,7 +4,7 @@
 
 Aplicativo nativo para Linux que controla a iluminação RGB do teclado
 **Epomaker x Aula F75**, com sincronização com a cor de destaque (accent color)
-do GNOME. Escrito em Rust com GTK4 e libadwaita.
+do sistema. Escrito em Rust com GTK4 e libadwaita.
 
 ![Janela principal do GF75, com a prévia do teclado e as opções de efeito, cor, brilho e velocidade](data/screenshots/principal.png)
 
@@ -16,7 +16,8 @@ do GNOME. Escrito em Rust com GTK4 e libadwaita.
 - Efeito Estático, de cor fixa, e 14 efeitos animados do próprio teclado, com brilho e
   velocidade
 - Cores predefinidas, seletor de cor livre e modo multicolorido nos efeitos
-- Sincronização com o accent color do GNOME, via XDG Desktop Portal
+- Sincronização com a cor de destaque do sistema, nos
+  [ambientes que a fornecem](#cor-do-sistema)
 - Reação ao áudio, com seis efeitos, sempre ativa ou só com mídia tocando
 - Execução em segundo plano e início automático, ambos opcionais
 - Liga/desliga dos LEDs
@@ -33,6 +34,27 @@ avisa e o botão **Descartar** volta a prévia e os controles ao que está no te
 Sem o teclado no cabo, a prévia e os controles continuam disponíveis, com o último
 estado lido pelo app. Um aviso no topo explica por que não dá para aplicar. Os ajustes
 ficam guardados até o teclado ser conectado pelo cabo.
+
+## Cor do sistema
+
+Com **Usar cor do sistema** ligada, o teclado acompanha a cor de destaque escolhida nas
+configurações do sistema. O app só a oferece quando o ambiente gráfico a informa pelo XDG
+Desktop Portal:
+
+| Ambiente | Informa a cor? |
+|---|---|
+| GNOME 47 ou mais recente | Sim |
+| KDE Plasma 6 | Sim* |
+| COSMIC | Sim* |
+| Cinnamon (Linux Mint 22.2 ou mais recente) | Depende do tema* |
+| Xfce e Hyprland | Em geral, não* |
+
+\* Conforme o código de cada projeto, sem teste no ambiente real. Detalhes em
+[accent-color.md](docs/accent-color.md).
+
+Nos demais ambientes, a opção fica desativada e diz o motivo, e o resto do app funciona
+normalmente. Se a cor deixar de ser informada, o teclado mantém a última e o app avisa.
+Quando ela voltar, a sincronização continua sozinha.
 
 ## Reação ao áudio
 
@@ -94,7 +116,7 @@ Detalhes em [audio.md](docs/audio.md).
 - Enquanto a reação ao áudio lê o som, o GNOME mostra o ícone de microfone em uso,
   mesmo sem usar o microfone. No modo **Sempre**, o ícone fica o tempo todo.
 - Enquanto a reação controla os LEDs, o botão **Aplicar** fica desativado. Com a
-  reação ligada, a sincronização com o accent color muda só a cor da reação.
+  reação ligada, a sincronização com a cor do sistema muda só a cor da reação.
 - Sem o teclado, a prévia mostra o último estado que o app leu. Se ele foi alterado
   por outro programa depois disso, a diferença só aparece ao conectar o cabo.
 
@@ -107,11 +129,11 @@ iluminação documentados e validados são usados, sem necessidade de root. Veja
 ## Compilar e executar
 
 É preciso ter o Rust 1.92 ou mais recente, os pacotes de desenvolvimento do GTK4,
-da libadwaita 1.5 ou mais recente e do PipeWire, e a libclang, usada para gerar as
-ligações com o PipeWire. No Ubuntu 24.04 e posteriores:
+da libadwaita 1.5 ou mais recente, da libsoup 3 e do PipeWire, e a libclang, usada para
+gerar as ligações com o PipeWire. No Ubuntu 24.04 e posteriores:
 
 ```sh
-sudo apt install libgtk-4-dev libadwaita-1-dev libpipewire-0.3-dev libclang-dev
+sudo apt install libgtk-4-dev libadwaita-1-dev libsoup-3.0-dev libpipewire-0.3-dev libclang-dev
 cargo run -p gf75-gtk
 ```
 
@@ -152,6 +174,32 @@ As preferências ficam na sua conta. Para apagá-las também:
 dconf reset -f /br/dev/vinicgobbi/gf75/
 ```
 
+### Empacotar para uma distribuição
+
+Compile com `make build CHANNEL=distro`. Isso desliga a verificação de atualizações do
+app, porque quem cuida delas é o gerenciador de pacotes. No Flatpak, ela já fica desligada
+sem nenhuma opção.
+
+## Atualizações
+
+Os pacotes das releases não vêm de um repositório, então o sistema não os atualiza
+sozinho. Por isso, o GF75 procura versões novas uma vez por dia, ao abrir o app ou a
+janela, e avisa quando há uma. **Ver novidades** mostra o que mudou em cada versão desde
+a instalada.
+
+O app **não baixa nem instala nada**: baixe o pacote novo na página da versão e instale-o
+como da primeira vez.
+
+- **Verificar atualizações**, no menu, procura na hora.
+- **Ignorar esta versão** esconde o aviso até sair uma mais nova.
+- Nas preferências, é possível desligar a verificação automática e incluir as versões de
+  teste.
+
+Esse é o único acesso do app à internet: um pedido por HTTPS à lista de
+[releases](https://github.com/vinicgobbi/gf75/releases) na API do GitHub, sem conta nem
+dados seus. Como em qualquer site, o GitHub vê o endereço IP. A última resposta fica em
+`~/.cache/gf75/`.
+
 ## Acesso ao teclado
 
 Por padrão, só o root acessa o canal de iluminação. A regra udev libera esse acesso
@@ -191,9 +239,15 @@ do teclado**, no menu.
 cabo. Se continuar, confira se o arquivo está em `/usr/lib/udev/rules.d/` ou em
 `/etc/udev/rules.d/` e se você está usando a sessão local, não uma sessão remota.
 
-**A opção "Usar cor do sistema" está desativada:** o sistema não informou uma cor de
-destaque pelo XDG Desktop Portal. É preciso um ambiente com suporte, como o GNOME 47 ou
-mais recente. Este comando deve mostrar três números:
+**A opção "Usar cor do sistema" está desativada:** o texto abaixo dela diz o motivo.
+
+| Motivo | O que fazer |
+|---|---|
+| O portal do sistema não está disponível | Instale o `xdg-desktop-portal` e o backend do seu ambiente, e reinicie a sessão |
+| Seu ambiente não fornece uma cor de destaque | Veja os [ambientes com suporte](#cor-do-sistema) |
+| Nenhuma cor de destaque definida | Escolha uma cor ou um tema com cor de destaque nas configurações do sistema |
+
+Este comando deve mostrar três números entre 0 e 1:
 
 ```sh
 gdbus call --session --dest org.freedesktop.portal.Desktop \
@@ -246,7 +300,19 @@ pelos commits com o [commitizen](https://commitizen-tools.github.io/commitizen/)
 testa os pacotes e só então envia o commit de versão, a tag e a release.
 
 Por padrão, ele apenas simula: gera os pacotes como artefatos, sem publicar nada. Para
-publicar, desmarque **Simular**. Depois, traga o commit de versão para a `development`:
+publicar, desmarque **Simular**.
+
+Antes de uma versão final, escreva os destaques em
+[packaging/destaques.toml](packaging/destaques.toml), em inglês e português. Eles vão para
+o metainfo, lido pelas lojas e pela janela Sobre. Sem eles, o workflow falha. As notas da
+release vêm dos commits `feat`, `fix`, `perf` e `refactor` e das quebras de
+compatibilidade.
+
+Para uma versão de teste, marque também **Versão de teste**. Ela sai como `0.7.0-beta.1`,
+marcada como pre-release, e só é avisada a quem incluiu as versões de teste nas
+preferências. As mudanças dela entram de novo nas notas da versão final.
+
+Depois, traga o commit de versão para a `development`:
 
 ```sh
 git switch development && git pull && git merge origin/main
@@ -262,7 +328,7 @@ Projeto independente, sem vínculo com Epomaker ou Aula.
 ## English
 
 GF75 is a native Linux app that controls the RGB lighting of the **Epomaker x Aula F75**
-keyboard and can keep it in sync with the GNOME accent color. The interface is available
+keyboard and can keep it in sync with the system accent color. The interface is available
 in English and Brazilian Portuguese.
 
 It offers the Static effect, with a solid color, and 14 of the keyboard's animated
@@ -275,6 +341,12 @@ click **Apply**. **Discard** goes back to what is on the keyboard. The preview a
 without the keyboard, showing the last state the app read.
 
 ![GF75 main window, with the keyboard preview and the effect, color, brightness and speed options](data/screenshots/main.png)
+
+**Use System Color** is only available when the desktop environment provides an accent
+color through the XDG Desktop Portal. It has been tested on GNOME, which provides one since
+version 47. KDE Plasma 6 and COSMIC should work too. Elsewhere the option is disabled and
+says why, and everything else keeps working. If the color stops being provided, the
+keyboard keeps the last one.
 
 The **Audio Reaction** tab makes the keys light up with the computer's sound, always or
 only while media is playing. There are six effects: Pulse, Spectrum, Center, Meter, Waves
@@ -300,6 +372,17 @@ cable:
 sudo apt install ./gf75_*_amd64.deb     # Ubuntu 24.04+ and Debian 13+
 sudo dnf install ./gf75-*.x86_64.rpm    # Fedora 44 and 45
 ```
+
+### Updates
+
+These packages do not come from a repository, so GF75 looks for new versions once a day
+and tells you when there is one, with the changes in each version (in Portuguese). It
+**never downloads or installs anything**. **Check for Updates**, in the menu, looks right
+away, and the automatic check can be turned off in the preferences.
+
+This is the app's only internet access: one HTTPS request to the list of releases on the
+GitHub API, with no account or personal data. In the Flatpak version, and in packages
+built with `make build CHANNEL=distro`, the check is always off.
 
 ### Keyboard access
 

@@ -15,7 +15,10 @@ workspace = true
 futures-core = "0.3.34"
 hidapi = { version = "2.6.7", default-features = false, features = ["linux-native-basic-udev"] }
 pipewire = "0.10.1"
+pulldown-cmark = { version = "0.13.6", default-features = false }
 rustfft = "6.4.1"
+semver = "1.0.28"
 serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
 toml = { version = "1.2.3", default-features = false, features = ["parse", "serde", "std"] }
 zbus = { version = "6.8.0", default-features = false, features = ["default-rt", "proxy"] }

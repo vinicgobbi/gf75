@@ -10,16 +10,17 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use crate::i18n::tr;
-use crate::palette::{ColorGrid, color_button, from_rgba, to_rgba};
+use crate::palette::{ColorGrid, accent_description, color_button, from_rgba, to_rgba};
 use crate::preferences::{Preferences, ReactionChoices, SourceKind};
 use crate::preview::{FrameScene, KeyboardPreview};
 use adw::prelude::*;
-use gf75_core::{Activation, Frame, Layout, Lighting, ReactionEffect, Rgb, StaticScene};
+use gf75_core::{
+    Accent, Activation, DEFAULT_REACTION_COLOR as DEFAULT_COLOR, Frame, Layout, Lighting,
+    ReactionEffect, Rgb, StaticScene,
+};
 
 /// Gradiente oferecido ao escolher "Várias cores" pela primeira vez.
 const DEFAULT_GRADIENT: [Rgb; 2] = [Rgb::new(0xff, 0x00, 0x00), Rgb::new(0x00, 0x00, 0xff)];
-/// Cor oferecida ao deixar a cor do sistema sem ter escolhido outra: o azul do GNOME.
-const DEFAULT_COLOR: Rgb = Rgb::new(0x35, 0x84, 0xe4);
 const MIN_COLORS: usize = 2;
 const MAX_COLORS: usize = 8;
 
@@ -63,6 +64,9 @@ pub struct ReactionPage {
     live: Cell<bool>,
     /// O modo direto foi testado na revisão do teclado conectado.
     supported: Cell<bool>,
+    accent: Cell<Accent>,
+    /// O sistema já informou uma cor. A última continua valendo se ela sumir.
+    accent_seen: Cell<bool>,
 }
 
 impl ReactionPage {
@@ -199,6 +203,8 @@ impl ReactionPage {
             still: Cell::default(),
             live: Cell::default(),
             supported: Cell::new(true),
+            accent: Cell::default(),
+            accent_seen: Cell::default(),
         });
         page.connect();
         page.refresh();
@@ -323,6 +329,30 @@ impl ReactionPage {
         }
     }
 
+    /// Sem uma cor do sistema, a opção fica desativada e explica o motivo. Ela
+    /// continua ligada se for a escolha guardada, porque será retomada.
+    pub fn set_accent(self: &Rc<Self>, accent: Accent) {
+        self.accent.set(accent);
+        if accent.color().is_some() {
+            self.accent_seen.set(true);
+        }
+        self.refresh();
+    }
+
+    /// A cor única em uso, para marcar na grade. Com a cor do sistema, só há uma
+    /// se ele nunca informou a dele: a reserva, como na reação.
+    fn single_color(&self, choices: &ReactionChoices) -> Option<Rgb> {
+        match choices.source {
+            SourceKind::Custom => choices.color,
+            SourceKind::System
+                if !self.accent_seen.get() && self.accent.get() != Accent::Checking =>
+            {
+                Some(choices.color.unwrap_or(DEFAULT_COLOR))
+            }
+            _ => None,
+        }
+    }
+
     pub fn is_supported(&self) -> bool {
         self.supported.get()
     }
@@ -356,9 +386,10 @@ impl ReactionPage {
             .set_visible(choices.activation == Activation::Media);
         self.silence.set_value(f64::from(choices.silence_seconds));
         self.sync.set_active(choices.source == SourceKind::System);
-        let single = choices
-            .color
-            .filter(|_| choices.source == SourceKind::Custom);
+        let accent = self.accent.get();
+        self.sync.set_sensitive(accent.color().is_some());
+        self.sync.set_subtitle(accent_description(accent));
+        let single = self.single_color(&choices);
         for (button, preset) in &self.palette.presets {
             button.set_active(single == Some(*preset));
         }
@@ -583,6 +614,44 @@ pub mod tests {
             page.effect.subtitle().as_deref(),
             Some(effect_description(ReactionEffect::Waves))
         );
+
+        // Sem a cor do sistema, a opção explica o motivo e a grade marca a reserva.
+        let marked = |page: &ReactionPage| -> Vec<Rgb> {
+            let presets = page.palette.presets.iter();
+            presets
+                .filter(|(button, _)| button.is_active())
+                .map(|(_, color)| *color)
+                .collect()
+        };
+        assert!(!page.sync.is_sensitive(), "ainda consultando");
+        assert_eq!(marked(&page), []);
+        for accent in [Accent::NoPortal, Accent::Unsupported, Accent::Unset] {
+            page.set_accent(accent);
+            assert!(page.sync.is_active() && !page.sync.is_sensitive());
+            assert_eq!(
+                page.sync.subtitle().as_deref(),
+                Some(accent_description(accent))
+            );
+            assert_eq!(marked(&page), [DEFAULT_COLOR]);
+            assert_eq!(preferences.reaction().fallback, DEFAULT_COLOR);
+        }
+        preferences.set_reaction_color(GREEN);
+        page.refresh();
+        assert_eq!(marked(&page), [GREEN], "a cor já escolhida vem antes");
+        assert_eq!(preferences.reaction().fallback, GREEN);
+
+        // Com a cor, a opção é liberada; se ela sumir, a reação mantém a última.
+        page.set_accent(Accent::Available(RED));
+        assert!(page.sync.is_active() && page.sync.is_sensitive());
+        assert_eq!(marked(&page), []);
+        page.set_accent(Accent::Unset);
+        assert!(page.sync.is_active() && !page.sync.is_sensitive());
+        assert_eq!(marked(&page), []);
+        assert_eq!(
+            preferences.reaction().source,
+            gf75_core::ColorSource::System
+        );
+        page.set_accent(Accent::Available(RED));
 
         // Uma cor da grade deixa de seguir a do sistema, como na iluminação.
         let (red_button, red) = page.palette.presets[0].clone();

@@ -2,11 +2,11 @@
 
 //! Escolhas do usuário, guardadas com GSettings.
 
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use gf75_core::{
-    Activation, Change, ColorSource, Effect, Lighting, Mode, ReactionEffect, ReactionSettings, Rgb,
-    Settings, Style,
+    Activation, Change, ColorSource, DEFAULT_REACTION_COLOR, Effect, Lighting, Mode,
+    ReactionEffect, ReactionSettings, Rgb, Settings, Style, Version,
 };
 use gtk::prelude::*;
 use gtk::{gio, glib};
@@ -31,6 +31,10 @@ const REACTION_EFFECT: &str = "audio-effect";
 const REACTION_COLOR: &str = "audio-color";
 const REACTION_COLORS: &str = "audio-colors";
 const SILENCE_TIMEOUT: &str = "audio-silence-timeout";
+const CHECK_UPDATES: &str = "check-updates";
+const PRERELEASES: &str = "include-prereleases";
+const LAST_CHECK: &str = "last-update-check";
+const IGNORED_VERSION: &str = "ignored-version";
 const REACTION_KEYS: [&str; 6] = [
     REACTION,
     REACTION_SOURCE,
@@ -220,6 +224,7 @@ impl Preferences {
             .unwrap_or(10)
             .max(1);
         ReactionSettings {
+            fallback: self.color(REACTION_COLOR).unwrap_or(DEFAULT_REACTION_COLOR),
             activation: settings.string(REACTION).parse().unwrap_or(Activation::Off),
             source,
             effect: settings.string(REACTION_EFFECT).parse().unwrap_or_default(),
@@ -320,6 +325,57 @@ impl Preferences {
     pub fn save_lighting(&self, lighting: &Lighting) {
         if self.last_lighting().as_ref() != Some(lighting) {
             self.set(LAST_LIGHTING, encode(lighting));
+        }
+    }
+
+    /// Se o app pode procurar atualizações sozinho. Sem onde guardar a data da
+    /// última verificação, só pelo menu.
+    pub fn check_updates(&self) -> bool {
+        self.0
+            .as_ref()
+            .is_some_and(|settings| settings.boolean(CHECK_UPDATES))
+    }
+
+    pub fn set_check_updates(&self, on: bool) {
+        self.set(CHECK_UPDATES, on);
+    }
+
+    pub fn prereleases(&self) -> bool {
+        self.0
+            .as_ref()
+            .is_some_and(|settings| settings.boolean(PRERELEASES))
+    }
+
+    pub fn set_prereleases(&self, on: bool) {
+        self.set(PRERELEASES, on);
+    }
+
+    pub fn last_check(&self) -> Option<SystemTime> {
+        let seconds = u64::try_from(self.0.as_ref()?.int64(LAST_CHECK)).ok()?;
+        SystemTime::UNIX_EPOCH.checked_add(Duration::from_secs(seconds))
+    }
+
+    pub fn set_last_check(&self, time: SystemTime) {
+        if let Ok(elapsed) = time.duration_since(SystemTime::UNIX_EPOCH) {
+            self.set(LAST_CHECK, elapsed.as_secs() as i64);
+        }
+    }
+
+    pub fn ignored_version(&self) -> Option<Version> {
+        Version::parse(&self.0.as_ref()?.string(IGNORED_VERSION)).ok()
+    }
+
+    pub fn set_ignored_version(&self, version: &Version) {
+        self.set(IGNORED_VERSION, version.to_string());
+    }
+
+    /// Avisa quando muda o que conta como atualização.
+    pub fn connect_updates(&self, on_change: impl Fn() + Clone + 'static) {
+        if let Some(settings) = &self.0 {
+            for key in [PRERELEASES, IGNORED_VERSION] {
+                let on_change = on_change.clone();
+                settings.connect_changed(Some(key), move |_, _| on_change());
+            }
         }
     }
 
@@ -627,6 +683,13 @@ pub mod tests {
         assert_eq!(reaction.effect, ReactionEffect::Waves);
         assert_eq!(reaction.silence_timeout, Duration::from_secs(30));
 
+        // Com a cor do sistema, a escolhida fica de reserva.
+        assert_eq!(reaction.fallback, RED);
+        settings.set_string(REACTION_SOURCE, "system").unwrap();
+        assert_eq!(preferences.reaction().source, ColorSource::System);
+        assert_eq!(preferences.reaction().fallback, RED);
+        settings.set_string(REACTION_SOURCE, "custom").unwrap();
+
         // Cor definida inválida volta à do sistema.
         settings.set_string(REACTION_COLOR, "vermelho").unwrap();
         assert_eq!(preferences.reaction().source, ColorSource::System);
@@ -697,6 +760,57 @@ pub mod tests {
                 settings.set_string(REACTION, "off").unwrap();
                 while context.iteration(false) {}
                 assert_eq!(*seen.borrow(), [Activation::Always, Activation::Off]);
+            })
+            .unwrap();
+    }
+
+    #[test]
+    fn guarda_as_escolhas_de_atualizacao() {
+        let (preferences, settings) = in_memory();
+        assert!(preferences.check_updates());
+        assert!(!preferences.prereleases());
+        assert_eq!(preferences.last_check(), Some(SystemTime::UNIX_EPOCH));
+        assert_eq!(preferences.ignored_version(), None);
+
+        let time = SystemTime::UNIX_EPOCH + Duration::from_secs(1_800_000_000);
+        let version = Version::parse("0.8.0-beta.1").unwrap();
+        preferences.set_check_updates(false);
+        preferences.set_last_check(time);
+        preferences.set_prereleases(true);
+        preferences.set_ignored_version(&version);
+        assert!(!preferences.check_updates());
+        assert!(preferences.prereleases());
+        assert_eq!(preferences.last_check(), Some(time));
+        assert_eq!(preferences.ignored_version(), Some(version));
+
+        // Valores inválidos, editados por fora.
+        settings.set_string(IGNORED_VERSION, "1.x").unwrap();
+        settings.set_int64(LAST_CHECK, -5).unwrap();
+        assert_eq!(preferences.ignored_version(), None);
+        assert_eq!(preferences.last_check(), None);
+
+        // Sem o esquema, nada é verificado sozinho.
+        assert!(!Preferences::default().check_updates());
+    }
+
+    #[test]
+    fn avisa_quando_muda_o_que_conta_como_atualizacao() {
+        let context = glib::MainContext::new();
+        context
+            .with_thread_default(|| {
+                let (preferences, _) = in_memory();
+                let changes = std::rc::Rc::new(std::cell::Cell::new(0));
+                let count = changes.clone();
+                preferences.connect_updates(move || count.set(count.get() + 1));
+                preferences.set_check_updates(false);
+                while context.iteration(false) {}
+                assert_eq!(changes.get(), 0);
+                preferences.set_prereleases(true);
+                while context.iteration(false) {}
+                assert_eq!(changes.get(), 1);
+                preferences.set_ignored_version(&Version::new(0, 8, 0));
+                while context.iteration(false) {}
+                assert_eq!(changes.get(), 2);
             })
             .unwrap();
     }

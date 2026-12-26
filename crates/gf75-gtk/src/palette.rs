@@ -4,7 +4,7 @@
 
 use std::f64::consts::TAU;
 
-use gf75_core::Rgb;
+use gf75_core::{Accent, Rgb};
 use gtk::gdk;
 use gtk::prelude::*;
 
@@ -24,6 +24,32 @@ pub const PRESETS: [((&str, &str), Rgb); 10] = [
     (("Pink", "Rosa"), Rgb::new(0xff, 0x40, 0x80)),
     (("White", "Branco"), Rgb::new(0xff, 0xff, 0xff)),
 ];
+
+/// De onde vem a cor do sistema ou por que ela não pode ser usada agora.
+pub fn accent_description(accent: Accent) -> &'static str {
+    match accent {
+        Accent::Checking => tr(
+            "Checking the accent color…",
+            "Consultando a cor de destaque…",
+        ),
+        Accent::NoPortal => tr(
+            "The system portal is not available",
+            "O portal do sistema não está disponível",
+        ),
+        Accent::Unsupported => tr(
+            "Your desktop environment does not provide an accent color",
+            "Seu ambiente não fornece uma cor de destaque",
+        ),
+        Accent::Unset => tr(
+            "No accent color is set in the system settings",
+            "Nenhuma cor de destaque definida nas configurações do sistema",
+        ),
+        Accent::Available(_) => tr(
+            "Follows the accent color chosen in Settings",
+            "Segue a cor de destaque definida nas Configurações",
+        ),
+    }
+}
 
 /// Nome de uma das cores predefinidas, no idioma em uso.
 pub fn color_name(color: Rgb) -> Option<&'static str> {

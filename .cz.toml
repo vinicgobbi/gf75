@@ -2,6 +2,13 @@
 name = "cz_customize"
 version_provider = "cargo"
 tag_format = "v$version"
+# O Cargo e o app exigem SemVer: 0.7.0-beta.1, e não 0.7.0b1.
+version_scheme = "semver2"
+# A primeira versão de teste é a beta.1.
+prerelease_offset = 1
+# A versão final reúne as mudanças das versões de teste que vieram antes dela.
+changelog_merge_prerelease = true
+template = "packaging/changelog.md.j2"
 # Antes da 1.0.0, uma quebra de compatibilidade sobe a versão minor.
 major_version_zero = true
 update_changelog_on_bump = true
@@ -14,7 +21,23 @@ schema_pattern = '(?s)(feat|fix|docs|style|refactor|perf|test|build|ci|chore|rev
 bump_pattern = '^((BREAKING[\-\ ]CHANGE|\w+)(\(.+\))?!?):'
 bump_map = { '^.+!$' = "MAJOR", '^BREAKING[\-\ ]CHANGE' = "MAJOR", '^feat' = "MINOR", '^fix' = "PATCH", '^refactor' = "PATCH", '^perf' = "PATCH" }
 bump_map_major_version_zero = { '^.+!$' = "MINOR", '^BREAKING[\-\ ]CHANGE' = "MINOR", '^feat' = "MINOR", '^fix' = "PATCH", '^refactor' = "PATCH", '^perf' = "PATCH" }
-changelog_pattern = '^(feat|fix|perf)(\(.+\))?!?:'
-commit_parser = '^(?P<change_type>feat|fix|perf)(?:\((?P<scope>[^()\r\n]*)\))?(?P<breaking>!)?:\s(?P<message>.*)?'
-change_type_order = ["Novidades", "Correções", "Desempenho"]
-change_type_map = { feat = "Novidades", fix = "Correções", perf = "Desempenho" }
+# Toda mudança que sobe a versão aparece nas notas, inclusive uma quebra de
+# compatibilidade de qualquer tipo.
+changelog_pattern = '^((feat|fix|perf|refactor)(\(.+\))?!?|\w+(\(.+\))?!):'
+commit_parser = '^(?P<change_type>feat|fix|perf|refactor|\w+(?=(?:\([^()\r\n]*\))?!:)|BREAKING[\- ]CHANGE)(?:\((?P<scope>[^()\r\n]*)\))?(?P<breaking>!)?:\s(?P<message>[^\r\n]*)'
+change_type_order = ["Quebras de compatibilidade", "Novidades", "Correções", "Desempenho", "Melhorias internas", "Outras mudanças"]
+
+[tool.commitizen.customize.change_type_map]
+"BREAKING CHANGE" = "Quebras de compatibilidade"
+"BREAKING-CHANGE" = "Quebras de compatibilidade"
+feat = "Novidades"
+fix = "Correções"
+perf = "Desempenho"
+refactor = "Melhorias internas"
+docs = "Outras mudanças"
+style = "Outras mudanças"
+test = "Outras mudanças"
+build = "Outras mudanças"
+ci = "Outras mudanças"
+chore = "Outras mudanças"
+revert = "Outras mudanças"

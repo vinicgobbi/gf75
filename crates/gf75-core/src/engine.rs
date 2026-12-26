@@ -11,9 +11,9 @@
 use std::time::{Duration, Instant};
 
 use crate::{
-    Activation, Analyzer, AudioSource, Capture, ColorSource, DEFAULT_SILENCE_TIMEOUT, Layout,
-    Levels, MediaDetector, MediaEvent, MprisMonitor, POSITION_INTERVAL, Reaction, ReactionEffect,
-    ReactionFrame, ReactionPolicy, Rgb,
+    Activation, Analyzer, AudioSource, Capture, ColorSource, DEFAULT_REACTION_COLOR,
+    DEFAULT_SILENCE_TIMEOUT, Layout, Levels, MediaDetector, MediaEvent, MprisMonitor,
+    POSITION_INTERVAL, Reaction, ReactionEffect, ReactionFrame, ReactionPolicy, Rgb,
 };
 
 /// Espera antes de tentar de novo abrir a captura ou o monitor que falharam.
@@ -24,6 +24,8 @@ const RETRY_INTERVAL: Duration = Duration::from_secs(5);
 pub struct ReactionSettings {
     pub activation: Activation,
     pub source: ColorSource,
+    /// Cor usada com [`ColorSource::System`] se o sistema nunca informou a dele.
+    pub fallback: Rgb,
     pub effect: ReactionEffect,
     /// Silêncio que encerra a reação no modo por mídia.
     pub silence_timeout: Duration,
@@ -34,6 +36,7 @@ impl Default for ReactionSettings {
         Self {
             activation: Activation::Off,
             source: ColorSource::System,
+            fallback: DEFAULT_REACTION_COLOR,
             effect: ReactionEffect::Pulse,
             silence_timeout: DEFAULT_SILENCE_TIMEOUT,
         }
@@ -142,7 +145,7 @@ pub struct ReactionEngine<B: Backend = SystemBackend> {
 }
 
 impl ReactionEngine<SystemBackend> {
-    pub fn new(layout: &Layout, settings: ReactionSettings, accent: Rgb) -> Self {
+    pub fn new(layout: &Layout, settings: ReactionSettings, accent: Option<Rgb>) -> Self {
         Self::with_backend(SystemBackend, layout, settings, accent)
     }
 }
@@ -152,7 +155,7 @@ impl<B: Backend> ReactionEngine<B> {
         backend: B,
         layout: &Layout,
         settings: ReactionSettings,
-        accent: Rgb,
+        accent: Option<Rgb>,
     ) -> Self {
         Self {
             backend,
@@ -161,6 +164,7 @@ impl<B: Backend> ReactionEngine<B> {
             reaction: {
                 let mut reaction = Reaction::new(layout, settings.source, accent);
                 reaction.set_effect(settings.effect);
+                reaction.set_fallback(settings.fallback);
                 reaction
             },
             analyzer: Analyzer::new(),
@@ -176,6 +180,7 @@ impl<B: Backend> ReactionEngine<B> {
         self.policy.set_activation(settings.activation);
         self.detector.set_silence_timeout(settings.silence_timeout);
         self.reaction.set_source(settings.source);
+        self.reaction.set_fallback(settings.fallback);
         self.reaction.set_effect(settings.effect);
     }
 
@@ -392,7 +397,7 @@ mod tests {
                 FakeBackend(world.clone()),
                 &Layout::f75(),
                 settings,
-                ACCENT,
+                Some(ACCENT),
             );
             Self {
                 engine,
@@ -533,6 +538,28 @@ mod tests {
         });
         assert_eq!(harness.run(200), None);
         assert_eq!(harness.engine.detector.state(), MediaState::Stopped);
+    }
+
+    #[test]
+    fn sem_a_cor_do_sistema_a_reserva_vem_das_escolhas() {
+        let green = Rgb::new(0, 0xff, 0);
+        let settings = |fallback| ReactionSettings {
+            activation: Activation::Always,
+            fallback,
+            ..ReactionSettings::default()
+        };
+        let mut harness = Harness::new(Activation::Always);
+        harness.engine = ReactionEngine::with_backend(
+            FakeBackend(harness.world.clone()),
+            &Layout::f75(),
+            settings(green),
+            None,
+        );
+        harness.engine.set_cable(true);
+        assert_eq!(harness.run(100).expect("quadro").leds()[0].color, green);
+        let red = Rgb::new(0xff, 0, 0);
+        harness.engine.configure(settings(red));
+        assert_eq!(harness.run(100).expect("quadro").leds()[0].color, red);
     }
 
     #[test]

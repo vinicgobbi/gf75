@@ -9,18 +9,25 @@ use adw::prelude::*;
 use gtk::glib;
 
 use crate::i18n::tr;
+use crate::news;
 use crate::preferences::Preferences;
 use crate::session::{self, Request};
+use crate::update;
 
 pub fn preferences_dialog(preferences: &Preferences) -> adw::PreferencesDialog {
-    build(preferences).0
+    let dialog = build(preferences).0;
+    if update::channel().checks_updates() {
+        add_updates(&dialog, preferences);
+    }
+    dialog
 }
 
 pub fn about_dialog() -> adw::AboutDialog {
-    adw::AboutDialog::builder()
+    let version = env!("CARGO_PKG_VERSION");
+    let dialog = adw::AboutDialog::builder()
         .application_name("GF75")
         .application_icon(crate::APP_ID)
-        .version(env!("CARGO_PKG_VERSION"))
+        .version(version)
         .developer_name("Vinícius Gobbi")
         .comments(tr(
             "Lighting control for the Epomaker x Aula F75 keyboard.\n\n\
@@ -32,7 +39,47 @@ pub fn about_dialog() -> adw::AboutDialog {
         .issue_url("https://github.com/vinicgobbi/gf75/issues")
         .copyright("© 2026 Vinícius Gobbi")
         .license_type(gtk::License::Gpl30)
-        .build()
+        .build();
+    if let Some(highlights) = news::highlights(version) {
+        dialog.set_release_notes_version(version);
+        dialog.set_release_notes(&highlights);
+    }
+    dialog
+}
+
+/// Opções da verificação de atualizações, na mesma página das outras.
+fn add_updates(dialog: &adw::PreferencesDialog, preferences: &Preferences) -> [adw::SwitchRow; 2] {
+    let automatic = adw::SwitchRow::builder()
+        .title(tr("Check Automatically", "Verificar automaticamente"))
+        .subtitle(tr(
+            "Looks for new versions on GitHub once a day. Nothing is downloaded or installed.",
+            "Procura versões novas no GitHub uma vez por dia. Nada é baixado nem instalado.",
+        ))
+        .active(preferences.check_updates())
+        .build();
+    let prereleases = adw::SwitchRow::builder()
+        .title(tr("Include Test Versions", "Incluir versões de teste"))
+        .subtitle(tr(
+            "They come out earlier and may have problems.",
+            "Elas saem antes e podem ter problemas.",
+        ))
+        .active(preferences.prereleases())
+        .build();
+    let saved = preferences.clone();
+    automatic.connect_active_notify(move |row| saved.set_check_updates(row.is_active()));
+    let saved = preferences.clone();
+    prereleases.connect_active_notify(move |row| saved.set_prereleases(row.is_active()));
+
+    let group = adw::PreferencesGroup::builder()
+        .title(tr("Updates", "Atualizações"))
+        .sensitive(preferences.is_available())
+        .build();
+    group.add(&automatic);
+    group.add(&prereleases);
+    if let Some(page) = dialog.visible_page() {
+        page.add(&group);
+    }
+    [automatic, prereleases]
 }
 
 /// A janela e as chaves de segundo plano e início automático.
@@ -145,6 +192,14 @@ pub mod tests {
             assert_eq!(preferences.background(), on);
             assert!(row.is_sensitive());
         }
+
+        let (dialog, _) = build(&preferences);
+        let [automatic, prereleases] = add_updates(&dialog, &preferences);
+        assert!(automatic.is_active() && !prereleases.is_active());
+        assert!(automatic.root().is_some() || automatic.parent().is_some());
+        automatic.set_active(false);
+        prereleases.set_active(true);
+        assert!(!preferences.check_updates() && preferences.prereleases());
 
         // Sem onde guardar, as opções ficam desativadas.
         let (_dialog, rows) = build(&Preferences::default());
