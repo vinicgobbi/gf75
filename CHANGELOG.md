@@ -1,3 +1,43 @@
+## v0.8.0 (2026-12-26)
+
+### Novidades
+
+- **gtk**: avisa quando um link não abre
+- **gtk**: traduz com gettext e define teclas de acesso
+- **gtk**: anuncia ao leitor de tela que os ajustes foram aplicados
+- **gtk**: adiciona ações e atalho para aplicar e descartar
+
+### Correções
+
+- **gtk**: corrige as legendas cortadas na prévia
+- **gtk**: diz a cor escolhida e a versão dos botões no leitor de tela
+- **gtk**: anuncia as faixas ao leitor de tela
+- **gtk**: corrige a porcentagem das escalas no leitor de tela
+- **gtk**: evita cortar a barra de título em janelas estreitas
+- **gtk**: dá título ao grupo de segundo plano nas preferências
+- **gtk**: revisa os textos conforme o guia da interface
+- **gtk**: corrige o foco e o estado dos controles
+- **gtk**: descreve a prévia com o nome da cor
+- **gtk**: reorganiza o menu principal e o encerramento
+- **gtk**: desenha a prévia com as cores do tema
+- **gtk**: adapta a janela estreita ao texto ampliado
+- **gtk**: simplifica os avisos e as mensagens de erro
+
+### Desempenho
+
+- **gtk**: lê e grava arquivos fora da thread principal
+
+### Melhorias internas
+
+- **gtk**: mostra os detalhes do teclado em um AdwDialog
+- **gtk**: liga as preferências diretas com settings.bind
+- **gtk**: migra a janela para um template
+- **gtk**: migra as abas para templates
+- **gtk**: unifica a seção de cores das duas abas
+- **gtk**: migra os diálogos e os atalhos para templates
+- **gtk**: move os testes da janela para arquivo próprio
+- **gtk**: renomeia os módulos conforme o guia da interface
+
 ## v0.7.0 (2026-12-26)
 
 ### Novidades
