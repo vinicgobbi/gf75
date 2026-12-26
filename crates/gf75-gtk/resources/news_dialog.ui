@@ -48,7 +48,7 @@
         <child type="bottom">
           <object class="GtkButton" id="skip_button">
             <property name="label" translatable="yes">Skip This Version</property>
-            <property name="tooltip-text" translatable="yes">The notice only comes back for a newer version</property>
+            <property name="tooltip-text" translatable="yes">Hide the Notice Until a Newer Version</property>
             <property name="halign">center</property>
             <property name="margin-top">6</property>
             <property name="margin-bottom">6</property>

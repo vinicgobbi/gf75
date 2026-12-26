@@ -572,8 +572,8 @@ impl Window {
         let dialog = adw::AlertDialog::builder()
             .heading(tr("Discard Changes?", "Descartar ajustes?"))
             .body(tr(
-                "The changes have not been applied to the keyboard.",
-                "Os ajustes ainda não foram aplicados ao teclado.",
+                "The changes have not been applied to the keyboard",
+                "Os ajustes ainda não foram aplicados ao teclado",
             ))
             .default_response("cancel")
             .close_response("cancel")
@@ -773,7 +773,10 @@ impl Window {
     /// alguns podem.
     fn show_connection(&self, status: &Status) {
         let imp = self.imp();
-        let use_cable = tr("Use the USB cable to apply", "Use o cabo USB para aplicar");
+        let use_cable = tr(
+            "Use the USB cable to apply.",
+            "Use o cabo USB para aplicar.",
+        );
         let (title, button) = match status {
             Status::Disconnected => (
                 tr(
@@ -817,8 +820,8 @@ impl Window {
             ),
             Status::Unrecognized(_) => (
                 tr(
-                    "This keyboard is not a supported F75. Nothing was changed on it",
-                    "Este teclado não é um F75 compatível. Nada foi alterado nele",
+                    "This keyboard is not a supported F75. Nothing was changed on it.",
+                    "Este teclado não é um F75 compatível. Nada foi alterado nele.",
                 )
                 .to_owned(),
                 Some((tr("Details", "Detalhes"), "win.keyboard")),

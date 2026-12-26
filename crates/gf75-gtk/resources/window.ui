@@ -19,7 +19,7 @@
                 <child>
                   <object class="GtkButton" id="discard_button">
                     <property name="label" translatable="yes">Discard</property>
-                    <property name="tooltip-text" translatable="yes">Go back to what is on the keyboard</property>
+                    <property name="tooltip-text" translatable="yes">Restore Keyboard State</property>
                     <property name="action-name">win.discard</property>
                     <property name="visible" bind-source="lighting_page" bind-property="dirty" bind-flags="sync-create"/>
                   </object>
@@ -137,7 +137,7 @@
                 <child type="start">
                   <object class="GtkButton">
                     <property name="label" translatable="yes">Discard</property>
-                    <property name="tooltip-text" translatable="yes">Go back to what is on the keyboard</property>
+                    <property name="tooltip-text" translatable="yes">Restore Keyboard State</property>
                     <property name="action-name">win.discard</property>
                   </object>
                 </child>

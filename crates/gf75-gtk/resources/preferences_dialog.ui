@@ -19,7 +19,7 @@
             <child>
               <object class="AdwSwitchRow" id="autostart_row">
                 <property name="title" translatable="yes">Start at Login</property>
-                <property name="subtitle" translatable="yes">Applies the system color at login, without opening the window.</property>
+                <property name="subtitle" translatable="yes">Applies the system color at login, without opening the window</property>
               </object>
             </child>
           </object>
@@ -36,7 +36,7 @@
             <child>
               <object class="AdwSwitchRow" id="prereleases_row">
                 <property name="title" translatable="yes">Include Test Versions</property>
-                <property name="subtitle" translatable="yes">They come out earlier and may have problems.</property>
+                <property name="subtitle" translatable="yes">They come out earlier and may have problems</property>
               </object>
             </child>
           </object>

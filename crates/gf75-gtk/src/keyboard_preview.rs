@@ -581,8 +581,8 @@ fn describe_frame(frame: &Frame) -> String {
     };
     if frame.accuracy == Accuracy::Approximate {
         text.push_str(tr(
-            ". The effect is shown still",
-            ". O efeito aparece parado",
+            ". The effect is shown still.",
+            ". O efeito aparece parado.",
         ));
     }
     text

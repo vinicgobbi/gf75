@@ -102,7 +102,7 @@ fn describe_in_english(error: &Error) -> String {
         }
         Error::InvalidColor(text) => format!("invalid color: {text}; use #RRGGBB"),
         Error::UntestedRevision(revision) => format!(
-            "not tested on this keyboard's USB revision ({}); nothing was sent",
+            "not tested on this keyboard’s USB revision ({}); nothing was sent",
             revision.usb.as_deref().unwrap_or("unknown")
         ),
         Error::DirectModeActive => {
@@ -177,6 +177,25 @@ mod tests {
                     assert!(!text.contains(term), "{text}");
                 }
             }
+        }
+    }
+
+    /// As regras de pontuação do guia da interface, nos textos dos templates.
+    #[test]
+    fn textos_seguem_o_guia() {
+        let texts = include_str!("../../../po/pt_BR.po")
+            .lines()
+            .filter_map(|line| {
+                line.strip_prefix("msgid ")
+                    .or_else(|| line.strip_prefix("msgstr "))
+            })
+            .map(|text| text.trim_matches('"'))
+            .filter(|text| !text.is_empty());
+        for text in texts {
+            assert!(!text.contains('\''), "apóstrofo reto: {text}");
+            assert!(!text.contains("GNOME"), "ambiente gráfico: {text}");
+            let sentences = text.contains(". ");
+            assert_eq!(text.ends_with('.'), sentences, "ponto final: {text}");
         }
     }
 

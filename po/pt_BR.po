@@ -19,8 +19,8 @@ msgstr "Fechar a janela mantém a sincronização com a cor do sistema. Para sai
 msgid "Start at Login"
 msgstr "Iniciar com a sessão"
 
-msgid "Applies the system color at login, without opening the window."
-msgstr "Aplica a cor do sistema ao entrar, sem abrir a janela."
+msgid "Applies the system color at login, without opening the window"
+msgstr "Aplica a cor do sistema ao entrar, sem abrir a janela"
 
 msgid "Updates"
 msgstr "Atualizações"
@@ -34,8 +34,8 @@ msgstr "Procura versões novas no GitHub uma vez por dia. Nada é baixado nem in
 msgid "Include Test Versions"
 msgstr "Incluir versões de teste"
 
-msgid "They come out earlier and may have problems."
-msgstr "Elas saem antes e podem ter problemas."
+msgid "They come out earlier and may have problems"
+msgstr "Elas saem antes e podem ter problemas"
 
 msgid "Keyboard Details"
 msgstr "Detalhes do teclado"
@@ -88,8 +88,8 @@ msgstr "Novidades"
 msgid "Skip This Version"
 msgstr "Ignorar esta versão"
 
-msgid "The notice only comes back for a newer version"
-msgstr "O aviso só volta com uma versão mais nova"
+msgid "Hide the Notice Until a Newer Version"
+msgstr "Esconder o aviso até sair uma versão mais nova"
 
 msgid "General"
 msgstr "Geral"
@@ -136,13 +136,13 @@ msgstr "Velocidade"
 msgid "Not Available"
 msgstr "Indisponível"
 
-msgid "The audio reaction was not tested on this keyboard's revision"
+msgid "The audio reaction was not tested on this keyboard’s revision"
 msgstr "A reação ao áudio não foi testada na revisão deste teclado"
 
 msgid "Audio Reaction"
 msgstr "Reação ao áudio"
 
-msgid "The keys light up with the computer's sound. Works only over the USB cable, and nothing is written to the keyboard: when the reaction stops or the app closes, it returns to its own effect."
+msgid "The keys light up with the computer’s sound. Works only over the USB cable, and nothing is written to the keyboard: when the reaction stops or the app closes, it returns to its own effect."
 msgstr "As teclas acendem com o som do computador. Funciona só pelo cabo USB, e nada é gravado no teclado: quando a reação para ou o app fecha, ele volta ao efeito dele."
 
 msgid "React to Audio"
@@ -154,7 +154,7 @@ msgstr "Desligado"
 msgid "Always"
 msgstr "Sempre"
 
-msgid "While Media Plays"
+msgid "While media plays"
 msgstr "Com mídia tocando"
 
 msgid "Silence Before Stopping"
@@ -166,8 +166,8 @@ msgstr "Segundos sem som até o teclado voltar ao efeito dele"
 msgid "Microphone Icon"
 msgstr "Ícone de microfone"
 
-msgid "GNOME shows it while the sound is read. The microphone is not used."
-msgstr "O GNOME o mostra enquanto o som é lido. O microfone não é usado."
+msgid "The system may show it while the sound is read. The microphone is not used."
+msgstr "O sistema pode mostrá-lo enquanto o som é lido. O microfone não é usado."
 
 msgid "Several Colors"
 msgstr "Várias cores"
@@ -181,7 +181,7 @@ msgstr "Adicionar cor"
 msgid "Discard"
 msgstr "Descartar"
 
-msgid "Go back to what is on the keyboard"
+msgid "Restore Keyboard State"
 msgstr "Voltar ao que está no teclado"
 
 msgid "Apply"

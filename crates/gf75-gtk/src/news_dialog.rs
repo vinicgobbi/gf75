@@ -125,7 +125,7 @@ fn section(release: &Release) -> gtk::Box {
 
     let open = gtk::Button::builder()
         .label(tr("Release Page", "Página da versão"))
-        .tooltip_text(tr("Open in the browser", "Abrir no navegador"))
+        .tooltip_text(tr("Open in Browser", "Abrir no navegador"))
         .valign(gtk::Align::Center)
         .build();
     let url = release.url.clone();
@@ -140,10 +140,7 @@ fn section(release: &Release) -> gtk::Box {
     let section = gtk::Box::new(gtk::Orientation::Vertical, 6);
     section.append(&top);
     if release.notes.is_empty() {
-        let empty = paragraph(tr(
-            "No notes for this version.",
-            "Esta versão não tem notas.",
-        ));
+        let empty = paragraph(tr("No notes for this version", "Esta versão não tem notas"));
         empty.add_css_class("dim-label");
         section.append(&empty);
     }

@@ -591,7 +591,7 @@ impl LightingPage {
         let has_unknown = imp.effect_names.n_items() > unknown;
         if applied.mode == Mode::Other && !has_unknown {
             imp.effect_names
-                .append(tr("Other Keyboard Mode", "Outro modo do teclado"));
+                .append(tr("Other keyboard mode", "Outro modo do teclado"));
         }
         imp.effect_row.set_selected(
             style
@@ -604,7 +604,7 @@ impl LightingPage {
         imp.effect_row.set_sensitive(effects_allowed);
         imp.effect_row.set_subtitle(match style {
             _ if !effects_allowed => tr(
-                "Effects not tested on this keyboard's revision",
+                "Effects not tested on this keyboard’s revision",
                 "Efeitos não testados na revisão deste teclado",
             ),
             Some(Style::Effect(effect)) if effect.is_reactive() => tr(
@@ -634,18 +634,15 @@ impl LightingPage {
         self.discard_action().set_enabled(dirty && !writing);
         self.set_apply_tooltip(if reacting {
             tr(
-                "The audio reaction is controlling the LEDs",
+                "Audio Reaction Is Controlling the LEDs",
                 "A reação ao áudio está controlando os LEDs",
             )
         } else if connected {
-            tr(
-                "Write the changes to the keyboard",
-                "Gravar os ajustes no teclado",
-            )
+            tr("Write Changes to Keyboard", "Gravar os ajustes no teclado")
         } else {
             tr(
-                "Connect the keyboard with the USB cable to apply",
-                "Conecte o teclado pelo cabo USB para aplicar",
+                "Connect the USB Cable to Apply",
+                "Conecte o cabo USB para aplicar",
             )
         });
         imp.keyboard_row

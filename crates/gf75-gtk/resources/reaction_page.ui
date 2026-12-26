@@ -17,7 +17,7 @@
         <child>
           <object class="AdwActionRow">
             <property name="title" translatable="yes">Not Available</property>
-            <property name="subtitle" translatable="yes">The audio reaction was not tested on this keyboard's revision</property>
+            <property name="subtitle" translatable="yes">The audio reaction was not tested on this keyboard’s revision</property>
             <property name="activatable">false</property>
             <child type="prefix">
               <object class="GtkImage">
@@ -31,7 +31,7 @@
     <child>
       <object class="AdwPreferencesGroup" id="reaction_group">
         <property name="title" translatable="yes">Audio Reaction</property>
-        <property name="description" translatable="yes">The keys light up with the computer's sound. Works only over the USB cable, and nothing is written to the keyboard: when the reaction stops or the app closes, it returns to its own effect.</property>
+        <property name="description" translatable="yes">The keys light up with the computer’s sound. Works only over the USB cable, and nothing is written to the keyboard: when the reaction stops or the app closes, it returns to its own effect.</property>
         <child>
           <object class="AdwComboRow" id="mode_row">
             <property name="title" translatable="yes">React to Audio</property>
@@ -43,7 +43,7 @@
                 <items>
                   <item translatable="yes">Off</item>
                   <item translatable="yes">Always</item>
-                  <item translatable="yes">While Media Plays</item>
+                  <item translatable="yes">While media plays</item>
                 </items>
               </object>
             </property>
@@ -72,7 +72,7 @@
         <child>
           <object class="AdwActionRow" id="microphone_row">
             <property name="title" translatable="yes">Microphone Icon</property>
-            <property name="subtitle" translatable="yes">GNOME shows it while the sound is read. The microphone is not used.</property>
+            <property name="subtitle" translatable="yes">The system may show it while the sound is read. The microphone is not used.</property>
             <property name="activatable">false</property>
             <child type="prefix">
               <object class="GtkImage">

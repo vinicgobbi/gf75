@@ -136,7 +136,10 @@ nomes próprios têm maiúscula. Em inglês:
 Os títulos de linha seguem o estilo de título mesmo em listas e controles deslizantes, para ficarem
 iguais dentro do grupo. A HIG pede estilo de frase nesses dois; é uma exceção nossa.
 
-- Sem ponto final em texto de uma frase só.
+Os nomes dos efeitos são os do fabricante e ficam como ele escreve, mesmo na lista: `Rainbow Wheel`.
+
+- Sem ponto final em texto de uma frase só. Com duas ou mais, todas têm ponto.
+- Dicas curtas, sem repetir o rótulo do botão: `Restore Keyboard State`.
 - Reticências (`…`) quando a ação ainda pede algo antes de acontecer: "Exportar…", mas não
   "Preferências".
 - Apóstrofo e aspas curvos em inglês: `What’s New`.
