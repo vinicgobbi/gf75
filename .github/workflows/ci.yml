@@ -32,8 +32,8 @@ jobs:
       - name: Verificar regra udev
         run: udevadm verify data/udev/70-gf75.rules
       - name: Instalar validadores
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends appstream desktop-file-utils libglib2.0-dev
-      - name: Validar atalho, metainfo e esquema
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends appstream desktop-file-utils gettext libglib2.0-dev
+      - name: Validar traduções, atalho, metainfo e esquema
         run: make check-data
 
   clippy:
@@ -46,11 +46,15 @@ jobs:
         with:
           persist-credentials: false
       - name: Instalar GTK4, libadwaita, libsoup e PipeWire
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libgtk-4-dev libadwaita-1-dev libsoup-3.0-dev libpipewire-0.3-dev libclang-dev
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libgtk-4-dev libadwaita-1-dev libsoup-3.0-dev libpipewire-0.3-dev libclang-dev gettext
       - name: Instalar Rust
         run: rustup toolchain install stable --profile minimal --component clippy && rustup default stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      # Com as APIs da versão mínima, o compilador esconde o que foi descontinuado
+      # depois. Estas são as versões do GTK e da libadwaita no Ubuntu 26.04.
+      - name: Procurar APIs descontinuadas
+        run: cargo clippy -p gf75-gtk --all-targets --locked --features gtk/v4_22,adw/v1_9 -- -D warnings
 
   test:
     name: Testes (${{ matrix.os }})
@@ -67,8 +71,13 @@ jobs:
         with:
           persist-credentials: false
       - name: Instalar GTK4, libadwaita, libsoup e PipeWire
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libgtk-4-dev libadwaita-1-dev libsoup-3.0-dev libpipewire-0.3-dev libclang-dev
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libgtk-4-dev libadwaita-1-dev libsoup-3.0-dev libpipewire-0.3-dev libclang-dev libgtk-4-bin gettext
       - name: Instalar Rust
         run: rustup toolchain install stable --profile minimal && rustup default stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo test --workspace --locked
+      # Sem o locale instalado, o gettext só mostra o inglês.
+      - name: Conferir a interface em inglês
+        run: make check-ui
+      - name: Conferir a interface em português
+        run: sudo locale-gen pt_BR.UTF-8 && LC_ALL=pt_BR.UTF-8 make check-ui

@@ -43,4 +43,6 @@ udevadm control --reload >/dev/null 2>&1 || :
 /usr/share/glib-2.0/schemas/br.dev.vinicgobbi.gf75.gschema.xml
 /usr/share/icons/hicolor/scalable/apps/br.dev.vinicgobbi.gf75.svg
 /usr/share/icons/hicolor/symbolic/apps/br.dev.vinicgobbi.gf75-symbolic.svg
+/usr/share/locale/pt/LC_MESSAGES/gf75.mo
+/usr/share/locale/pt_BR/LC_MESSAGES/gf75.mo
 /usr/share/metainfo/br.dev.vinicgobbi.gf75.metainfo.xml

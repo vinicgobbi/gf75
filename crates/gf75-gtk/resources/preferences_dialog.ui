@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<interface domain="gf75">
+  <requires lib="gtk" version="4.14"/>
+  <requires lib="libadwaita" version="1.5"/>
+
+  <template class="Gf75PreferencesDialog" parent="AdwPreferencesDialog">
+    <property name="title" translatable="yes">Preferences</property>
+    <child>
+      <object class="AdwPreferencesPage">
+        <child>
+          <object class="AdwPreferencesGroup" id="background_group">
+            <property name="title" translatable="yes">Background</property>
+            <child>
+              <object class="AdwSwitchRow" id="background_row">
+                <property name="title" translatable="yes">_Keep Running in Background</property>
+                <property name="use-underline">true</property>
+                <property name="subtitle" translatable="yes">Closing the window keeps the system color in sync. To exit, open the app and choose Quit in the menu.</property>
+              </object>
+            </child>
+            <child>
+              <object class="AdwSwitchRow" id="autostart_row">
+                <property name="title" translatable="yes">_Start at Login</property>
+                <property name="use-underline">true</property>
+                <property name="subtitle" translatable="yes">Applies the system color at login, without opening the window</property>
+              </object>
+            </child>
+          </object>
+        </child>
+        <child>
+          <object class="AdwPreferencesGroup" id="updates_group">
+            <property name="title" translatable="yes">Updates</property>
+            <child>
+              <object class="AdwSwitchRow" id="check_updates_row">
+                <property name="title" translatable="yes">_Check Automatically</property>
+                <property name="use-underline">true</property>
+                <property name="subtitle" translatable="yes">Looks for new versions on GitHub once a day. Nothing is downloaded or installed.</property>
+              </object>
+            </child>
+            <child>
+              <object class="AdwSwitchRow" id="prereleases_row">
+                <property name="title" translatable="yes">_Include Test Versions</property>
+                <property name="use-underline">true</property>
+                <property name="subtitle" translatable="yes">They come out earlier and may have problems</property>
+              </object>
+            </child>
+          </object>
+        </child>
+      </object>
+    </child>
+  </template>
+</interface>

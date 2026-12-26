@@ -17,8 +17,6 @@ use gf75_core::{
     Revision, Rgb, SleepWatcher, States,
 };
 
-use crate::i18n::describe;
-
 /// Ao conectar o cabo, a regra udev pode demorar um pouco para liberar o acesso.
 const OPEN_ATTEMPTS: u32 = 5;
 const OPEN_INTERVAL: Duration = Duration::from_millis(300);
@@ -44,9 +42,9 @@ pub enum Status {
     NoPermission,
     /// O teclado no cabo não é um F75 compatível.
     Unrecognized(Mismatch),
-    Failed(String),
+    Failed(Error),
     /// Os ajustes falharam. O estado atual do teclado vem em seguida.
-    ApplyFailed(String),
+    ApplyFailed(Error),
     /// Revisão do teclado no cabo, ou `None` se ele não corresponde ao F75. Vem dos
     /// dados do sistema, antes da leitura, e não substitui a situação atual.
     Revision(Option<Revision>),
@@ -374,7 +372,7 @@ fn serve(
                     // estar pendente antes do aviso.
                     writes.fetch_sub(requests, Ordering::SeqCst);
                     requests = 0;
-                    on_status(Status::ApplyFailed(describe(&Error::DirectModeActive)));
+                    on_status(Status::ApplyFailed(Error::DirectModeActive));
                 } else {
                     let (earlier, count) = deferred.take().unwrap_or_default();
                     deferred = Some((earlier.then(change), count + requests));
@@ -458,7 +456,7 @@ fn apply_deferred(
 ) {
     if let Some((change, count)) = deferred.take() {
         if let Err(error) = device.apply(&change) {
-            on_status(Status::ApplyFailed(describe(&error)));
+            on_status(Status::ApplyFailed(error));
         }
         writes.fetch_sub(count, Ordering::SeqCst);
     }
@@ -498,7 +496,7 @@ fn status(connection: Connection, read: impl FnOnce() -> Result<Lighting, Error>
             Err(Error::PermissionDenied(_)) => Status::NoPermission,
             Err(Error::NotFound) => Status::Disconnected,
             Err(Error::Unrecognized(mismatch)) => Status::Unrecognized(mismatch),
-            Err(error) => Status::Failed(describe(&error)),
+            Err(error) => Status::Failed(error),
         },
     }
 }
@@ -999,7 +997,7 @@ mod tests {
             [
                 Status::Revision(Some(revision(true))),
                 Status::Reading,
-                Status::ApplyFailed(describe(&Error::Hid("falha".into()))),
+                Status::ApplyFailed(Error::Hid("falha".into())),
                 Status::Ready(LIGHTING)
             ]
         );
@@ -1030,10 +1028,7 @@ mod tests {
                 Error::Unrecognized(Mismatch::Descriptor),
                 Status::Unrecognized(Mismatch::Descriptor),
             ),
-            (
-                Error::Ambiguous(2),
-                Status::Failed(describe(&Error::Ambiguous(2))),
-            ),
+            (Error::Ambiguous(2), Status::Failed(Error::Ambiguous(2))),
         ] {
             assert_eq!(status(Connection::Cable, || Err(error)), expected);
         }
@@ -1108,7 +1103,7 @@ mod tests {
         live.holding.store(true, Ordering::SeqCst);
 
         live.worker.apply(COLOR);
-        live.expect_status(&Status::ApplyFailed(describe(&Error::DirectModeActive)));
+        live.expect_status(&Status::ApplyFailed(Error::DirectModeActive));
         assert!(!live.worker.is_writing());
         let device = live.stop();
         assert_eq!(device.applied, []);

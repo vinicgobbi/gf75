@@ -14,8 +14,9 @@ use gf75_core::{
 use gtk::glib;
 use soup::prelude::*;
 
+use crate::blocking::unblock;
 use crate::i18n::tr;
-use crate::preferences::Preferences;
+use crate::settings::Preferences;
 
 /// Em segundos.
 const TIMEOUT: u32 = 20;
@@ -44,18 +45,24 @@ pub struct Updater {
 }
 
 impl Updater {
-    /// `None` quando quem cuida das atualizações é a loja ou a distribuição.
-    pub fn new(preferences: Preferences) -> Option<Rc<Self>> {
-        channel().checks_updates().then(|| {
-            let cache = glib::user_cache_dir().join("gf75").join("releases.json");
-            Rc::new(Self::open(preferences, installed(), RELEASES_URL, cache))
-        })
+    /// Lê a última resposta guardada. `None` quando quem cuida das atualizações é a
+    /// loja ou a distribuição.
+    pub async fn new(preferences: Preferences) -> Option<Rc<Self>> {
+        if !channel().checks_updates() {
+            return None;
+        }
+        let cache = glib::user_cache_dir().join("gf75").join("releases.json");
+        let updater = Self::open(preferences, installed(), RELEASES_URL, cache).await;
+        Some(Rc::new(updater))
     }
 
-    fn open(preferences: Preferences, installed: Version, url: &str, cache: PathBuf) -> Self {
-        let releases = std::fs::read(&cache)
-            .ok()
-            .and_then(|body| read_releases(&body).ok());
+    async fn open(preferences: Preferences, installed: Version, url: &str, cache: PathBuf) -> Self {
+        let file = cache.clone();
+        let releases = unblock(move || {
+            let body = std::fs::read(file).ok()?;
+            read_releases(&body).ok()
+        })
+        .await;
         Self {
             preferences,
             installed,
@@ -103,7 +110,7 @@ impl Updater {
         }
         let (body, releases) = result?;
         self.releases.replace(Some(releases));
-        if let Err(error) = self.store(&body) {
+        if let Err(error) = self.store(body).await {
             glib::g_warning!("gf75", "Não foi possível guardar as versões: {error}");
         }
         Ok(())
@@ -132,11 +139,15 @@ impl Updater {
         Ok((body, releases))
     }
 
-    fn store(&self, body: &[u8]) -> std::io::Result<()> {
-        if let Some(directory) = self.cache.parent() {
-            std::fs::create_dir_all(directory)?;
-        }
-        std::fs::write(&self.cache, body)
+    async fn store(&self, body: glib::Bytes) -> std::io::Result<()> {
+        let cache = self.cache.clone();
+        unblock(move || {
+            if let Some(directory) = cache.parent() {
+                std::fs::create_dir_all(directory)?;
+            }
+            std::fs::write(cache, body)
+        })
+        .await
     }
 
     pub fn ignore(&self, version: &Version) {
@@ -147,28 +158,16 @@ impl Updater {
 /// Por que a verificação pedida pelo usuário falhou.
 pub fn describe(error: UpdateError) -> String {
     match error {
-        UpdateError::Network => tr(
-            "Could not reach GitHub. Check your internet connection",
-            "Não foi possível acessar o GitHub. Verifique sua conexão com a internet",
-        )
-        .into(),
-        UpdateError::RateLimited => tr(
-            "Too many requests to GitHub from your network. Try again in an hour",
-            "Muitos pedidos ao GitHub a partir da sua rede. Tente de novo em uma hora",
-        )
-        .into(),
-        UpdateError::Server(status) => format!(
-            "{} ({status})",
-            tr(
-                "GitHub could not answer. Try again later",
-                "O GitHub não conseguiu responder. Tente mais tarde"
-            )
-        ),
-        UpdateError::InvalidResponse => tr(
-            "Unexpected answer from GitHub. Try again later",
-            "Resposta inesperada do GitHub. Tente mais tarde",
-        )
-        .into(),
+        UpdateError::Network => {
+            tr("Could not reach GitHub. Check your internet connection.").into()
+        }
+        UpdateError::RateLimited => {
+            tr("Too many requests to GitHub from your network. Try again in an hour.").into()
+        }
+        UpdateError::Server(_) => tr("GitHub could not answer. Try again later.").into(),
+        UpdateError::InvalidResponse => {
+            tr("Unexpected answer from GitHub. Try again later.").into()
+        }
     }
 }
 
@@ -191,12 +190,12 @@ pub mod tests {
     pub fn offline(preferences: Preferences, body: &str) -> Updater {
         let cache = temporary("offline");
         std::fs::write(&cache, body).unwrap();
-        let updater = Updater::open(
+        let updater = block_on(Updater::open(
             preferences,
             Version::new(1, 2, 0),
             "http://127.0.0.1:1/",
             cache.clone(),
-        );
+        ));
         std::fs::remove_file(cache).unwrap();
         updater
     }
@@ -238,16 +237,16 @@ pub mod tests {
 
     #[test]
     fn busca_guarda_e_reaproveita_a_resposta() {
-        let (preferences, _) = crate::preferences::tests::in_memory();
+        let (preferences, _) = crate::settings::tests::in_memory();
         let cache = temporary("cache").join("releases.json");
         let (url, serving) = serve("200 OK", RESPONSE);
         let open = |url: &str| {
-            Updater::open(
+            block_on(Updater::open(
                 preferences.clone(),
                 Version::new(1, 2, 0),
                 url,
                 cache.clone(),
-            )
+            ))
         };
         let updater = open(&url);
         assert!(updater.is_due());
@@ -300,16 +299,16 @@ pub mod tests {
             ("500 X", "", UpdateError::Server(500), false),
             ("200 OK", "<html>", UpdateError::InvalidResponse, false),
         ] {
-            let (preferences, _) = crate::preferences::tests::in_memory();
+            let (preferences, _) = crate::settings::tests::in_memory();
             let before = preferences.last_check();
             let cache = temporary("falha");
             let (url, serving) = serve(status, body);
-            let updater = Updater::open(
+            let updater = block_on(Updater::open(
                 preferences.clone(),
                 Version::new(1, 2, 0),
                 &url,
                 cache.clone(),
-            );
+            ));
             assert_eq!(block_on(updater.check()), Err(error));
             serving.join().unwrap();
             assert_eq!(preferences.last_check() != before, counts, "{status}");

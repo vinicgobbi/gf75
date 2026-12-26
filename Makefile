@@ -26,17 +26,28 @@ FILES := \
 	$(SHARE)/glib-2.0/schemas/$(ID).gschema.xml \
 	$(ICONS)/scalable/apps/$(ID).svg \
 	$(ICONS)/symbolic/apps/$(ID)-symbolic.svg
+LANGUAGES := pt pt_BR
+TRANSLATIONS := $(LANGUAGES:%=$(SHARE)/locale/%/LC_MESSAGES/gf75.mo)
+# Traduções, atalho e metainfo prontos para instalar.
+PREPARED := target/data
 RULE := $(if $(UDEVDIR),$(DESTDIR)$(UDEVDIR)/70-gf75.rules)
 
-.PHONY: build install uninstall check-data refresh
+.PHONY: build data install uninstall update-po check-data check-ui refresh
 
-build:
+build: data
 	GF75_CHANNEL='$(CHANNEL)' cargo build --release --locked -p gf75-gtk
+
+data:
+	sh po/compile.sh $(PREPARED)
 
 install:
 	install -Dm755 target/release/gf75 $(BIN)
-	install -Dm644 data/$(ID).desktop -t $(SHARE)/applications
-	install -Dm644 data/$(ID).metainfo.xml -t $(SHARE)/metainfo
+	install -Dm644 $(PREPARED)/$(ID).desktop -t $(SHARE)/applications
+	install -Dm644 $(PREPARED)/$(ID).metainfo.xml -t $(SHARE)/metainfo
+	for language in $(LANGUAGES); do \
+		install -Dm644 $(PREPARED)/locale/$$language/LC_MESSAGES/gf75.mo \
+			-t $(SHARE)/locale/$$language/LC_MESSAGES || exit 1; \
+	done
 	install -Dm644 data/$(ID).gschema.xml -t $(SHARE)/glib-2.0/schemas
 	install -Dm644 data/icons/$(ID).svg -t $(ICONS)/scalable/apps
 	install -Dm644 data/icons/$(ID)-symbolic.svg -t $(ICONS)/symbolic/apps
@@ -46,7 +57,7 @@ endif
 	@$(MAKE) --no-print-directory refresh
 
 uninstall:
-	rm -f $(BIN) $(FILES) $(RULE)
+	rm -f $(BIN) $(FILES) $(TRANSLATIONS) $(RULE)
 	@$(MAKE) --no-print-directory refresh
 
 # Com DESTDIR, quem atualiza os índices é o gerenciador de pacotes.
@@ -60,7 +71,24 @@ ifneq ($(UDEVDIR),)
 endif
 endif
 
-check-data:
-	desktop-file-validate data/$(ID).desktop
-	appstreamcli validate --no-net data/$(ID).metainfo.xml
+# Leva os textos novos do código, dos templates e dos metadados para os .po.
+update-po:
+	python3 po/update.py
+
+check-data: data
+	python3 po/update.py --check
+	desktop-file-validate $(PREPARED)/$(ID).desktop
+	appstreamcli validate --no-net $(PREPARED)/$(ID).metainfo.xml
 	glib-compile-schemas --strict --dry-run data
+
+# Confere os widgets sem abrir janelas na sessão atual. O servidor gráfico só
+# aceita conexões locais, na porta 8080 mais o número da tela.
+UI_DISPLAY := :75
+
+check-ui:
+	cargo test -p gf75-gtk --locked --no-run
+	@gtk4-broadwayd --address=127.0.0.1 $(UI_DISPLAY) & server=$$!; \
+	trap 'kill $$server' EXIT; \
+	sleep 1; \
+	GDK_BACKEND=broadway BROADWAY_DISPLAY=$(UI_DISPLAY) GSK_RENDERER=cairo ADW_DISABLE_PORTAL=1 \
+	cargo test -p gf75-gtk --locked verifica_a_interface -- --ignored

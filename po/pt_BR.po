@@ -1,0 +1,1173 @@
+# Tradução do GF75 para o português do Brasil.
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: gf75\n"
+"Report-Msgid-Bugs-To: https://github.com/vinicgobbi/gf75/issues\n"
+"POT-Creation-Date: 2026-12-26 00:00+0000\n"
+"PO-Revision-Date: 2026-12-26 00:00+0000\n"
+"Last-Translator: GF75\n"
+"Language-Team: Português do Brasil\n"
+"Language: pt_BR\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n > 1);\n"
+
+#: crates/gf75-gtk/src/about_dialog.rs
+msgid ""
+"Lighting control for the Epomaker x Aula F75 keyboard.\n"
+"\n"
+"Independent project, not affiliated with Epomaker or Aula."
+msgstr ""
+"Controle da iluminação do teclado Epomaker x Aula F75.\n"
+"\n"
+"Projeto independente, sem vínculo com Epomaker ou Aula."
+
+#: crates/gf75-gtk/src/color_section.rs
+msgid "Red"
+msgstr "Vermelho"
+
+#: crates/gf75-gtk/src/color_section.rs
+msgid "Orange"
+msgstr "Laranja"
+
+#: crates/gf75-gtk/src/color_section.rs
+msgid "Yellow"
+msgstr "Amarelo"
+
+#: crates/gf75-gtk/src/color_section.rs
+msgid "Green"
+msgstr "Verde"
+
+#: crates/gf75-gtk/src/color_section.rs
+msgid "Cyan"
+msgstr "Ciano"
+
+#: crates/gf75-gtk/src/color_section.rs
+msgid "Blue"
+msgstr "Azul"
+
+#: crates/gf75-gtk/src/color_section.rs
+msgid "Purple"
+msgstr "Roxo"
+
+#: crates/gf75-gtk/src/color_section.rs
+msgid "Magenta"
+msgstr "Magenta"
+
+#: crates/gf75-gtk/src/color_section.rs
+msgid "Pink"
+msgstr "Rosa"
+
+#: crates/gf75-gtk/src/color_section.rs
+msgid "White"
+msgstr "Branco"
+
+#: crates/gf75-gtk/src/color_section.rs
+msgid "Checking the accent color…"
+msgstr "Consultando a cor de destaque…"
+
+#: crates/gf75-gtk/src/color_section.rs
+msgid "A system component is missing. See the GF75 page for help."
+msgstr "Falta um componente do sistema. Veja a ajuda na página do GF75."
+
+#: crates/gf75-gtk/src/color_section.rs
+msgid "Your desktop environment does not provide an accent color"
+msgstr "Seu ambiente não fornece uma cor de destaque"
+
+#: crates/gf75-gtk/src/color_section.rs
+msgid "No accent color is set in the system settings"
+msgstr "Nenhuma cor de destaque definida nas configurações do sistema"
+
+#: crates/gf75-gtk/src/color_section.rs
+msgid "Follows the accent color chosen in Settings"
+msgstr "Segue a cor de destaque definida nas Configurações"
+
+#: crates/gf75-gtk/src/color_section.rs
+msgid "near white"
+msgstr "quase branco"
+
+#. TRANSLATORS: goes inside “All keys in {color}”.
+#: crates/gf75-gtk/src/color_section.rs
+#, python-brace-format
+msgid "a shade of {color}"
+msgstr "tom de {color}"
+
+#: crates/gf75-gtk/src/color_section.rs
+msgid "Multicolor"
+msgstr "Multicolorido"
+
+#: crates/gf75-gtk/src/color_section.rs
+msgid "Choose Color"
+msgstr "Escolher cor"
+
+#. TRANSLATORS: section of README.md, or a page of the repository, in your language.
+#: crates/gf75-gtk/src/details_dialog.rs
+msgid "#report-an-untested-revision"
+msgstr "/blob/main/docs/protocolo.md#relatar-uma-revis%C3%A3o-nova"
+
+#: crates/gf75-gtk/src/details_dialog.rs
+msgid ""
+"If the keyboard misbehaves, hold Fn + Esc for 3 seconds. The keyboard resets "
+"itself, without the app: its settings are lost, and macros and remapped keys "
+"may be erased."
+msgstr ""
+"Se o teclado se comportar mal, segure Fn + Esc por 3 segundos. O próprio "
+"teclado se restaura, sem o app: a configuração é perdida, e macros e teclas "
+"remapeadas podem ser apagadas."
+
+#: crates/gf75-gtk/src/details_dialog.rs
+msgid "USB cable"
+msgstr "Cabo USB"
+
+#: crates/gf75-gtk/src/details_dialog.rs
+msgid "Identified only over the USB cable"
+msgstr "Identificado só pelo cabo USB"
+
+#: crates/gf75-gtk/src/details_dialog.rs
+msgid "No keyboard found"
+msgstr "Nenhum teclado encontrado"
+
+#: crates/gf75-gtk/src/details_dialog.rs
+msgid "Not connected"
+msgstr "Não conectado"
+
+#: crates/gf75-gtk/src/details_dialog.rs
+msgid "2.4 GHz receiver"
+msgstr "Receptor 2.4 GHz"
+
+#: crates/gf75-gtk/src/details_dialog.rs
+msgid "Not a supported F75"
+msgstr "Não é um F75 compatível"
+
+#: crates/gf75-gtk/src/details_dialog.rs
+msgid "Not confirmed yet"
+msgstr "Ainda não confirmado"
+
+#: crates/gf75-gtk/src/details_dialog.rs
+msgid "Keyboard Not Recognized"
+msgstr "Teclado não reconhecido"
+
+#: crates/gf75-gtk/src/details_dialog.rs
+msgid ""
+"GF75 changed nothing on it. The preview still works, but nothing can be "
+"applied."
+msgstr ""
+"O GF75 não alterou nada nele. A prévia funciona, mas nada pode ser aplicado."
+
+#: crates/gf75-gtk/src/details_dialog.rs
+#, python-brace-format
+msgid "Not recognized: {reason}"
+msgstr "Não reconhecido: {reason}"
+
+#: crates/gf75-gtk/src/details_dialog.rs
+msgid "Locked"
+msgstr "Travada"
+
+#: crates/gf75-gtk/src/details_dialog.rs
+msgid "Unlocked"
+msgstr "Livre"
+
+#: crates/gf75-gtk/src/details_dialog.rs
+msgid "Office, changes the volume"
+msgstr "Escritório, muda o volume"
+
+#: crates/gf75-gtk/src/details_dialog.rs
+msgid "Gaming, changes the brightness"
+msgstr "Jogo, muda o brilho das teclas"
+
+#: crates/gf75-gtk/src/details_dialog.rs
+#, python-brace-format
+msgid "{revision} (tested)"
+msgstr "{revision} (testada)"
+
+#: crates/gf75-gtk/src/details_dialog.rs
+#, python-brace-format
+msgid "{revision} (not tested)"
+msgstr "{revision} (não testada)"
+
+#: crates/gf75-gtk/src/details_dialog.rs
+msgid "Revision Not Tested"
+msgstr "Revisão não testada"
+
+#: crates/gf75-gtk/src/details_dialog.rs
+msgid ""
+"Only the Static effect, brightness and on/off are available. The other "
+"effects and the audio reaction stay off until someone tests this revision."
+msgstr ""
+"Só o efeito Estático, brilho e liga/desliga estão disponíveis. Os outros "
+"efeitos e a reação ao áudio ficam desativados até que alguém teste esta "
+"revisão."
+
+#: crates/gf75-gtk/src/details_dialog.rs
+#, python-brace-format
+msgid "Last failure: {reason}"
+msgstr "Última falha: {reason}"
+
+#: crates/gf75-gtk/src/details_dialog.rs
+msgid "Not reported"
+msgstr "Não informada"
+
+#: crates/gf75-gtk/src/details_dialog.rs
+#, python-brace-format
+msgid "USB Revision: {revision}"
+msgstr "Revisão USB: {revision}"
+
+#: crates/gf75-gtk/src/details_dialog.rs
+msgid "Copied"
+msgstr "Copiado"
+
+#: crates/gf75-gtk/src/details_dialog.rs
+msgid "Paused During Audio Reaction"
+msgstr "Pausado durante a reação ao áudio"
+
+#: crates/gf75-gtk/src/details_dialog.rs
+msgid "Refresh"
+msgstr "Atualizar"
+
+#: crates/gf75-gtk/src/feedback.rs
+msgid "Could not open the link in the browser"
+msgstr "Não foi possível abrir o link no navegador"
+
+#: crates/gf75-gtk/src/i18n.rs
+msgid "More than one keyboard found. Leave only one connected."
+msgstr "Mais de um teclado encontrado. Deixe só um conectado."
+
+#: crates/gf75-gtk/src/i18n.rs
+msgid "Could not read the keyboard. Reconnect the cable and try again."
+msgstr "Não foi possível ler o teclado. Reconecte o cabo e tente de novo."
+
+#: crates/gf75-gtk/src/i18n.rs
+msgid "Several keyboards. Leave only one."
+msgstr "Há mais de um teclado. Deixe só um."
+
+#: crates/gf75-gtk/src/i18n.rs
+msgid "Not applied. Stop the audio reaction."
+msgstr "Não aplicado. Pare a reação ao áudio."
+
+#: crates/gf75-gtk/src/i18n.rs
+msgid "Effect not available. Use Static."
+msgstr "Efeito indisponível. Use o Estático."
+
+#: crates/gf75-gtk/src/i18n.rs
+msgid "Not applied. Reconnect the cable."
+msgstr "Não aplicado. Reconecte o cabo."
+
+#: crates/gf75-gtk/src/i18n.rs
+msgid "no F75 found on the USB cable"
+msgstr "nenhum F75 encontrado no cabo USB"
+
+#: crates/gf75-gtk/src/i18n.rs
+#, python-brace-format
+msgid "{count} compatible keyboards found; connect only one"
+msgstr "{count} teclados compatíveis encontrados; conecte só um"
+
+#: crates/gf75-gtk/src/i18n.rs
+#, python-brace-format
+msgid "no permission to access {node}; install the GF75 udev rule"
+msgstr "sem permissão para acessar {node}; instale a regra udev do GF75"
+
+#: crates/gf75-gtk/src/i18n.rs
+#, python-brace-format
+msgid "the keyboard is not a supported F75: {reason}"
+msgstr "o teclado não é um F75 suportado: {reason}"
+
+#: crates/gf75-gtk/src/i18n.rs
+#, python-brace-format
+msgid "unexpected reply from the keyboard: {detail}"
+msgstr "resposta inesperada do teclado: {detail}"
+
+#: crates/gf75-gtk/src/i18n.rs
+#, python-brace-format
+msgid "unsafe change refused, nothing was sent: {detail}"
+msgstr "mudança não permitida, nada foi enviado: {detail}"
+
+#: crates/gf75-gtk/src/i18n.rs
+#, python-brace-format
+msgid "the keyboard did not keep the change: {detail}"
+msgstr "o teclado não manteve a mudança: {detail}"
+
+#: crates/gf75-gtk/src/i18n.rs
+#, python-brace-format
+msgid "brightness {level} is not between 0 and 9"
+msgstr "brilho {level} fora de 0 a 9"
+
+#: crates/gf75-gtk/src/i18n.rs
+#, python-brace-format
+msgid "speed {speed} is not between 0 and 4"
+msgstr "velocidade {speed} fora de 0 a 4"
+
+#: crates/gf75-gtk/src/i18n.rs
+#, python-brace-format
+msgid "effect {effect} does not accept color index {index}"
+msgstr "o efeito {effect} não aceita a cor de índice {index}"
+
+#: crates/gf75-gtk/src/i18n.rs
+#, python-brace-format
+msgid "invalid color: {text}; use #RRGGBB"
+msgstr "cor inválida: {text}; use #RRGGBB"
+
+#: crates/gf75-gtk/src/i18n.rs
+#, python-brace-format
+msgid ""
+"not tested on this keyboard’s USB revision ({revision}); nothing was sent"
+msgstr ""
+"recurso não testado na revisão USB {revision} do teclado; nada foi enviado"
+
+#: crates/gf75-gtk/src/i18n.rs
+msgid "unknown"
+msgstr "desconhecida"
+
+#: crates/gf75-gtk/src/i18n.rs
+msgid "the keyboard is still in direct mode; nothing was written"
+msgstr "o teclado ainda está no modo direto; nada foi gravado"
+
+#: crates/gf75-gtk/src/i18n.rs
+#, python-brace-format
+msgid "{rate} frames per second is not between 1 and 20"
+msgstr "taxa de {rate} quadros por segundo fora de 1 a 20"
+
+#: crates/gf75-gtk/src/i18n.rs
+#, python-brace-format
+msgid "HID communication failed: {detail}"
+msgstr "falha de comunicação HID: {detail}"
+
+#: crates/gf75-gtk/src/i18n.rs
+msgid "not reported"
+msgstr "não informado"
+
+#: crates/gf75-gtk/src/i18n.rs
+#, python-brace-format
+msgid "unexpected USB manufacturer: {name}"
+msgstr "fabricante USB inesperado: {name}"
+
+#: crates/gf75-gtk/src/i18n.rs
+#, python-brace-format
+msgid "unexpected USB product: {name}"
+msgstr "produto USB inesperado: {name}"
+
+#: crates/gf75-gtk/src/i18n.rs
+msgid "unexpected HID descriptor"
+msgstr "descritor HID inesperado"
+
+#: crates/gf75-gtk/src/i18n.rs
+#, python-brace-format
+msgid "unknown model signature: {signature}"
+msgstr "assinatura de modelo desconhecida: {signature}"
+
+#: crates/gf75-gtk/src/keyboard_preview.rs
+msgid "Keyboard Preview"
+msgstr "Prévia do teclado"
+
+#: crates/gf75-gtk/src/keyboard_preview.rs
+msgid "Reacting to the audio"
+msgstr "Reagindo ao áudio"
+
+#: crates/gf75-gtk/src/keyboard_preview.rs
+msgid "Lighting not known yet"
+msgstr "Iluminação ainda desconhecida"
+
+#: crates/gf75-gtk/src/keyboard_preview.rs
+msgid "The keyboard is in a mode GF75 does not show"
+msgstr "O teclado está em um modo que o GF75 não mostra"
+
+#: crates/gf75-gtk/src/keyboard_preview.rs
+msgid "Lighting off"
+msgstr "Iluminação desligada"
+
+#: crates/gf75-gtk/src/keyboard_preview.rs
+#, python-brace-format
+msgid "All keys in {color}, brightness {percent}%"
+msgstr "Todas as teclas em {color}, brilho {percent}%"
+
+#: crates/gf75-gtk/src/keyboard_preview.rs
+#, python-brace-format
+msgid "All keys in {color}, brightness {percent}%. The effect is shown still."
+msgstr ""
+"Todas as teclas em {color}, brilho {percent}%. O efeito aparece parado."
+
+#: crates/gf75-gtk/src/keyboard_preview.rs
+#, python-brace-format
+msgid "Keys in many colors, brightness {percent}%"
+msgstr "Teclas em várias cores, brilho {percent}%"
+
+#: crates/gf75-gtk/src/keyboard_preview.rs
+#, python-brace-format
+msgid "Keys in many colors, brightness {percent}%. The effect is shown still."
+msgstr "Teclas em várias cores, brilho {percent}%. O efeito aparece parado."
+
+#: crates/gf75-gtk/src/lighting_page.rs
+msgid "Breathing"
+msgstr "Respiração"
+
+#: crates/gf75-gtk/src/lighting_page.rs
+msgid "Dream Rainbow"
+msgstr "Arco-íris dos sonhos"
+
+#: crates/gf75-gtk/src/lighting_page.rs
+msgid "Instant Trigger"
+msgstr "Disparo instantâneo"
+
+#: crates/gf75-gtk/src/lighting_page.rs
+msgid "Rain Walk"
+msgstr "Passeio na chuva"
+
+#: crates/gf75-gtk/src/lighting_page.rs
+msgid "Rainbow Wheel"
+msgstr "Roda arco-íris"
+
+#: crates/gf75-gtk/src/lighting_page.rs
+msgid "Ripple Spread"
+msgstr "Ondas expansivas"
+
+#: crates/gf75-gtk/src/lighting_page.rs
+msgid "Starry Sky"
+msgstr "Céu estrelado"
+
+#: crates/gf75-gtk/src/lighting_page.rs
+msgid "Flowing Stream"
+msgstr "Correnteza"
+
+#: crates/gf75-gtk/src/lighting_page.rs
+msgid "Drifting"
+msgstr "À deriva"
+
+#: crates/gf75-gtk/src/lighting_page.rs
+msgid "Shadow Follow"
+msgstr "Sombra que segue"
+
+#: crates/gf75-gtk/src/lighting_page.rs
+msgid "Sine Wave"
+msgstr "Onda senoidal"
+
+#: crates/gf75-gtk/src/lighting_page.rs
+msgid "Rotating Windmill"
+msgstr "Moinho giratório"
+
+#: crates/gf75-gtk/src/lighting_page.rs
+msgid "Colorful Waterfall"
+msgstr "Cachoeira colorida"
+
+#: crates/gf75-gtk/src/lighting_page.rs
+msgid "Flower Bloom"
+msgstr "Flor desabrochando"
+
+#: crates/gf75-gtk/src/lighting_page.rs
+msgid "Static"
+msgstr "Estático"
+
+#: crates/gf75-gtk/src/lighting_page.rs
+msgid ""
+"The keyboard is in a mode GF75 does not control. Choosing a color replaces "
+"it."
+msgstr ""
+"O teclado está em um modo que o GF75 não controla. Escolher uma cor o "
+"substitui."
+
+#: crates/gf75-gtk/src/lighting_page.rs
+msgid ""
+"The keyboard is in a mode GF75 does not control. Choosing an effect or a "
+"color replaces it."
+msgstr ""
+"O teclado está em um modo que o GF75 não controla. Escolher um efeito ou uma "
+"cor o substitui."
+
+#: crates/gf75-gtk/src/lighting_page.rs
+msgid "Other keyboard mode"
+msgstr "Outro modo do teclado"
+
+#: crates/gf75-gtk/src/lighting_page.rs
+msgid "Effects not tested on this keyboard’s revision"
+msgstr "Efeitos não testados na revisão deste teclado"
+
+#: crates/gf75-gtk/src/lighting_page.rs
+msgid "Lights up only while you type"
+msgstr "Só acende enquanto você digita"
+
+#: crates/gf75-gtk/src/lighting_page.rs
+msgid "Uses its own colors"
+msgstr "Usa as próprias cores"
+
+#: crates/gf75-gtk/src/lighting_page.rs
+msgid "Audio Reaction Is Controlling the LEDs"
+msgstr "A reação ao áudio está controlando os LEDs"
+
+#: crates/gf75-gtk/src/lighting_page.rs
+msgid "Write Changes to Keyboard"
+msgstr "Gravar os ajustes no teclado"
+
+#: crates/gf75-gtk/src/lighting_page.rs
+msgid "Connect the USB Cable to Apply"
+msgstr "Conecte o cabo USB para aplicar"
+
+#: crates/gf75-gtk/src/lighting_page.rs
+msgid "Reading the keyboard…"
+msgstr "Lendo o teclado…"
+
+#: crates/gf75-gtk/src/lighting_page.rs
+msgid "Connected by USB cable"
+msgstr "Conectado pelo cabo USB"
+
+#: crates/gf75-gtk/src/lighting_page.rs
+msgid "Showing the last known state"
+msgstr "Mostrando o último estado conhecido"
+
+#: crates/gf75-gtk/src/lighting_page.rs
+msgid "Showing the default state"
+msgstr "Mostrando o estado padrão"
+
+#: crates/gf75-gtk/src/main.rs
+msgid "Start without opening the window"
+msgstr "Inicia sem abrir a janela"
+
+#. TRANSLATORS: leave the last sentence out in Portuguese.
+#: crates/gf75-gtk/src/news_dialog.rs
+#, python-brace-format
+msgid ""
+"You have version {version}. To update, download the new .deb or .rpm package "
+"from the release page and install it. The notes below are in Portuguese."
+msgstr ""
+"Você tem a versão {version}. Para atualizar, baixe o novo pacote .deb "
+"ou .rpm na página da versão e instale-o."
+
+#. TRANSLATORS: leave the last sentence out in Portuguese.
+#: crates/gf75-gtk/src/news_dialog.rs
+#, python-brace-format
+msgid ""
+"You have version {version}. To update, get the new source code and install "
+"it again. The notes below are in Portuguese."
+msgstr ""
+"Você tem a versão {version}. Para atualizar, baixe o código novo e instale "
+"de novo."
+
+#: crates/gf75-gtk/src/news_dialog.rs
+msgid "Release Page"
+msgstr "Página da versão"
+
+#: crates/gf75-gtk/src/news_dialog.rs
+msgid "Open in Browser"
+msgstr "Abrir no navegador"
+
+#: crates/gf75-gtk/src/news_dialog.rs
+#, python-brace-format
+msgid "Release Page {version}"
+msgstr "Página da versão {version}"
+
+#: crates/gf75-gtk/src/news_dialog.rs
+msgid "No notes for this version"
+msgstr "Esta versão não tem notas"
+
+#: crates/gf75-gtk/src/reaction_page.rs
+#, python-brace-format
+msgid "Color {number}"
+msgstr "Cor {number}"
+
+#: crates/gf75-gtk/src/reaction_page.rs
+msgid "Remove Color"
+msgstr "Remover cor"
+
+#: crates/gf75-gtk/src/reaction_page.rs
+#, python-brace-format
+msgid "Remove Color {number}"
+msgstr "Remover cor {number}"
+
+#: crates/gf75-gtk/src/reaction_page.rs
+msgid "Pulse"
+msgstr "Pulso"
+
+#: crates/gf75-gtk/src/reaction_page.rs
+msgid "Spectrum"
+msgstr "Espectro"
+
+#: crates/gf75-gtk/src/reaction_page.rs
+msgid "Center"
+msgstr "Centro"
+
+#: crates/gf75-gtk/src/reaction_page.rs
+msgid "Meter"
+msgstr "Medidor"
+
+#: crates/gf75-gtk/src/reaction_page.rs
+msgid "Waves"
+msgstr "Ondas"
+
+#: crates/gf75-gtk/src/reaction_page.rs
+msgid "Sparks"
+msgstr "Faíscas"
+
+#: crates/gf75-gtk/src/reaction_page.rs
+msgid "The whole keyboard pulses with the sound"
+msgstr "O teclado todo pulsa com o som"
+
+#: crates/gf75-gtk/src/reaction_page.rs
+msgid "Bars by frequency, with the bass on the left"
+msgstr "Barras por frequência, com os graves à esquerda"
+
+#: crates/gf75-gtk/src/reaction_page.rs
+msgid "Bars by frequency, with the bass in the middle"
+msgstr "Barras por frequência, com os graves no meio"
+
+#: crates/gf75-gtk/src/reaction_page.rs
+msgid "A volume bar that rises from the bottom"
+msgstr "Uma barra de volume que sobe de baixo"
+
+#: crates/gf75-gtk/src/reaction_page.rs
+msgid "Each beat sends a wave up the keyboard"
+msgstr "Cada batida solta uma onda que sobe pelo teclado"
+
+#: crates/gf75-gtk/src/reaction_page.rs
+msgid "The treble lights up random keys"
+msgstr "Os agudos acendem teclas ao acaso"
+
+#: crates/gf75-gtk/src/session.rs
+msgid "Could not change this option. Try again."
+msgstr "Não foi possível mudar esta opção. Tente de novo."
+
+#: crates/gf75-gtk/src/session.rs
+msgid "Keep the keyboard color in sync with the system accent color"
+msgstr "Manter a cor do teclado igual à cor de destaque do sistema"
+
+#: crates/gf75-gtk/src/session.rs
+msgid "Not allowed. Check the app permissions in Settings."
+msgstr "Não autorizado. Veja as permissões do app nas Configurações."
+
+#: crates/gf75-gtk/src/session.rs
+msgid "The system did not respond. Try again."
+msgstr "O sistema não respondeu. Tente de novo."
+
+#: crates/gf75-gtk/src/update.rs
+msgid "Could not reach GitHub. Check your internet connection."
+msgstr ""
+"Não foi possível acessar o GitHub. Verifique sua conexão com a internet."
+
+#: crates/gf75-gtk/src/update.rs
+msgid "Too many requests to GitHub from your network. Try again in an hour."
+msgstr ""
+"Muitos pedidos ao GitHub a partir da sua rede. Tente de novo em uma hora."
+
+#: crates/gf75-gtk/src/update.rs
+msgid "GitHub could not answer. Try again later."
+msgstr "O GitHub não conseguiu responder. Tente mais tarde."
+
+#: crates/gf75-gtk/src/update.rs
+msgid "Unexpected answer from GitHub. Try again later."
+msgstr "Resposta inesperada do GitHub. Tente mais tarde."
+
+#. TRANSLATORS: section of README.md in your language.
+#: crates/gf75-gtk/src/window.rs
+msgid "#keyboard-access"
+msgstr "#acesso-ao-teclado"
+
+#: crates/gf75-gtk/src/window.rs
+msgid "Changes applied to the keyboard"
+msgstr "Ajustes aplicados ao teclado"
+
+#: crates/gf75-gtk/src/window.rs
+msgid "System color unavailable. The last color was kept."
+msgstr "Cor do sistema indisponível. A última cor foi mantida."
+
+#: crates/gf75-gtk/src/window.rs
+msgid "Discard Changes?"
+msgstr "Descartar ajustes?"
+
+#: crates/gf75-gtk/src/window.rs
+msgid "The changes have not been applied to the keyboard"
+msgstr "Os ajustes ainda não foram aplicados ao teclado"
+
+#: crates/gf75-gtk/src/window.rs
+msgid "_Cancel"
+msgstr "_Cancelar"
+
+#: crates/gf75-gtk/src/window.rs
+msgid "_Discard"
+msgstr "_Descartar"
+
+#: crates/gf75-gtk/src/window.rs
+msgid "Writing to the keyboard. Wait for it to finish before quitting."
+msgstr "Gravando no teclado. Aguarde terminar para encerrar."
+
+#: crates/gf75-gtk/src/window.rs
+msgid "_Quit"
+msgstr "_Encerrar"
+
+#: crates/gf75-gtk/src/window.rs
+#, python-brace-format
+msgid "GF75 {version} is available"
+msgstr "GF75 {version} está disponível"
+
+#: crates/gf75-gtk/src/window.rs
+#, python-brace-format
+msgid "Main Menu · GF75 {version} is available"
+msgstr "Menu principal · GF75 {version} está disponível"
+
+#: crates/gf75-gtk/src/window.rs
+msgid "Main Menu"
+msgstr "Menu principal"
+
+#: crates/gf75-gtk/src/window.rs
+#, python-brace-format
+msgid "GF75 {version} Is Ava_ilable"
+msgstr "GF75 {version} está d_isponível"
+
+#: crates/gf75-gtk/src/window.rs
+msgid "Check for _Updates"
+msgstr "_Verificar atualizações"
+
+#: crates/gf75-gtk/src/window.rs
+msgid "Checking for updates…"
+msgstr "Verificando atualizações…"
+
+#: crates/gf75-gtk/src/window.rs
+#, python-brace-format
+msgid "You have the latest version ({version})"
+msgstr "Você já tem a versão mais recente ({version})"
+
+#: crates/gf75-gtk/src/window.rs
+msgid "Connect the keyboard by USB cable, in wired mode, to apply"
+msgstr "Conecte o teclado pelo cabo USB, no modo com fio, para aplicar"
+
+#: crates/gf75-gtk/src/window.rs
+msgid "Connected by the 2.4 GHz receiver. Use the USB cable to apply."
+msgstr "Conectado pelo receptor 2.4 GHz. Use o cabo USB para aplicar."
+
+#: crates/gf75-gtk/src/window.rs
+msgid "Connected by Bluetooth. Use the USB cable to apply."
+msgstr "Conectado por Bluetooth. Use o cabo USB para aplicar."
+
+#: crates/gf75-gtk/src/window.rs
+msgid "No access to the keyboard. A system file is missing."
+msgstr "Sem acesso ao teclado. Falta um arquivo do sistema."
+
+#: crates/gf75-gtk/src/window.rs
+msgid "See I_nstructions"
+msgstr "Ver in_struções"
+
+#: crates/gf75-gtk/src/window.rs
+msgid "Tr_y Again"
+msgstr "Tentar no_vamente"
+
+#: crates/gf75-gtk/src/window.rs
+msgid "This keyboard is not a supported F75. Nothing was changed on it."
+msgstr "Este teclado não é um F75 compatível. Nada foi alterado nele."
+
+#: crates/gf75-gtk/src/window.rs
+msgid "Deta_ils"
+msgstr "Detal_hes"
+
+#: crates/gf75-gtk/src/window.rs
+msgid "Revision not tested: limited effects"
+msgstr "Revisão não testada: efeitos limitados"
+
+#: crates/gf75-gtk/resources/color_section.ui
+msgid "Color"
+msgstr "Cor"
+
+#: crates/gf75-gtk/resources/color_section.ui
+msgid "Use System _Color"
+msgstr "_Usar cor do sistema"
+
+#: crates/gf75-gtk/resources/color_section.ui
+msgid "_Other Color"
+msgstr "_Outra cor"
+
+#: crates/gf75-gtk/resources/details_dialog.ui
+msgid "Keyboard Details"
+msgstr "Detalhes do teclado"
+
+#: crates/gf75-gtk/resources/details_dialog.ui
+msgid "Model"
+msgstr "Modelo"
+
+#: crates/gf75-gtk/resources/details_dialog.ui
+msgid "Connection"
+msgstr "Conexão"
+
+#: crates/gf75-gtk/resources/details_dialog.ui
+msgid "USB Revision"
+msgstr "Revisão USB"
+
+#: crates/gf75-gtk/resources/details_dialog.ui
+msgid "Keyboard State"
+msgstr "Estado do teclado"
+
+#: crates/gf75-gtk/resources/details_dialog.ui
+msgid "Can only be changed on the keyboard itself"
+msgstr "Só pode ser mudado no próprio teclado"
+
+#: crates/gf75-gtk/resources/details_dialog.ui
+msgid "System"
+msgstr "Sistema"
+
+#: crates/gf75-gtk/resources/details_dialog.ui
+msgid "Fn + W, Q or E"
+msgstr "Fn + W, Q ou E"
+
+#: crates/gf75-gtk/resources/details_dialog.ui
+msgid "Win Key"
+msgstr "Tecla Win"
+
+#: crates/gf75-gtk/resources/details_dialog.ui
+msgid "Knob Mode"
+msgstr "Modo do knob"
+
+#: crates/gf75-gtk/resources/details_dialog.ui
+msgid "Hold for 3 to 5 s"
+msgstr "Segurar por 3 a 5 s"
+
+#: crates/gf75-gtk/resources/details_dialog.ui
+msgid "_How to Report This Revision"
+msgstr "Como _relatar esta revisão"
+
+#: crates/gf75-gtk/resources/details_dialog.ui
+msgid "Technical Details"
+msgstr "Detalhes técnicos"
+
+#: crates/gf75-gtk/resources/details_dialog.ui
+msgid "Include them when reporting a problem"
+msgstr "Inclua-os ao relatar um problema"
+
+#: crates/gf75-gtk/resources/details_dialog.ui
+msgid "Copy"
+msgstr "Copiar"
+
+#: crates/gf75-gtk/resources/lighting_page.ui
+msgid "Li_ghting"
+msgstr "Ilu_minação"
+
+#: crates/gf75-gtk/resources/lighting_page.ui
+#: crates/gf75-gtk/resources/reaction_page.ui
+msgid "_Effect"
+msgstr "E_feito"
+
+#: crates/gf75-gtk/resources/lighting_page.ui
+msgid "_Brightness"
+msgstr "_Brilho"
+
+#: crates/gf75-gtk/resources/lighting_page.ui
+msgid "Brightness"
+msgstr "Brilho"
+
+#: crates/gf75-gtk/resources/lighting_page.ui
+msgid "_Speed"
+msgstr "Velo_cidade"
+
+#: crates/gf75-gtk/resources/lighting_page.ui
+msgid "Speed"
+msgstr "Velocidade"
+
+#: crates/gf75-gtk/resources/news_dialog.ui
+msgid "What’s New"
+msgstr "Novidades"
+
+#: crates/gf75-gtk/resources/news_dialog.ui
+msgid "_Skip This Version"
+msgstr "I_gnorar esta versão"
+
+#: crates/gf75-gtk/resources/news_dialog.ui
+msgid "Hide the Notice Until a Newer Version"
+msgstr "Esconder o aviso até sair uma versão mais nova"
+
+#: crates/gf75-gtk/resources/preferences_dialog.ui
+#: crates/gf75-gtk/resources/shortcuts_dialog.ui
+#: crates/gf75-gtk/resources/shortcuts_window.ui
+msgid "Preferences"
+msgstr "Preferências"
+
+#: crates/gf75-gtk/resources/preferences_dialog.ui
+msgid "Background"
+msgstr "Segundo plano"
+
+#: crates/gf75-gtk/resources/preferences_dialog.ui
+msgid "_Keep Running in Background"
+msgstr "_Continuar em segundo plano"
+
+#: crates/gf75-gtk/resources/preferences_dialog.ui
+msgid ""
+"Closing the window keeps the system color in sync. To exit, open the app and "
+"choose Quit in the menu."
+msgstr ""
+"Fechar a janela mantém a sincronização com a cor do sistema. Para sair, abra "
+"o app e escolha Encerrar no menu."
+
+#: crates/gf75-gtk/resources/preferences_dialog.ui
+msgid "_Start at Login"
+msgstr "_Iniciar com a sessão"
+
+#: crates/gf75-gtk/resources/preferences_dialog.ui
+msgid "Applies the system color at login, without opening the window"
+msgstr "Aplica a cor do sistema ao entrar, sem abrir a janela"
+
+#: crates/gf75-gtk/resources/preferences_dialog.ui
+msgid "Updates"
+msgstr "Atualizações"
+
+#: crates/gf75-gtk/resources/preferences_dialog.ui
+msgid "_Check Automatically"
+msgstr "_Verificar automaticamente"
+
+#: crates/gf75-gtk/resources/preferences_dialog.ui
+msgid ""
+"Looks for new versions on GitHub once a day. Nothing is downloaded or "
+"installed."
+msgstr ""
+"Procura versões novas no GitHub uma vez por dia. Nada é baixado nem "
+"instalado."
+
+#: crates/gf75-gtk/resources/preferences_dialog.ui
+msgid "_Include Test Versions"
+msgstr "Inc_luir versões de teste"
+
+#: crates/gf75-gtk/resources/preferences_dialog.ui
+msgid "They come out earlier and may have problems"
+msgstr "Elas saem antes e podem ter problemas"
+
+#: crates/gf75-gtk/resources/reaction_page.ui
+msgid "Not Available"
+msgstr "Indisponível"
+
+#: crates/gf75-gtk/resources/reaction_page.ui
+msgid "The audio reaction was not tested on this keyboard’s revision"
+msgstr "A reação ao áudio não foi testada na revisão deste teclado"
+
+#: crates/gf75-gtk/resources/reaction_page.ui
+msgid "Audio Reaction"
+msgstr "Reação ao áudio"
+
+#: crates/gf75-gtk/resources/reaction_page.ui
+msgid ""
+"The keys light up with the computer’s sound. Works only over the USB cable, "
+"and nothing is written to the keyboard: when the reaction stops or the app "
+"closes, it returns to its own effect."
+msgstr ""
+"As teclas acendem com o som do computador. Funciona só pelo cabo USB, e nada "
+"é gravado no teclado: quando a reação para ou o app fecha, ele volta ao "
+"efeito dele."
+
+#: crates/gf75-gtk/resources/reaction_page.ui
+msgid "Reac_t to Audio"
+msgstr "Rea_gir ao áudio"
+
+#: crates/gf75-gtk/resources/reaction_page.ui
+msgid "Off"
+msgstr "Desligado"
+
+#: crates/gf75-gtk/resources/reaction_page.ui
+msgid "Always"
+msgstr "Sempre"
+
+#: crates/gf75-gtk/resources/reaction_page.ui
+msgid "While media plays"
+msgstr "Com mídia tocando"
+
+#: crates/gf75-gtk/resources/reaction_page.ui
+msgid "Silence Before Sto_pping"
+msgstr "Si_lêncio para parar"
+
+#: crates/gf75-gtk/resources/reaction_page.ui
+msgid "Seconds without sound before the keyboard returns to its effect"
+msgstr "Segundos sem som até o teclado voltar ao efeito dele"
+
+#: crates/gf75-gtk/resources/reaction_page.ui
+msgid "Microphone Icon"
+msgstr "Ícone de microfone"
+
+#: crates/gf75-gtk/resources/reaction_page.ui
+msgid ""
+"The system may show it while the sound is read. The microphone is not used."
+msgstr ""
+"O sistema pode mostrá-lo enquanto o som é lido. O microfone não é usado."
+
+#: crates/gf75-gtk/resources/reaction_page.ui
+msgid "Se_veral Colors"
+msgstr "Várias cor_es"
+
+#: crates/gf75-gtk/resources/reaction_page.ui
+msgid "From the left to the right of the keyboard"
+msgstr "Da esquerda para a direita do teclado"
+
+#: crates/gf75-gtk/resources/reaction_page.ui
+msgid "Add Colo_r"
+msgstr "_Adicionar cor"
+
+#: crates/gf75-gtk/resources/shortcuts_dialog.ui
+#: crates/gf75-gtk/resources/shortcuts_window.ui
+msgid "General"
+msgstr "Geral"
+
+#: crates/gf75-gtk/resources/shortcuts_dialog.ui
+#: crates/gf75-gtk/resources/shortcuts_window.ui
+msgid "Apply Changes"
+msgstr "Aplicar ajustes"
+
+#: crates/gf75-gtk/resources/shortcuts_dialog.ui
+#: crates/gf75-gtk/resources/shortcuts_window.ui
+msgid "Keyboard Shortcuts"
+msgstr "Atalhos de teclado"
+
+#: crates/gf75-gtk/resources/shortcuts_dialog.ui
+#: crates/gf75-gtk/resources/shortcuts_window.ui
+msgid "Close Window"
+msgstr "Fechar janela"
+
+#: crates/gf75-gtk/resources/shortcuts_dialog.ui
+#: crates/gf75-gtk/resources/shortcuts_window.ui
+msgid "Quit"
+msgstr "Encerrar"
+
+#: crates/gf75-gtk/resources/window.ui
+msgid "Restore Keyboard State"
+msgstr "Voltar ao que está no teclado"
+
+#: crates/gf75-gtk/resources/window.ui
+msgid "_Apply"
+msgstr "A_plicar"
+
+#: crates/gf75-gtk/resources/window.ui
+msgid "Your last choice is ready to apply"
+msgstr "Última escolha pronta para aplicar"
+
+#: crates/gf75-gtk/resources/window.ui
+msgid "_Keep Current"
+msgstr "Man_ter atual"
+
+#: crates/gf75-gtk/resources/window.ui
+msgid "The audio reaction is controlling the LEDs"
+msgstr "A reação ao áudio está controlando os LEDs"
+
+#: crates/gf75-gtk/resources/window.ui
+msgid "See _What’s New"
+msgstr "Ver _novidades"
+
+#: crates/gf75-gtk/resources/window.ui
+msgid "_Lighting"
+msgstr "_Iluminação"
+
+#: crates/gf75-gtk/resources/window.ui
+msgid "A_udio Reaction"
+msgstr "_Reação ao áudio"
+
+#: crates/gf75-gtk/resources/window.ui
+msgid "Keyboard _Details"
+msgstr "_Detalhes do teclado"
+
+#: crates/gf75-gtk/resources/window.ui
+msgid "_Preferences"
+msgstr "_Preferências"
+
+#: crates/gf75-gtk/resources/window.ui
+msgid "_Keyboard Shortcuts"
+msgstr "A_talhos de teclado"
+
+#: crates/gf75-gtk/resources/window.ui
+msgid "_About GF75"
+msgstr "_Sobre o GF75"
+
+#: data/br.dev.vinicgobbi.gf75.desktop
+msgid "Keyboard Lighting"
+msgstr "Iluminação do Teclado"
+
+#: data/br.dev.vinicgobbi.gf75.desktop
+msgid "Control the RGB lighting of the Aula F75 keyboard"
+msgstr "Controle a iluminação RGB do teclado Aula F75"
+
+#: data/br.dev.vinicgobbi.gf75.desktop
+msgid "keyboard;RGB;LED;light;accent;Epomaker;Aula;F75;"
+msgstr "teclado;RGB;LED;luz;iluminação;cor;destaque;Epomaker;Aula;F75;"
+
+#: data/br.dev.vinicgobbi.gf75.metainfo.xml
+msgid "Control the lighting of the Aula F75 keyboard"
+msgstr "Controle a iluminação do teclado Aula F75"
+
+#: data/br.dev.vinicgobbi.gf75.metainfo.xml
+msgid ""
+"GF75 controls the RGB lighting of the Epomaker x Aula F75 keyboard and can "
+"keep it in sync with the accent color of your desktop."
+msgstr ""
+"O GF75 controla a iluminação RGB do teclado Epomaker x Aula F75 e pode mantê-"
+"la igual à cor de destaque do sistema."
+
+#: data/br.dev.vinicgobbi.gf75.metainfo.xml
+msgid ""
+"A preview of the keyboard that shows changes before they are applied, even "
+"with the keyboard disconnected"
+msgstr ""
+"Prévia do teclado, que mostra os ajustes antes de aplicá-los, mesmo com o "
+"teclado desconectado"
+
+#: data/br.dev.vinicgobbi.gf75.metainfo.xml
+msgid "Preset colors and a free color picker"
+msgstr "Cores predefinidas e escolha livre de cor"
+
+#: data/br.dev.vinicgobbi.gf75.metainfo.xml
+msgid "Fourteen of the keyboard’s own effects, with brightness and speed"
+msgstr "Quatorze efeitos do próprio teclado, com brilho e velocidade"
+
+#: data/br.dev.vinicgobbi.gf75.metainfo.xml
+msgid "Automatic sync with the accent color, even with the window closed"
+msgstr ""
+"Sincronização automática com a cor de destaque, mesmo com a janela fechada"
+
+#: data/br.dev.vinicgobbi.gf75.metainfo.xml
+msgid ""
+"Six effects that react to the computer’s sound, always or only while media "
+"is playing"
+msgstr ""
+"Seis efeitos que reagem ao som do computador, sempre ou só com mídia tocando"
+
+#: data/br.dev.vinicgobbi.gf75.metainfo.xml
+msgid ""
+"Lighting can only be changed over the USB cable. The 2.4 GHz receiver and "
+"Bluetooth are detected, but not controlled."
+msgstr ""
+"A iluminação só pode ser alterada pelo cabo USB. O receptor 2.4 GHz e o "
+"Bluetooth são detectados, mas não controlados."
+
+#: data/br.dev.vinicgobbi.gf75.metainfo.xml
+msgid ""
+"Access to the keyboard requires a udev rule, which the Flatpak version "
+"cannot install. See the project page for instructions."
+msgstr ""
+"O acesso ao teclado exige uma regra udev, que a versão Flatpak não consegue "
+"instalar. Veja as instruções na página do projeto."
+
+#: data/br.dev.vinicgobbi.gf75.metainfo.xml
+msgid "This is an independent project, not affiliated with Epomaker or Aula."
+msgstr "Projeto independente, sem vínculo com Epomaker ou Aula."
+
+#: data/br.dev.vinicgobbi.gf75.metainfo.xml
+msgid "Keyboard preview with effect, color, brightness and speed"
+msgstr "Prévia do teclado com efeito, cor, brilho e velocidade"
+
+#: data/br.dev.vinicgobbi.gf75.metainfo.xml
+msgid "Pending changes, ready to apply or discard"
+msgstr "Ajustes pendentes, prontos para aplicar ou descartar"
+
+#: data/br.dev.vinicgobbi.gf75.metainfo.xml
+msgid "Keys reacting to the sound with the Spectrum effect"
+msgstr "Teclas reagindo ao som com o efeito Espectro"
+
+#: data/br.dev.vinicgobbi.gf75.metainfo.xml
+msgid "Light style"
+msgstr "Tema claro"
+
+#: data/br.dev.vinicgobbi.gf75.metainfo.xml
+msgid "Background, startup and update options"
+msgstr "Opções de segundo plano, início automático e atualizações"
+
+#: data/br.dev.vinicgobbi.gf75.metainfo.xml
+msgid ""
+"Checks for new versions once a day and shows what changed in each one, "
+"without downloading or installing anything"
+msgstr ""
+"Verifica uma vez por dia se há versões novas e mostra o que mudou em cada "
+"uma, sem baixar nem instalar nada"
+
+#: data/br.dev.vinicgobbi.gf75.metainfo.xml
+msgid ""
+"Explains why the system color is unavailable, and follows it as soon as the "
+"desktop provides one"
+msgstr ""
+"Explica por que a cor do sistema está indisponível e passa a segui-la assim "
+"que o ambiente a fornece"

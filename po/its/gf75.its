@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- O que traduzir no metainfo e nos templates. Próprio, para não depender das
+     regras do AppStream e do GTK, que ficam em pacotes de desenvolvimento. -->
+<its:rules xmlns:its="http://www.w3.org/2005/11/its" version="2.0">
+  <its:translateRule selector="/component | /interface" translate="no"/>
+  <its:translateRule
+    selector="/component/summary |
+              /component/description |
+              /component/screenshots/screenshot/caption |
+              /component/releases/release/description"
+    translate="yes"/>
+  <its:translateRule selector="/interface//*[@translatable = 'yes']" translate="yes"/>
+</its:rules>
