@@ -233,7 +233,7 @@ modo com fio. Confira se ele aparece em `lsusb` como `258a:010c`.
 
 **"Este teclado não é um F75 compatível":** o teclado no cabo usa o mesmo identificador
 do F75, mas tem outros dados. O app não altera nada nele. O motivo aparece em **Detalhes
-do teclado**, no menu.
+do teclado**, no menu, com um botão para copiar.
 
 **Sem acesso ao teclado:** instale a [regra udev](#acesso-ao-teclado) e reconecte o
 cabo. Se continuar, confira se o arquivo está em `/usr/lib/udev/rules.d/` ou em
@@ -243,7 +243,7 @@ cabo. Se continuar, confira se o arquivo está em `/usr/lib/udev/rules.d/` ou em
 
 | Motivo | O que fazer |
 |---|---|
-| O portal do sistema não está disponível | Instale o `xdg-desktop-portal` e o backend do seu ambiente, e reinicie a sessão |
+| Falta um componente do sistema | Instale o `xdg-desktop-portal` e o backend do seu ambiente, e reinicie a sessão |
 | Seu ambiente não fornece uma cor de destaque | Veja os [ambientes com suporte](#cor-do-sistema) |
 | Nenhuma cor de destaque definida | Escolha uma cor ou um tema com cor de destaque nas configurações do sistema |
 
@@ -264,8 +264,10 @@ idiomas. Para testar o outro, encerre o app e execute `LANGUAGE=pt_BR gf75` ou
 `LANGUAGE=en gf75`.
 
 **Outro problema:** abra uma [issue](https://github.com/vinicgobbi/gf75/issues) com a
-versão do app, a distribuição e a mensagem mostrada. Para ver mais detalhes, feche o app
-com **Encerrar** e execute `G_MESSAGES_DEBUG=gf75 gf75` em um terminal.
+versão do app, a distribuição e a mensagem mostrada. Em uma falha do teclado, inclua os
+**Detalhes técnicos**, que podem ser copiados em **Detalhes do teclado**, no menu. Para ver
+mais detalhes, feche o app com **Encerrar** e execute `G_MESSAGES_DEBUG=gf75 gf75` em um
+terminal.
 
 ## Se algo der errado
 
