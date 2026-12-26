@@ -201,3 +201,6 @@ msgstr "Ver novidades"
 
 msgid "About GF75"
 msgstr "Sobre o GF75"
+
+msgid "Background"
+msgstr "Segundo plano"

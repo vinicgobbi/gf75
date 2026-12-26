@@ -10,6 +10,7 @@
       <object class="AdwPreferencesPage">
         <child>
           <object class="AdwPreferencesGroup" id="background_group">
+            <property name="title" translatable="yes">Background</property>
             <child>
               <object class="AdwSwitchRow" id="background_row">
                 <property name="title" translatable="yes">Keep Running in Background</property>
