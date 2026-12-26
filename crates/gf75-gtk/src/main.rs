@@ -9,8 +9,10 @@ mod lighting_page;
 mod news_dialog;
 mod preferences_dialog;
 mod reaction_page;
+mod resources;
 mod session;
 mod settings;
+mod shortcuts_dialog;
 mod update;
 mod window;
 mod worker;
@@ -23,6 +25,7 @@ use crate::i18n::tr;
 const APP_ID: &str = "br.dev.vinicgobbi.gf75";
 
 fn main() -> glib::ExitCode {
+    resources::register();
     let app = adw::Application::builder()
         .application_id(APP_ID)
         .flags(gio::ApplicationFlags::HANDLES_COMMAND_LINE)

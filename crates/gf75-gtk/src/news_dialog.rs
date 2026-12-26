@@ -3,74 +3,86 @@
 //! Janela com as versões novas e as notas de cada uma.
 
 use adw::prelude::*;
+use adw::subclass::prelude::*;
 use gf75_core::{Block, Channel, Release, Span, Updates, Version};
 use gtk::glib;
 
 use crate::i18n::{is_portuguese, tr};
 
-/// `ignore` recebe a versão mais nova quando o usuário não quer mais o aviso dela.
-pub fn news_dialog(
-    updates: &Updates,
-    installed: &Version,
-    channel: Channel,
-    ignore: impl Fn(&Version) + 'static,
-) -> adw::Dialog {
-    let content = gtk::Box::builder()
-        .orientation(gtk::Orientation::Vertical)
-        .spacing(24)
-        .margin_top(12)
-        .margin_bottom(24)
-        .margin_start(12)
-        .margin_end(12)
-        .build();
-    content.append(&introduction(installed, channel));
-    for release in &updates.releases {
-        content.append(&section(release));
+mod imp {
+    use super::*;
+
+    #[derive(Default, gtk::CompositeTemplate)]
+    #[template(resource = "/br/dev/vinicgobbi/gf75/news_dialog.ui")]
+    pub struct NewsDialog {
+        #[template_child]
+        pub content_box: TemplateChild<gtk::Box>,
+        #[template_child]
+        pub introduction_label: TemplateChild<gtk::Label>,
+        #[template_child]
+        pub skip_button: TemplateChild<gtk::Button>,
     }
 
-    let header = adw::HeaderBar::new();
-    let view = adw::ToolbarView::new();
-    view.add_top_bar(&header);
-    view.set_content(Some(
-        &gtk::ScrolledWindow::builder()
-            .hscrollbar_policy(gtk::PolicyType::Never)
-            .propagate_natural_height(true)
-            .child(&adw::Clamp::builder().child(&content).build())
-            .build(),
-    ));
-    let dialog = adw::Dialog::builder()
-        .title(tr("What’s New", "Novidades"))
-        .content_width(480)
-        .content_height(600)
-        .child(&view)
-        .build();
+    #[glib::object_subclass]
+    impl ObjectSubclass for NewsDialog {
+        const NAME: &'static str = "Gf75NewsDialog";
+        type Type = super::NewsDialog;
+        type ParentType = adw::Dialog;
 
-    // Já ignorada, não há o que oferecer.
-    if let Some(latest) = updates.latest().filter(|_| updates.notify).cloned() {
-        let skip = gtk::Button::builder()
-            .label(tr("Skip This Version", "Ignorar esta versão"))
-            .tooltip_text(tr(
-                "The notice only comes back for a newer version",
-                "O aviso só volta com uma versão mais nova",
-            ))
-            .halign(gtk::Align::Center)
-            .margin_top(6)
-            .margin_bottom(6)
-            .build();
-        let weak = dialog.downgrade();
-        skip.connect_clicked(move |_| {
-            ignore(&latest);
-            if let Some(dialog) = weak.upgrade() {
-                dialog.close();
-            }
-        });
-        view.add_bottom_bar(&skip);
+        fn class_init(klass: &mut Self::Class) {
+            klass.bind_template();
+        }
+
+        fn instance_init(object: &glib::subclass::InitializingObject<Self>) {
+            object.init_template();
+        }
     }
-    dialog
+
+    impl ObjectImpl for NewsDialog {}
+    impl WidgetImpl for NewsDialog {}
+    impl AdwDialogImpl for NewsDialog {}
+}
+
+glib::wrapper! {
+    pub struct NewsDialog(ObjectSubclass<imp::NewsDialog>)
+        @extends adw::Dialog, gtk::Widget,
+        @implements gtk::Accessible, gtk::Buildable, gtk::ConstraintTarget, gtk::ShortcutManager;
+}
+
+impl NewsDialog {
+    /// `ignore` recebe a versão mais nova quando o usuário não quer mais o aviso dela.
+    pub fn new(
+        updates: &Updates,
+        installed: &Version,
+        channel: Channel,
+        ignore: impl Fn(&Version) + 'static,
+    ) -> Self {
+        let dialog: Self = glib::Object::new();
+        let imp = dialog.imp();
+        imp.introduction_label
+            .set_label(&introduction(installed, channel));
+        for release in &updates.releases {
+            imp.content_box.append(&section(release));
+        }
+
+        // Já ignorada, não há o que oferecer.
+        let latest = updates.latest().filter(|_| updates.notify).cloned();
+        imp.skip_button.set_visible(latest.is_some());
+        if let Some(latest) = latest {
+            let weak = dialog.downgrade();
+            imp.skip_button.connect_clicked(move |_| {
+                ignore(&latest);
+                if let Some(dialog) = weak.upgrade() {
+                    dialog.close();
+                }
+            });
+        }
+        dialog
+    }
 }
 
 /// Versão instalada e como atualizar.
-fn introduction(installed: &Version, channel: Channel) -> gtk::Label {
+fn introduction(installed: &Version, channel: Channel) -> String {
     let how = match channel {
         Channel::Release => tr(
             "To update, download the new .deb or .rpm package from the release page and install it.",
@@ -88,9 +100,7 @@ fn introduction(installed: &Version, channel: Channel) -> gtk::Label {
     if !is_portuguese() {
         text.push_str(" The notes below are in Portuguese.");
     }
-    let label = paragraph(&glib::markup_escape_text(&text));
-    label.add_css_class("dim-label");
-    label
+    text
 }
 
 fn section(release: &Release) -> gtk::Box {
@@ -220,32 +230,8 @@ fn markup(text: &[Span]) -> String {
         .collect()
 }
 
-/// Destaques da versão instalada, para a janela Sobre. Vêm do metainfo, que é
-/// escrito por `packaging/metainfo_release.py`.
-pub fn highlights(version: &str) -> Option<String> {
-    let metainfo = include_str!("../../../data/br.dev.vinicgobbi.gf75.metainfo.xml");
-    read_highlights(metainfo, version, is_portuguese())
-}
-
-fn read_highlights(metainfo: &str, version: &str, portuguese: bool) -> Option<String> {
-    let start = format!("<release version=\"{}\"", version.replace('-', "~"));
-    let (_, release) = metainfo.split_once(&start)?;
-    let (release, _) = release.split_once("</release>")?;
-    let tag = if portuguese {
-        "<li xml:lang=\"pt_BR\">"
-    } else {
-        "<li>"
-    };
-    let items: String = release
-        .lines()
-        .filter_map(|line| line.trim().strip_prefix(tag))
-        .map(|item| format!("<li>{item}"))
-        .collect();
-    (!items.is_empty()).then(|| format!("<ul>{items}</ul>"))
-}
-
 #[cfg(test)]
-pub mod tests {
+mod tests {
     use super::*;
 
     #[test]
@@ -274,38 +260,5 @@ pub mod tests {
             "<b><i>a&lt;b</i></b><tt> &amp; </tt>\
              <a href=\"https://a.b/?c=1&amp;d=&quot;\">ver</a>"
         );
-    }
-
-    #[test]
-    fn le_os_destaques_da_versao() {
-        let metainfo = r#"
-            <release version="0.7.0" date="2026-12-25">
-              <description>
-                <ul>
-                  <li>One &amp; two</li>
-                  <li xml:lang="pt_BR">Um &amp; dois</li>
-                </ul>
-              </description>
-            </release>
-            <release version="0.7.0~beta.1" date="2026-12-25" type="development">
-                  <li>Beta</li>
-            </release>
-            <release version="0.6.0" date="2026-12-23">
-            </release>"#;
-        let read = |version, portuguese| read_highlights(metainfo, version, portuguese);
-        assert_eq!(
-            read("0.7.0", false).as_deref(),
-            Some("<ul><li>One &amp; two</li></ul>")
-        );
-        assert_eq!(
-            read("0.7.0", true).as_deref(),
-            Some("<ul><li>Um &amp; dois</li></ul>")
-        );
-        assert_eq!(
-            read("0.7.0-beta.1", false).as_deref(),
-            Some("<ul><li>Beta</li></ul>")
-        );
-        assert_eq!(read("0.6.0", false), None);
-        assert_eq!(read("9.9.9", false), None);
     }
 }

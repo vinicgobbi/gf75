@@ -6,113 +6,105 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use adw::prelude::*;
+use adw::subclass::prelude::*;
 use gtk::glib;
 
-use crate::i18n::tr;
 use crate::session::{self, Request};
 use crate::settings::Preferences;
 use crate::update;
 
-pub fn preferences_dialog(preferences: &Preferences) -> adw::PreferencesDialog {
-    let dialog = build(preferences).0;
-    if update::channel().checks_updates() {
-        add_updates(&dialog, preferences);
+mod imp {
+    use super::*;
+
+    #[derive(Default, gtk::CompositeTemplate)]
+    #[template(resource = "/br/dev/vinicgobbi/gf75/preferences_dialog.ui")]
+    pub struct PreferencesDialog {
+        #[template_child]
+        pub background_group: TemplateChild<adw::PreferencesGroup>,
+        #[template_child]
+        pub background_row: TemplateChild<adw::SwitchRow>,
+        #[template_child]
+        pub autostart_row: TemplateChild<adw::SwitchRow>,
+        #[template_child]
+        pub updates_group: TemplateChild<adw::PreferencesGroup>,
+        #[template_child]
+        pub check_updates_row: TemplateChild<adw::SwitchRow>,
+        #[template_child]
+        pub prereleases_row: TemplateChild<adw::SwitchRow>,
     }
-    dialog
+
+    #[glib::object_subclass]
+    impl ObjectSubclass for PreferencesDialog {
+        const NAME: &'static str = "Gf75PreferencesDialog";
+        type Type = super::PreferencesDialog;
+        type ParentType = adw::PreferencesDialog;
+
+        fn class_init(klass: &mut Self::Class) {
+            klass.bind_template();
+        }
+
+        fn instance_init(object: &glib::subclass::InitializingObject<Self>) {
+            object.init_template();
+        }
+    }
+
+    impl ObjectImpl for PreferencesDialog {}
+    impl WidgetImpl for PreferencesDialog {}
+    impl AdwDialogImpl for PreferencesDialog {}
+    impl PreferencesDialogImpl for PreferencesDialog {}
 }
 
-/// Opções da verificação de atualizações, na mesma página das outras.
-fn add_updates(dialog: &adw::PreferencesDialog, preferences: &Preferences) -> [adw::SwitchRow; 2] {
-    let automatic = adw::SwitchRow::builder()
-        .title(tr("Check Automatically", "Verificar automaticamente"))
-        .subtitle(tr(
-            "Looks for new versions on GitHub once a day. Nothing is downloaded or installed.",
-            "Procura versões novas no GitHub uma vez por dia. Nada é baixado nem instalado.",
-        ))
-        .active(preferences.check_updates())
-        .build();
-    let prereleases = adw::SwitchRow::builder()
-        .title(tr("Include Test Versions", "Incluir versões de teste"))
-        .subtitle(tr(
-            "They come out earlier and may have problems.",
-            "Elas saem antes e podem ter problemas.",
-        ))
-        .active(preferences.prereleases())
-        .build();
-    let saved = preferences.clone();
-    automatic.connect_active_notify(move |row| saved.set_check_updates(row.is_active()));
-    let saved = preferences.clone();
-    prereleases.connect_active_notify(move |row| saved.set_prereleases(row.is_active()));
-
-    let group = adw::PreferencesGroup::builder()
-        .title(tr("Updates", "Atualizações"))
-        .sensitive(preferences.is_available())
-        .build();
-    group.add(&automatic);
-    group.add(&prereleases);
-    if let Some(page) = dialog.visible_page() {
-        page.add(&group);
-    }
-    [automatic, prereleases]
+glib::wrapper! {
+    pub struct PreferencesDialog(ObjectSubclass<imp::PreferencesDialog>)
+        @extends adw::PreferencesDialog, adw::Dialog, gtk::Widget,
+        @implements gtk::Accessible, gtk::Buildable, gtk::ConstraintTarget, gtk::ShortcutManager;
 }
 
-/// A janela e as chaves de segundo plano e início automático.
-fn build(preferences: &Preferences) -> (adw::PreferencesDialog, [adw::SwitchRow; 2]) {
-    let background = adw::SwitchRow::builder()
-        .title(tr(
-            "Keep Running in Background",
-            "Continuar em segundo plano",
-        ))
-        .subtitle(tr(
-            "Closing the window keeps the system color in sync. \
-                 To exit, open the app and choose Quit in the menu.",
-            "Fechar a janela mantém a sincronização com a cor do sistema. \
-                 Para sair, abra o app e escolha Encerrar no menu.",
-        ))
-        .active(preferences.background())
-        .build();
-    let autostart = adw::SwitchRow::builder()
-        .title(tr("Start at Login", "Iniciar com a sessão"))
-        .subtitle(tr(
-            "Applies the system color at login, without opening the window.",
-            "Aplica a cor do sistema ao entrar, sem abrir a janela.",
-        ))
-        .active(session::autostart_enabled(preferences))
-        .build();
+impl PreferencesDialog {
+    pub fn new(preferences: &Preferences) -> Self {
+        let dialog: Self = glib::Object::new();
+        let imp = dialog.imp();
+        let available = preferences.is_available();
+        imp.background_group.set_sensitive(available);
+        imp.background_row.set_active(preferences.background());
+        imp.autostart_row
+            .set_active(session::autostart_enabled(preferences));
+        connect(
+            &imp.background_row,
+            &dialog,
+            preferences,
+            // Desligar não depende de autorização.
+            |on| on.then_some(Request::Background),
+            Preferences::set_background,
+        );
+        connect(
+            &imp.autostart_row,
+            &dialog,
+            preferences,
+            |on| Some(Request::Autostart(on)),
+            Preferences::set_autostart,
+        );
 
-    let group = adw::PreferencesGroup::new();
-    group.add(&background);
-    group.add(&autostart);
-    group.set_sensitive(preferences.is_available());
-    let page = adw::PreferencesPage::new();
-    page.add(&group);
-    let dialog = adw::PreferencesDialog::builder()
-        .title(tr("Preferences", "Preferências"))
-        .build();
-    dialog.add(&page);
-
-    connect(
-        &background,
-        &dialog,
-        preferences,
-        // Desligar não depende de autorização.
-        |on| on.then_some(Request::Background),
-        Preferences::set_background,
-    );
-    connect(
-        &autostart,
-        &dialog,
-        preferences,
-        |on| Some(Request::Autostart(on)),
-        Preferences::set_autostart,
-    );
-    (dialog, [background, autostart])
+        imp.updates_group
+            .set_visible(update::channel().checks_updates());
+        imp.updates_group.set_sensitive(available);
+        imp.check_updates_row
+            .set_active(preferences.check_updates());
+        imp.prereleases_row.set_active(preferences.prereleases());
+        let saved = preferences.clone();
+        imp.check_updates_row
+            .connect_active_notify(move |row| saved.set_check_updates(row.is_active()));
+        let saved = preferences.clone();
+        imp.prereleases_row
+            .connect_active_notify(move |row| saved.set_prereleases(row.is_active()));
+        dialog
+    }
 }
 
 /// Só guarda a escolha se o sistema aceitar. Senão, desfaz e explica.
 fn connect(
     row: &adw::SwitchRow,
-    dialog: &adw::PreferencesDialog,
+    dialog: &PreferencesDialog,
     preferences: &Preferences,
     request: fn(bool) -> Option<Request>,
     save: fn(&Preferences, bool),
@@ -159,7 +151,8 @@ pub mod tests {
     pub fn check_dialog(wait: impl Fn()) {
         let (preferences, _) = crate::settings::tests::in_memory();
         for on in [true, false] {
-            let (_dialog, [row, _]) = build(&preferences);
+            let dialog = PreferencesDialog::new(&preferences);
+            let row = &dialog.imp().background_row;
             assert_eq!(row.is_active(), !on);
             row.set_active(on);
             wait();
@@ -167,16 +160,26 @@ pub mod tests {
             assert!(row.is_sensitive());
         }
 
-        let (dialog, _) = build(&preferences);
-        let [automatic, prereleases] = add_updates(&dialog, &preferences);
+        let dialog = PreferencesDialog::new(&preferences);
+        let (automatic, prereleases) = (
+            &dialog.imp().check_updates_row,
+            &dialog.imp().prereleases_row,
+        );
         assert!(automatic.is_active() && !prereleases.is_active());
-        assert!(automatic.root().is_some() || automatic.parent().is_some());
         automatic.set_active(false);
         prereleases.set_active(true);
         assert!(!preferences.check_updates() && preferences.prereleases());
 
         // Sem onde guardar, as opções ficam desativadas.
-        let (_dialog, rows) = build(&Preferences::default());
-        assert!(rows.iter().all(|row| !row.is_sensitive()));
+        let dialog = PreferencesDialog::new(&Preferences::default());
+        let imp = dialog.imp();
+        for row in [
+            &imp.background_row,
+            &imp.autostart_row,
+            &imp.check_updates_row,
+            &imp.prereleases_row,
+        ] {
+            assert!(!row.is_sensitive());
+        }
     }
 }

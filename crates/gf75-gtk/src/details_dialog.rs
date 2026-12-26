@@ -3,10 +3,11 @@
 //! Janela com o teclado reconhecido, a revisão dele e o que está limitado.
 
 use std::cell::RefCell;
-use std::rc::Rc;
 
 use adw::prelude::*;
+use adw::subclass::prelude::*;
 use gf75_core::{Error, KnobMode, Revision, States, System};
+use gtk::glib;
 
 use crate::i18n::{describe, describe_mismatch, tr};
 use crate::update;
@@ -181,179 +182,104 @@ fn report(technical: &str, revision: Option<&Revision>) -> String {
     lines.join("\n")
 }
 
-pub struct DetailsDialog {
-    pub dialog: adw::PreferencesDialog,
-    model: adw::ActionRow,
-    connection: adw::ActionRow,
-    revision: adw::ActionRow,
-    states: adw::PreferencesGroup,
-    pub system: adw::ActionRow,
-    win: adw::ActionRow,
-    knob: adw::ActionRow,
-    pub refresh: gtk::Button,
-    notice: adw::PreferencesGroup,
-    text: gtk::Label,
-    link: adw::PreferencesGroup,
-    technical: adw::PreferencesGroup,
-    technical_text: gtk::Label,
-    /// Texto do botão de copiar.
-    report: Rc<RefCell<String>>,
-    reset: adw::PreferencesGroup,
-}
+mod imp {
+    use super::*;
 
-impl DetailsDialog {
-    pub fn new() -> Self {
-        let row = |title| {
-            adw::ActionRow::builder()
-                .title(title)
-                .use_markup(false)
-                .subtitle_selectable(true)
-                .css_classes(["property"])
-                .build()
-        };
-        let model = row(tr("Model", "Modelo"));
-        let connection = row(tr("Connection", "Conexão"));
-        let revision = row(tr("USB Revision", "Revisão USB"));
-        let keyboard = adw::PreferencesGroup::new();
-        keyboard.add(&model);
-        keyboard.add(&connection);
-        keyboard.add(&revision);
+    #[derive(Default, gtk::CompositeTemplate)]
+    #[template(resource = "/br/dev/vinicgobbi/gf75/details_dialog.ui")]
+    pub struct DetailsDialog {
+        #[template_child]
+        pub model_row: TemplateChild<adw::ActionRow>,
+        #[template_child]
+        pub connection_row: TemplateChild<adw::ActionRow>,
+        #[template_child]
+        pub revision_row: TemplateChild<adw::ActionRow>,
+        #[template_child]
+        pub states_group: TemplateChild<adw::PreferencesGroup>,
+        #[template_child]
+        pub system_row: TemplateChild<adw::ActionRow>,
+        #[template_child]
+        pub win_row: TemplateChild<adw::ActionRow>,
+        #[template_child]
+        pub knob_row: TemplateChild<adw::ActionRow>,
+        #[template_child]
+        pub refresh_button: TemplateChild<gtk::Button>,
+        #[template_child]
+        pub notice_group: TemplateChild<adw::PreferencesGroup>,
+        #[template_child]
+        pub notice_label: TemplateChild<gtk::Label>,
+        #[template_child]
+        pub report_group: TemplateChild<adw::PreferencesGroup>,
+        #[template_child]
+        pub technical_group: TemplateChild<adw::PreferencesGroup>,
+        #[template_child]
+        pub technical_label: TemplateChild<gtk::Label>,
+        #[template_child]
+        pub reset_group: TemplateChild<adw::PreferencesGroup>,
+        /// Texto do botão de copiar.
+        pub report: RefCell<String>,
+    }
 
-        let state = |title, shortcut| {
-            let row = row(title);
-            let hint = gtk::Label::builder()
-                .label(shortcut)
-                .css_classes(["dim-label", "caption"])
-                .build();
-            row.add_suffix(&hint);
-            row
-        };
-        let system = state(
-            tr("System", "Sistema"),
-            tr("Fn + W, Q or E", "Fn + W, Q ou E"),
-        );
-        let win = state(tr("Win Key", "Tecla Win"), "Fn + Win");
-        let knob = state(
-            tr("Knob Mode", "Modo do knob"),
-            tr("Hold for 3 to 5 s", "Segurar por 3 a 5 s"),
-        );
-        let refresh = gtk::Button::builder()
-            .icon_name("view-refresh-symbolic")
-            .valign(gtk::Align::Center)
-            .css_classes(["flat"])
-            .build();
-        // Com `action_name`, o GTK reativaria o botão durante a reação ao áudio.
-        refresh.connect_clicked(|button| {
-            let _ = button.activate_action("win.refresh", None);
-        });
-        let states = adw::PreferencesGroup::builder()
-            .title(tr("Keyboard State", "Estado do teclado"))
-            .description(tr(
-                "Can only be changed on the keyboard itself",
-                "Só pode ser mudado no próprio teclado",
-            ))
-            .header_suffix(&refresh)
-            .build();
-        states.add(&system);
-        states.add(&win);
-        states.add(&knob);
+    #[glib::object_subclass]
+    impl ObjectSubclass for DetailsDialog {
+        const NAME: &'static str = "Gf75DetailsDialog";
+        type Type = super::DetailsDialog;
+        type ParentType = adw::PreferencesDialog;
 
-        // Um rótulo, e não a descrição do grupo, que interpretaria marcação no
-        // nome informado pelo teclado.
-        let text = gtk::Label::builder()
-            .wrap(true)
-            .xalign(0.0)
-            .selectable(true)
-            .build();
-        let report = adw::ActionRow::builder()
-            .title(tr(
-                "How to Report This Revision",
-                "Como relatar esta revisão",
-            ))
-            .activatable(true)
-            .action_name("win.report-revision")
-            .build();
-        report.add_suffix(&gtk::Image::from_icon_name("adw-external-link-symbolic"));
-        let notice = adw::PreferencesGroup::new();
-        notice.add(&text);
-        // Em outro grupo, porque as linhas ficariam acima do texto.
-        let link = adw::PreferencesGroup::new();
-        link.add(&report);
+        fn class_init(klass: &mut Self::Class) {
+            klass.bind_template();
+            klass.bind_template_callbacks();
+        }
 
-        let technical_text = gtk::Label::builder()
-            .wrap(true)
-            .wrap_mode(gtk::pango::WrapMode::WordChar)
-            .xalign(0.0)
-            .selectable(true)
-            .build();
-        let copy = gtk::Button::builder()
-            .icon_name("edit-copy-symbolic")
-            .tooltip_text(tr("Copy", "Copiar"))
-            .valign(gtk::Align::Center)
-            .css_classes(["flat"])
-            .build();
-        let technical = adw::PreferencesGroup::builder()
-            .title(tr("Technical Details", "Detalhes técnicos"))
-            .description(tr(
-                "Include them when reporting a problem",
-                "Inclua-os ao relatar um problema",
-            ))
-            .header_suffix(&copy)
-            .build();
-        technical.add(&technical_text);
-        let report_text = Rc::new(RefCell::new(String::new()));
-
-        let page = adw::PreferencesPage::new();
-        page.add(&keyboard);
-        page.add(&states);
-        page.add(&notice);
-        page.add(&link);
-        page.add(&technical);
-        let reset = adw::PreferencesGroup::builder()
-            .description(reset_hint())
-            .build();
-        page.add(&reset);
-        let dialog = adw::PreferencesDialog::builder()
-            .title(tr("Keyboard Details", "Detalhes do teclado"))
-            .build();
-        dialog.add(&page);
-        let (content, target) = (report_text.clone(), dialog.downgrade());
-        copy.connect_clicked(move |button| {
-            button.clipboard().set_text(&content.borrow());
-            if let Some(dialog) = target.upgrade() {
-                dialog.add_toast(adw::Toast::new(tr("Copied", "Copiado")));
-            }
-        });
-        Self {
-            dialog,
-            model,
-            connection,
-            revision,
-            states,
-            system,
-            win,
-            knob,
-            refresh,
-            notice,
-            text,
-            link,
-            technical,
-            technical_text,
-            report: report_text,
-            reset,
+        fn instance_init(object: &glib::subclass::InitializingObject<Self>) {
+            object.init_template();
         }
     }
 
-    /// O texto que o botão de copiar usa.
-    #[cfg(test)]
-    pub fn copied(&self) -> String {
-        self.report.borrow().clone()
+    impl ObjectImpl for DetailsDialog {
+        fn constructed(&self) {
+            self.parent_constructed();
+            self.reset_group.set_description(Some(reset_hint()));
+        }
     }
+    impl WidgetImpl for DetailsDialog {}
+    impl AdwDialogImpl for DetailsDialog {}
+    impl PreferencesDialogImpl for DetailsDialog {}
 
+    #[gtk::template_callbacks]
+    impl DetailsDialog {
+        #[template_callback]
+        fn refresh(&self) {
+            let _ = self.refresh_button.activate_action("win.refresh", None);
+        }
+
+        #[template_callback]
+        fn copy(&self) {
+            let dialog = self.obj();
+            dialog.clipboard().set_text(&self.report.borrow());
+            dialog.add_toast(adw::Toast::new(tr("Copied", "Copiado")));
+        }
+    }
+}
+
+glib::wrapper! {
+    pub struct DetailsDialog(ObjectSubclass<imp::DetailsDialog>)
+        @extends adw::PreferencesDialog, adw::Dialog, gtk::Widget,
+        @implements gtk::Accessible, gtk::Buildable, gtk::ConstraintTarget, gtk::ShortcutManager;
+}
+
+impl Default for DetailsDialog {
+    fn default() -> Self {
+        glib::Object::new()
+    }
+}
+
+impl DetailsDialog {
     /// Com a reação ao áudio nos LEDs, o teclado não é lido.
     pub fn set_reacting(&self, reacting: bool) {
-        self.refresh.set_sensitive(!reacting);
-        self.refresh.set_tooltip_text(Some(if reacting {
+        let refresh = &self.imp().refresh_button;
+        refresh.set_sensitive(!reacting);
+        refresh.set_tooltip_text(Some(if reacting {
             tr(
                 "Not updated while the audio reaction controls the LEDs",
                 "Sem atualização enquanto a reação ao áudio controla os LEDs",
@@ -363,43 +289,63 @@ impl DetailsDialog {
         }));
     }
 
-    pub fn show(
+    pub fn update(
         &self,
         status: &Status,
         revision: Option<&Revision>,
         states: States,
         failure: Option<&Error>,
     ) {
+        let imp = self.imp();
         let summary = Summary::new(status, revision, states, failure);
-        self.technical.set_visible(summary.technical.is_some());
+        imp.technical_group.set_visible(summary.technical.is_some());
         if let Some(technical) = &summary.technical {
-            self.technical_text.set_label(technical);
-            self.report.replace(report(technical, revision));
+            imp.technical_label.set_label(technical);
+            imp.report.replace(report(technical, revision));
         }
         let rows = [
-            (&self.system, summary.system),
-            (&self.win, summary.win),
-            (&self.knob, summary.knob),
+            (&imp.system_row, summary.system),
+            (&imp.win_row, summary.win),
+            (&imp.knob_row, summary.knob),
         ];
-        self.states
+        imp.states_group
             .set_visible(rows.iter().any(|(_, value)| value.is_some()));
         for (row, value) in rows {
             row.set_visible(value.is_some());
             row.set_subtitle(value.unwrap_or_default());
         }
-        self.model.set_subtitle(summary.model);
-        self.connection.set_subtitle(summary.connection);
-        self.revision.set_visible(summary.revision.is_some());
-        self.revision
+        imp.model_row.set_subtitle(summary.model);
+        imp.connection_row.set_subtitle(summary.connection);
+        imp.revision_row.set_visible(summary.revision.is_some());
+        imp.revision_row
             .set_subtitle(&summary.revision.unwrap_or_default());
-        self.reset.set_visible(summary.reset);
-        self.notice.set_visible(summary.notice.is_some());
-        self.link
+        imp.reset_group.set_visible(summary.reset);
+        imp.notice_group.set_visible(summary.notice.is_some());
+        imp.report_group
             .set_visible(summary.notice.as_ref().is_some_and(|notice| notice.report));
         if let Some(notice) = summary.notice {
-            self.notice.set_title(notice.title);
-            self.text.set_label(notice.text);
+            imp.notice_group.set_title(notice.title);
+            // Um rótulo, e não a descrição do grupo, que interpretaria marcação no
+            // nome informado pelo teclado.
+            imp.notice_label.set_label(notice.text);
         }
+    }
+}
+
+/// O que o teste da janela confere.
+#[cfg(test)]
+impl DetailsDialog {
+    pub fn refresh_button(&self) -> gtk::Button {
+        self.imp().refresh_button.get()
+    }
+
+    pub fn system_row(&self) -> adw::ActionRow {
+        self.imp().system_row.get()
+    }
+
+    /// O texto que o botão de copiar usa.
+    pub fn copied(&self) -> String {
+        self.imp().report.borrow().clone()
     }
 }
 

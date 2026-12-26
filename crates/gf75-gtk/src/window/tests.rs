@@ -287,22 +287,22 @@ fn check_details() {
     wait(Duration::from_millis(300));
     let check = |check: &dyn Fn(&DetailsDialog)| check(content.details.borrow().as_ref().unwrap());
     check(&|details| {
-        assert!(!details.refresh.is_sensitive());
-        assert_eq!(details.system.subtitle().as_deref(), Some("Mac"));
+        assert!(!details.refresh_button().is_sensitive());
+        assert_eq!(details.system_row().subtitle().as_deref(), Some("Mac"));
     });
     content.show_live(None);
     check(&|details| {
-        assert!(details.refresh.is_sensitive());
-        details.refresh.emit_clicked();
+        assert!(details.refresh_button().is_sensitive());
+        details.refresh_button().emit_clicked();
     });
     assert_eq!(refreshed.get(), 1);
 
     // Acompanha uma troca, e some sem o cabo.
     content.show(&states(gf75_core::System::Android));
     content.show(&Status::Ready(Lighting::fallback()));
-    check(&|details| assert_eq!(details.system.subtitle().as_deref(), Some("Android")));
+    check(&|details| assert_eq!(details.system_row().subtitle().as_deref(), Some("Android")));
     content.show(&Status::Disconnected);
-    check(&|details| assert!(!details.system.is_visible()));
+    check(&|details| assert!(!details.system_row().is_visible()));
 
     // Uma falha ao aplicar continua disponível para copiar depois da releitura.
     content.show(&Status::ApplyFailed(Error::Hid("sem resposta".into())));
@@ -1005,6 +1005,7 @@ fn wait_until(what: &str, done: impl Fn() -> bool) {
 #[ignore = "precisa de um servidor gráfico: make check-ui"]
 fn verifica_a_interface() {
     adw::init().unwrap();
+    crate::resources::register();
     // O Broadway do GTK 4.14 não informa o DPI do texto, e os breakpoints em
     // `sp` nunca se aplicam. Fixo, o resultado é igual em qualquer ambiente.
     gtk::Settings::default()
@@ -1029,6 +1030,13 @@ fn verifica_a_interface() {
     check_updates();
     check_menu();
     check_quit();
+    let window = adw::Window::new();
+    window.present();
+    crate::shortcuts_dialog::tests::check_shortcuts(&window, || {
+        wait(Duration::from_millis(300));
+    });
+    window.close();
+    crate::about_dialog::tests::check_about();
     crate::preferences_dialog::tests::check_dialog(|| wait(Duration::from_millis(100)));
 }
 
@@ -1041,6 +1049,7 @@ fn captura_as_telas() {
     let dir = std::env::var("GF75_CAPTURAS").expect("defina GF75_CAPTURAS");
     let dir = std::path::Path::new(&dir);
     adw::init().unwrap();
+    crate::resources::register();
 
     let lighting = Lighting {
         mode: Mode::Fixed,
@@ -1295,7 +1304,7 @@ fn captura_as_telas() {
         }
         if name == "preferencias" {
             let (preferences, _) = crate::settings::tests::in_memory();
-            preferences_dialog(&preferences).present(Some(&window));
+            PreferencesDialog::new(&preferences).present(Some(&window));
         }
         if name.starts_with("detalhes") || name.ends_with("detalhes") {
             content.open_details(&window);
@@ -1306,11 +1315,9 @@ fn captura_as_telas() {
         if name == "sobre" {
             about_dialog().present(Some(&window));
         }
-        let shortcuts = (name == "atalhos").then(|| shortcuts_window(&window));
-        if let Some(shortcuts) = &shortcuts {
-            shortcuts.present();
+        if name == "atalhos" {
+            show_shortcuts(&window);
         }
-        let window: gtk::Window = shortcuts.map_or_else(|| window.upcast(), |s| s.upcast());
 
         // Tempo para as animações de abertura terminarem.
         wait(Duration::from_millis(1000));

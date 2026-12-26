@@ -15,10 +15,11 @@ use crate::about_dialog::about_dialog;
 use crate::details_dialog::{DetailsDialog, REPORT};
 use crate::i18n::{apply_failure, is_portuguese, read_failure, tr};
 use crate::lighting_page::LightingPage;
-use crate::news_dialog::news_dialog;
-use crate::preferences_dialog::preferences_dialog;
+use crate::news_dialog::NewsDialog;
+use crate::preferences_dialog::PreferencesDialog;
 use crate::reaction_page::ReactionPage;
 use crate::settings::Preferences;
+use crate::shortcuts_dialog::show_shortcuts;
 use crate::update::{self, Updater};
 use crate::worker::{Status, Worker};
 
@@ -286,7 +287,7 @@ impl Content {
     }
 
     fn fill(&self, details: &DetailsDialog) {
-        details.show(
+        details.update(
             &self.status.borrow(),
             self.revision.borrow().as_ref(),
             self.states.get(),
@@ -295,16 +296,16 @@ impl Content {
     }
 
     fn open_details(self: &Rc<Self>, parent: &impl IsA<gtk::Widget>) {
-        let details = DetailsDialog::new();
+        let details = DetailsDialog::default();
         self.fill(&details);
         details.set_reacting(self.reacting.is_revealed());
         let weak = Rc::downgrade(self);
-        details.dialog.connect_closed(move |_| {
+        details.connect_closed(move |_| {
             if let Some(content) = weak.upgrade() {
                 content.details.take();
             }
         });
-        details.dialog.present(Some(parent));
+        details.present(Some(parent));
         self.details.replace(Some(details));
     }
 
@@ -710,7 +711,7 @@ impl Content {
             return false;
         }
         let ignoring = updater.clone();
-        news_dialog(
+        NewsDialog::new(
             &updates,
             &updater.installed,
             update::channel(),
@@ -960,7 +961,7 @@ pub fn build(app: &adw::Application, hidden: bool) -> adw::ApplicationWindow {
             .build(),
         gio::ActionEntry::builder("preferences")
             .activate(move |window: &adw::ApplicationWindow, _, _| {
-                preferences_dialog(&preferences).present(Some(window));
+                PreferencesDialog::new(&preferences).present(Some(window));
             })
             .build(),
         gio::ActionEntry::builder("refresh")
@@ -1004,7 +1005,7 @@ pub fn build(app: &adw::Application, hidden: bool) -> adw::ApplicationWindow {
             .build(),
         gio::ActionEntry::builder("shortcuts")
             .activate(|window: &adw::ApplicationWindow, _, _| {
-                shortcuts_window(window).present();
+                show_shortcuts(window);
             })
             .build(),
         gio::ActionEntry::builder("about")
@@ -1098,57 +1099,6 @@ fn keep_in_background(
             glib::Propagation::Proceed
         }
     });
-}
-
-/// Atalhos do app, na janela padrão do GTK.
-///
-/// Ela está descontinuada desde o GTK 4.18, mas a substituta exige a libadwaita
-/// 1.8, mais nova que a mínima. A troca está na issue #83.
-#[allow(deprecated)]
-fn shortcuts_window(parent: &impl IsA<gtk::Window>) -> gtk::ShortcutsWindow {
-    let shortcuts = [
-        ("<Control>s", tr("Apply Changes", "Aplicar ajustes")),
-        ("F10", tr("Main Menu", "Menu principal")),
-        ("<Control>comma", tr("Preferences", "Preferências")),
-        (
-            "<Control>question",
-            tr("Keyboard Shortcuts", "Atalhos de teclado"),
-        ),
-        ("<Control>w", tr("Close Window", "Fechar janela")),
-        ("<Control>q", tr("Quit", "Encerrar")),
-    ];
-    let items: String = shortcuts
-        .iter()
-        .map(|(accelerator, title)| {
-            format!(
-                r#"<child><object class="GtkShortcutsShortcut">
-                     <property name="accelerator">{}</property>
-                     <property name="title">{}</property>
-                   </object></child>"#,
-                glib::markup_escape_text(accelerator),
-                glib::markup_escape_text(title),
-            )
-        })
-        .collect();
-    let ui = format!(
-        r#"<interface>
-             <object class="GtkShortcutsWindow" id="window">
-               <property name="modal">true</property>
-               <child><object class="GtkShortcutsSection">
-                 <child><object class="GtkShortcutsGroup">
-                   <property name="title">{}</property>
-                   {items}
-                 </object></child>
-               </object></child>
-             </object>
-           </interface>"#,
-        glib::markup_escape_text(tr("General", "Geral")),
-    );
-    let window: gtk::ShortcutsWindow = gtk::Builder::from_string(&ui)
-        .object("window")
-        .expect("janela de atalhos");
-    window.set_transient_for(Some(parent));
-    window
 }
 
 #[cfg(test)]
