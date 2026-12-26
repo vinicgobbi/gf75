@@ -62,11 +62,15 @@ Uma tela tem um módulo, um template e um widget, com o mesmo nome:
 | Detalhes do teclado | `details_dialog.rs` | `details_dialog.ui` | `Gf75DetailsDialog` |
 | Novidades | `news_dialog.rs` | `news_dialog.ui` | `Gf75NewsDialog` |
 | Sobre | `about_dialog.rs` | – (a partir do metainfo) | `AdwAboutDialog` |
+| Atalhos | `shortcuts_dialog.rs` | `shortcuts_dialog.ui` e, antes da libadwaita 1.8, `shortcuts_window.ui` | `AdwShortcutsDialog` |
 
-Módulos sem tela: `settings.rs` (GSettings), `worker.rs`, `session.rs`, `update.rs` e `i18n.rs`.
+Módulos sem tela: `resources.rs` (GResource), `settings.rs` (GSettings), `worker.rs`, `session.rs`, `update.rs` e `i18n.rs`.
 
 - Templates em `crates/gf75-gtk/resources/`, no GResource `/br/dev/vinicgobbi/gf75/`. O `build.rs` os
   compila com `glib-compile-resources`, como já faz com o schema, sem dependência nova.
+- Textos do template em inglês, com `translatable="yes"`, e a tradução em `po/pt_BR.po`. A compilação
+  falha se faltar uma. Até o gettext (#85), o `build.rs` gera um GResource por idioma, e os textos do
+  código continuam em `tr`.
 - No template: estrutura, textos, propriedades fixas e ações. No Rust: estado e comportamento.
 - IDs em `snake_case`, iguais ao campo `#[template_child]`: `brightness_scale`, `apply_button`.
 - Widgets criados em código só quando a quantidade depende dos dados, como as cores do gradiente e as
