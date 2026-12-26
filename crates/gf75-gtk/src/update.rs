@@ -157,13 +157,11 @@ pub fn describe(error: UpdateError) -> String {
             "Muitos pedidos ao GitHub a partir da sua rede. Tente de novo em uma hora",
         )
         .into(),
-        UpdateError::Server(status) => format!(
-            "{} ({status})",
-            tr(
-                "GitHub could not answer. Try again later",
-                "O GitHub não conseguiu responder. Tente mais tarde"
-            )
-        ),
+        UpdateError::Server(_) => tr(
+            "GitHub could not answer. Try again later",
+            "O GitHub não conseguiu responder. Tente mais tarde",
+        )
+        .into(),
         UpdateError::InvalidResponse => tr(
             "Unexpected answer from GitHub. Try again later",
             "Resposta inesperada do GitHub. Tente mais tarde",

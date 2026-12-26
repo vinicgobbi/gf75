@@ -27,8 +27,45 @@ fn prefers_portuguese(names: &[impl AsRef<str>]) -> bool {
         == Some("pt")
 }
 
-/// Descrição do erro para o usuário. As mensagens do núcleo são em português; em
-/// inglês, as falhas de protocolo trazem o detalhe técnico para o relato.
+/// O que aconteceu ao ler o teclado e o que fazer, sem termos internos.
+pub fn read_failure(error: &Error) -> &'static str {
+    match error {
+        Error::Ambiguous(_) => tr(
+            "More than one keyboard found. Leave only one connected.",
+            "Mais de um teclado encontrado. Deixe só um conectado.",
+        ),
+        _ => tr(
+            "Could not read the keyboard. Reconnect the cable and try again.",
+            "Não foi possível ler o teclado. Reconecte o cabo e tente de novo.",
+        ),
+    }
+}
+
+/// O que aconteceu ao aplicar os ajustes e o que fazer. O aviso tem uma linha só:
+/// em 360 px cabem uns 38 caracteres.
+pub fn apply_failure(error: &Error) -> &'static str {
+    match error {
+        Error::Ambiguous(_) => tr(
+            "Several keyboards. Leave only one.",
+            "Há mais de um teclado. Deixe só um.",
+        ),
+        Error::DirectModeActive => tr(
+            "Not applied. Stop the audio reaction.",
+            "Não aplicado. Pare a reação ao áudio.",
+        ),
+        Error::UntestedRevision(_) => tr(
+            "Effect not available. Use Static.",
+            "Efeito indisponível. Use o Estático.",
+        ),
+        _ => tr(
+            "Not applied. Reconnect the cable.",
+            "Não aplicado. Reconecte o cabo.",
+        ),
+    }
+}
+
+/// Detalhe técnico do erro, para o relato. Aparece só nos Detalhes do teclado. As
+/// mensagens do núcleo são em português.
 pub fn describe(error: &Error) -> String {
     if is_portuguese() {
         error.to_string()
@@ -119,6 +156,27 @@ mod tests {
             (&[], false),
         ] {
             assert_eq!(prefers_portuguese(names), portuguese, "{names:?}");
+        }
+    }
+
+    /// Os avisos não mostram bytes, comandos nem a estrutura do erro.
+    #[test]
+    fn avisos_nao_mostram_detalhes_internos() {
+        for error in [
+            Error::Ambiguous(2),
+            Error::DirectModeActive,
+            Error::UntestedRevision(Default::default()),
+            Error::PermissionDenied("/dev/hidraw1".into()),
+            Error::Hid("hid_error".into()),
+        ] {
+            assert!(apply_failure(&error).chars().count() <= 38);
+            for text in [read_failure(&error), apply_failure(&error)] {
+                assert_eq!(text.matches('.').count(), 2, "o que houve e o que fazer");
+                assert!(!text.contains(&describe(&error)));
+                for term in ["HID", "hid", "udev", "/dev", "byte", "{", "["] {
+                    assert!(!text.contains(term), "{text}");
+                }
+            }
         }
     }
 

@@ -33,8 +33,8 @@ pub fn accent_description(accent: Accent) -> &'static str {
             "Consultando a cor de destaque…",
         ),
         Accent::NoPortal => tr(
-            "The system portal is not available",
-            "O portal do sistema não está disponível",
+            "A system component is missing. See the GF75 page for help",
+            "Falta um componente do sistema. Veja a ajuda na página do GF75",
         ),
         Accent::Unsupported => tr(
             "Your desktop environment does not provide an accent color",

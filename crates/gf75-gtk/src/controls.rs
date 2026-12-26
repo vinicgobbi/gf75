@@ -52,10 +52,11 @@ pub struct Controls {
     preview: KeyboardPreview,
     /// Como recuperar o teclado, só depois de uma falha de comunicação.
     pub reset: adw::PreferencesGroup,
-    /// Diz de onde vem o estado mostrado.
+    /// Diz de onde vem o estado mostrado, ou que ele está sendo lido.
     keyboard_row: adw::ActionRow,
     /// Se a base sem o teclado veio de uma leitura, e não do padrão.
     remembered: Cell<bool>,
+    reading: Cell<bool>,
     power: adw::SwitchRow,
     effect: adw::ComboRow,
     effect_names: gtk::StringList,
@@ -225,6 +226,7 @@ impl Controls {
             reset,
             keyboard_row,
             remembered: Cell::default(),
+            reading: Cell::default(),
             power,
             effect,
             effect_names,
@@ -547,6 +549,18 @@ impl Controls {
         self.draft.borrow().is_dirty()
     }
 
+    /// O cabo foi conectado, e o estado ainda está sendo lido.
+    pub fn set_reading(&self, reading: bool) {
+        if self.reading.replace(reading) != reading {
+            self.render();
+        }
+    }
+
+    #[cfg(test)]
+    pub fn keyboard_subtitle(&self) -> String {
+        self.keyboard_row.subtitle().unwrap_or_default().into()
+    }
+
     /// Sem o teclado, mostra o último estado lido. Os ajustes continuam, mas só
     /// podem ser aplicados quando ele for conectado pelo cabo.
     pub fn disconnect(&self) {
@@ -678,6 +692,7 @@ impl Controls {
         }));
         self.keyboard_row
             .set_subtitle(match (connected, self.remembered.get()) {
+                _ if self.reading.get() => tr("Reading the keyboard…", "Lendo o teclado…"),
                 (true, _) => tr("Connected by USB cable", "Conectado pelo cabo USB"),
                 // O motivo aparece no aviso acima da prévia.
                 (false, true) => tr(

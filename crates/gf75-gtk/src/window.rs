@@ -6,15 +6,15 @@ use std::time::Duration;
 
 use adw::prelude::*;
 use gf75_core::{
-    Accent, AccentWatcher, Change, ColorSource, Features, Frame, Revision, States, UpdateError,
-    Updates,
+    Accent, AccentWatcher, Change, ColorSource, Error, Features, Frame, Revision, States,
+    UpdateError, Updates,
 };
 use gtk::{gio, glib};
 
 use crate::controls::Controls;
 use crate::details::{Details, REPORT};
 use crate::dialog::{about_dialog, preferences_dialog};
-use crate::i18n::{is_portuguese, tr};
+use crate::i18n::{apply_failure, is_portuguese, read_failure, tr};
 use crate::news;
 use crate::preferences::Preferences;
 use crate::reaction::ReactionPage;
@@ -74,6 +74,8 @@ struct Content {
     status: RefCell<Status>,
     revision: RefCell<Option<Revision>>,
     states: Cell<States>,
+    /// Última falha desta sessão, para o relato nos detalhes.
+    failure: RefCell<Option<Error>>,
     /// Janela de detalhes, enquanto estiver aberta.
     details: RefCell<Option<Details>>,
     /// A cor do sistema mudou ou o cabo foi reconectado, e falta acompanhar.
@@ -162,6 +164,7 @@ impl Content {
             status: RefCell::new(Status::Reading),
             revision: RefCell::default(),
             states: Cell::default(),
+            failure: RefCell::default(),
             details: RefCell::default(),
             sync_due: Cell::default(),
             accent_known: Cell::default(),
@@ -217,6 +220,13 @@ impl Content {
             Status::Disconnected | Status::Receiver | Status::Bluetooth => self.set_revision(None),
             Status::Revision(revision) => self.set_revision(revision.clone()),
             Status::States(states) => self.states.set(*states),
+            Status::Failed(error) | Status::ApplyFailed(error) => {
+                glib::g_warning!("gf75", "Falha no teclado: {error}");
+                self.failure.replace(Some(error.clone()));
+            }
+            Status::Unrecognized(mismatch) => {
+                glib::g_warning!("gf75", "Teclado não reconhecido: {mismatch}");
+            }
             _ => {}
         }
         if !matches!(
@@ -253,6 +263,7 @@ impl Content {
             &self.status.borrow(),
             self.revision.borrow().as_ref(),
             self.states.get(),
+            self.failure.borrow().as_ref(),
         );
     }
 
@@ -271,6 +282,12 @@ impl Content {
     }
 
     fn show_status(self: &Rc<Self>, status: &Status) {
+        if !matches!(
+            status,
+            Status::ApplyFailed(_) | Status::Revision(_) | Status::States(_)
+        ) {
+            self.controls.set_reading(*status == Status::Reading);
+        }
         match status {
             Status::Ready(lighting) => {
                 self.controls.update(lighting);
@@ -290,11 +307,7 @@ impl Content {
             }
             Status::Revision(_) | Status::States(_) => {}
             Status::ApplyFailed(error) => {
-                let toast = adw::Toast::new(&format!(
-                    "{}: {error}",
-                    tr("Could not apply", "Não foi possível aplicar")
-                ));
-                toast.set_use_markup(false);
+                let toast = adw::Toast::new(apply_failure(error));
                 // Aparece mesmo com o aviso da última escolha ainda aberto.
                 toast.set_priority(adw::ToastPriority::High);
                 self.toasts.add_toast(toast);
@@ -329,6 +342,7 @@ impl Content {
     /// A primeira cor, lida ao abrir o app, só é oferecida. As trocas seguintes
     /// vão sozinhas para o teclado.
     fn set_accent(self: &Rc<Self>, accent: Accent) {
+        glib::g_info!("gf75", "Cor do sistema: {accent:?}");
         let first = !self.accent_known.replace(true);
         self.controls.set_accent(accent);
         self.reaction.set_accent(accent);
@@ -667,14 +681,10 @@ impl Content {
                 ),
                 None,
             ),
-            Status::Reading => (
-                tr("Reading the keyboard…", "Lendo o teclado…").to_owned(),
-                None,
-            ),
             Status::NoPermission => (
                 tr(
-                    "No access to the keyboard: the system rule is missing",
-                    "Sem acesso ao teclado: falta a regra do sistema",
+                    "No access to the keyboard. A system file is missing.",
+                    "Sem acesso ao teclado. Falta um arquivo do sistema.",
                 )
                 .to_owned(),
                 Some((
@@ -683,13 +693,7 @@ impl Content {
                 )),
             ),
             Status::Failed(error) => (
-                format!(
-                    "{}: {error}",
-                    tr(
-                        "Could not read the keyboard",
-                        "Não foi possível ler o teclado"
-                    )
-                ),
+                read_failure(error).to_owned(),
                 Some((tr("Try Again", "Tentar novamente"), "win.retry")),
             ),
             Status::Unrecognized(_) => (
@@ -709,14 +713,16 @@ impl Content {
             {
                 (
                     tr(
-                        "Keyboard revision not tested: only the Static effect, brightness and on/off are available",
-                        "Revisão do teclado não testada: só o efeito Estático, brilho e liga/desliga estão disponíveis",
+                        "Revision not tested: limited effects",
+                        "Revisão não testada: efeitos limitados",
                     )
                     .to_owned(),
                     Some((tr("Details", "Detalhes"), "win.keyboard")),
                 )
             }
-            Status::Ready(_)
+            // Dura pouco: aparece só na linha do teclado.
+            Status::Reading
+            | Status::Ready(_)
             | Status::ApplyFailed(_)
             | Status::Revision(_)
             | Status::States(_) => {
@@ -1181,12 +1187,15 @@ mod tests {
             Status::Bluetooth,
             Status::NoPermission,
             Status::Unrecognized(Mismatch::Descriptor),
-            Status::Failed("falha".into()),
+            Status::Failed(Error::Ambiguous(2)),
         ] {
             content.show(&status);
             assert_eq!(content.toasts.child(), Some(page.clone()), "{status:?}");
-            assert!(content.connection.is_revealed(), "{status:?}");
-            assert!(!content.connection.title().is_empty());
+            // A leitura dura pouco e aparece só na linha do teclado.
+            let reading = status == Status::Reading;
+            assert_eq!(content.connection.is_revealed(), !reading, "{status:?}");
+            assert_eq!(content.connection.title().is_empty(), reading);
+            assert_eq!(content.controls.keyboard_subtitle().ends_with('…'), reading);
             assert!(content.controls.apply.is_visible());
             assert_eq!(
                 content.controls.reset.is_visible(),
@@ -1206,7 +1215,7 @@ mod tests {
             Some("win.permission-help")
         );
         assert_eq!(
-            action(Status::Failed("x".into())).as_deref(),
+            action(Status::Failed(Error::Ambiguous(2))).as_deref(),
             Some("win.retry")
         );
         assert_eq!(
@@ -1355,6 +1364,11 @@ mod tests {
         check(&|details| assert_eq!(details.system.subtitle().as_deref(), Some("Android")));
         content.show(&Status::Disconnected);
         check(&|details| assert!(!details.system.is_visible()));
+
+        // Uma falha ao aplicar continua disponível para copiar depois da releitura.
+        content.show(&Status::ApplyFailed(Error::Hid("sem resposta".into())));
+        content.show(&Status::Ready(Lighting::fallback()));
+        check(&|details| assert!(details.copied().contains("sem resposta")));
         window.close();
     }
 
@@ -1576,7 +1590,7 @@ mod tests {
         assert_eq!(applied.take(), [green]);
 
         // Se falhar, não insiste sozinho.
-        content.show(&Status::ApplyFailed("falha".into()));
+        content.show(&Status::ApplyFailed(Error::Hid("falha".into())));
         content.show(&ready(blue));
         content.show(&ready(blue));
         assert_eq!(applied.take(), []);
@@ -1957,7 +1971,19 @@ mod tests {
             ("sem-permissao", Status::NoPermission),
             (
                 "falha",
-                Status::Failed("resposta <inválida> & curta".into()),
+                Status::Failed(Error::Hid("resposta <inválida> & curta".into())),
+            ),
+            (
+                "falha-ao-aplicar",
+                Status::ApplyFailed(Error::Hid("resposta <inválida> & curta".into())),
+            ),
+            (
+                "estreita-falha-ao-aplicar",
+                Status::ApplyFailed(Error::Hid("resposta <inválida> & curta".into())),
+            ),
+            (
+                "detalhes-falha",
+                Status::Failed(Error::Hid("resposta <inválida> & curta".into())),
             ),
             (
                 "nao-reconhecido",

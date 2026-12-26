@@ -73,19 +73,21 @@ pub async fn request(request: Request, preferences: &Preferences) -> Result<(), 
         Request::Autostart(true) => std::env::current_exe()
             .map_err(|error| error.to_string())
             .and_then(|program| create_autostart(&autostart_file(), &program))
-            .map_err(|error| {
-                format!(
-                    "{}: {error}",
-                    tr("Could not turn on", "Não foi possível ativar")
-                )
-            }),
-        Request::Autostart(false) => remove_autostart(&autostart_file()).map_err(|error| {
-            format!(
-                "{}: {error}",
-                tr("Could not turn off", "Não foi possível desativar")
-            )
-        }),
+            .map_err(|error| autostart_failed(&error)),
+        Request::Autostart(false) => {
+            remove_autostart(&autostart_file()).map_err(|error| autostart_failed(&error))
+        }
     }
+}
+
+/// O detalhe fica só no log.
+fn autostart_failed(error: &str) -> String {
+    glib::g_warning!("gf75", "Início automático: {error}");
+    tr(
+        "Could not change this option. Try again.",
+        "Não foi possível mudar esta opção. Tente de novo.",
+    )
+    .to_owned()
 }
 
 async fn ask_portal(request: Request, autostart: bool) -> Result<(), String> {
@@ -110,22 +112,22 @@ async fn ask_portal(request: Request, autostart: bool) -> Result<(), String> {
             };
             granted.then_some(()).ok_or_else(|| {
                 tr(
-                    "The system did not allow the change",
-                    "O sistema não autorizou a mudança",
+                    "Not allowed. Check the app permissions in Settings.",
+                    "Não autorizado. Veja as permissões do app nas Configurações.",
                 )
                 .to_owned()
             })
         }
         Err(ashpd::Error::Response(_)) => Err(tr(
-            "The system did not allow the change",
-            "O sistema não autorizou a mudança",
+            "Not allowed. Check the app permissions in Settings.",
+            "Não autorizado. Veja as permissões do app nas Configurações.",
         )
         .to_owned()),
         Err(error) => {
             glib::g_warning!("gf75", "Portal de segundo plano: {error}");
             Err(tr(
-                "The system portal did not respond",
-                "O portal do sistema não respondeu",
+                "The system did not respond. Try again.",
+                "O sistema não respondeu. Tente de novo.",
             )
             .to_owned())
         }
@@ -149,9 +151,7 @@ fn registered_program(file: &Path) -> Option<PathBuf> {
 }
 
 fn create_autostart(file: &Path, program: &Path) -> Result<(), String> {
-    let program = program
-        .to_str()
-        .ok_or(tr("invalid program path", "caminho do programa inválido"))?;
+    let program = program.to_str().ok_or("caminho do programa inválido")?;
     // O Linux acrescenta isto se o programa foi atualizado enquanto rodava.
     let program = program.strip_suffix(" (deleted)").unwrap_or(program);
 
