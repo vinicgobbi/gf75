@@ -27,7 +27,7 @@
   </developer>
 
   <launchable type="desktop-id">br.dev.vinicgobbi.gf75.desktop</launchable>
-  <url type="homepage">https://github.com/vinicgobbi/gf75</url>
+  <url type="homepage">https://gf75.vinicgobbi.dev.br/</url>
   <url type="bugtracker">https://github.com/vinicgobbi/gf75/issues</url>
   <url type="vcs-browser">https://github.com/vinicgobbi/gf75</url>
   <url type="help">https://github.com/vinicgobbi/gf75#acesso-ao-teclado</url>
