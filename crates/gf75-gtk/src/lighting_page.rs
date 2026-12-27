@@ -697,7 +697,6 @@ impl LightingPage {
         }
     }
 
-    #[cfg(test)]
     pub fn is_reacting(&self) -> bool {
         self.imp().reacting.get()
     }
