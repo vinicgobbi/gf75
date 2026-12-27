@@ -1166,11 +1166,15 @@ fn verifica_a_interface() {
 /// Gera uma imagem de cada estado, para conferência visual:
 ///
 /// `GF75_CAPTURAS=/tmp/telas cargo test -p gf75-gtk captura_as_telas -- --ignored`
+///
+/// Com `GF75_ESCALA=2`, as imagens saem no dobro do tamanho, como as de `data/screenshots`.
+/// `GF75_TELAS=principal,claro` gera só essas telas.
 #[test]
 #[ignore = "precisa de uma sessão gráfica"]
 fn captura_as_telas() {
     let dir = std::env::var("GF75_CAPTURAS").expect("defina GF75_CAPTURAS");
     let dir = std::path::Path::new(&dir);
+    let scale = std::env::var("GF75_ESCALA").map_or(1.0, |scale| scale.parse().unwrap());
     adw::init().unwrap();
     crate::i18n::init();
     crate::resources::register();
@@ -1290,7 +1294,14 @@ fn captura_as_telas() {
         ("tema-claro", Status::Ready(lighting)),
         ("tema-claro-arco-iris", effect(15)),
     ];
+    let only = std::env::var("GF75_TELAS").ok();
     for (name, status) in screens {
+        if only
+            .as_ref()
+            .is_some_and(|only| !only.split(',').any(|screen| screen == name))
+        {
+            continue;
+        }
         let (preferences, _) = crate::settings::tests::in_memory();
         if ["ultima-escolha", "estreita-pendente"].contains(&name) {
             preferences.save_choice(&Change {
@@ -1444,6 +1455,7 @@ fn captura_as_telas() {
         wait(Duration::from_millis(1000));
         let (width, height) = (window.width(), window.height());
         let snapshot = gtk::Snapshot::new();
+        snapshot.scale(scale, scale);
         gtk::WidgetPaintable::new(Some(&window)).snapshot(
             &snapshot,
             f64::from(width),
