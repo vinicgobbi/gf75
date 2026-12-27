@@ -1157,6 +1157,14 @@ msgid "Background, startup and update options"
 msgstr "Opções de segundo plano, início automático e atualizações"
 
 #: data/br.dev.vinicgobbi.gf75.metainfo.xml
+msgid ""
+"With the audio reaction on, the keyboard follows the system color again "
+"whenever nothing is playing"
+msgstr ""
+"Com a reação ao áudio ligada, o teclado volta a acompanhar a cor do sistema "
+"sempre que nada estiver tocando"
+
+#: data/br.dev.vinicgobbi.gf75.metainfo.xml
 msgid "Works better with screen readers and with the keyboard alone"
 msgstr "Funciona melhor com leitores de tela e só com o teclado"
 

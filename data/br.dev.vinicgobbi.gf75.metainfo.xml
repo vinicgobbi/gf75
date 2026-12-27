@@ -67,6 +67,14 @@
 
   <!-- Preenchido pelo workflow de release. -->
   <releases>
+    <release version="0.8.1" date="2026-12-27">
+      <description>
+        <ul>
+          <li>With the audio reaction on, the keyboard follows the system color again whenever nothing is playing</li>
+        </ul>
+      </description>
+      <url type="details">https://github.com/vinicgobbi/gf75/releases/tag/v0.8.1</url>
+    </release>
     <release version="0.8.0" date="2026-12-26">
       <description>
         <ul>
