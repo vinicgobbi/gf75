@@ -3,5 +3,9 @@
 #
 # Uma frase curta por item, sem ponto final, com os mesmos itens nos dois idiomas.
 
-en = []
-pt_BR = []
+en = [
+    "With the audio reaction on, the keyboard follows the system color again whenever nothing is playing",
+]
+pt_BR = [
+    "Com a reação ao áudio ligada, o teclado volta a acompanhar a cor do sistema sempre que nada estiver tocando",
+]
