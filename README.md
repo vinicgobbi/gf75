@@ -119,8 +119,13 @@ Detalhes em [audio.md](docs/audio.md).
 - Enquanto a reação ao áudio lê o som, o sistema pode mostrar o ícone de microfone em
   uso, como faz o GNOME, mesmo sem usar o microfone. No modo **Sempre**, o ícone fica o
   tempo todo.
-- Enquanto a reação controla os LEDs, o botão **Aplicar** fica desativado. Com a
-  reação ligada, a sincronização com a cor do sistema muda só a cor da reação.
+- Enquanto a reação controla os LEDs, o botão **Aplicar** fica desativado, e a
+  sincronização com a cor do sistema muda só a cor da reação. A cor do efeito do
+  teclado é gravada uns 3 s depois que a reação para. No modo **Sempre**, só quando
+  ela é desligada.
+- Se o computador for desligado antes disso, o teclado fica com a cor anterior até o
+  app abrir de novo. No início automático, a cor é aplicada sozinha; ao abrir a janela,
+  ela aparece pronta para **Aplicar**.
 - Sem o teclado, a prévia mostra o último estado que o app leu. Se ele foi alterado
   por outro programa depois disso, a diferença só aparece ao conectar o cabo.
 

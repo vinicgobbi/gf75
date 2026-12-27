@@ -723,6 +723,111 @@ fn check_sync() {
     );
 }
 
+/// Com a reação só durante a mídia, a cor do sistema espera apenas enquanto a
+/// reação está com os LEDs.
+fn check_sync_with_reaction() {
+    let blue = Rgb::new(0x35, 0x84, 0xe4);
+    let green = Rgb::new(0x3a, 0x94, 0x4a);
+    let orange = Rgb::new(0xed, 0x5b, 0x00);
+    let ready = |color| {
+        Status::Ready(Lighting {
+            mode: Mode::Fixed,
+            color: Some(color),
+            brightness: 9,
+            custom_slot: color,
+            effects: Default::default(),
+        })
+    };
+    let live = || {
+        Some(Frame::off(
+            &gf75_core::Layout::f75(),
+            gf75_core::Accuracy::Exact,
+        ))
+    };
+    let open = |activation| {
+        let (preferences, _) = crate::settings::tests::in_memory();
+        preferences.set_sync(true);
+        preferences.set_activation(activation);
+        let applied = Rc::new(RefCell::new(Vec::new()));
+        let record = applied.clone();
+        let window = open_window(preferences, move |change: Change| {
+            record.borrow_mut().push(change.color.unwrap());
+        });
+        (window, applied)
+    };
+    let released = DIRECT_RELEASE_TIME + SYNC_DELAY;
+    // Adianta o fim da espera, já conferida com o tempo real nos primeiros casos.
+    let release = |window: &Window| {
+        window.imp().released_at.set(Some(Instant::now()));
+        window.sync_if_due();
+    };
+
+    // Sem mídia tocando, a troca vai para o teclado, mesmo com a janela fechada.
+    let (window, applied) = open(Activation::Media);
+    window.receive(&ready(blue));
+    window.set_accent(Accent::Available(blue));
+    window.set_accent(Accent::Available(green));
+    wait(SYNC_DELAY * 2);
+    assert_eq!(applied.take(), [green]);
+    window.receive(&ready(green));
+
+    // Tocando, espera. Uma pausa curta, em que o teclado ainda não voltou ao
+    // próprio efeito, não grava nada.
+    window.show_live(live());
+    window.set_accent(Accent::Available(orange));
+    wait(SYNC_DELAY * 2);
+    window.show_live(None);
+    wait(SYNC_DELAY);
+    window.show_live(live());
+    wait(released);
+    assert_eq!(applied.take(), []);
+
+    // Na pausa de verdade, grava uma vez.
+    window.show_live(None);
+    assert_eq!(applied.take(), []);
+    wait(released);
+    assert_eq!(applied.take(), [orange]);
+
+    // A música voltou bem na hora: sem aviso de erro, e a cor espera de novo.
+    window.show_live(live());
+    window.receive(&Status::ApplyFailed(Error::DirectModeActive));
+    assert!(window.imp().failure.borrow().is_none());
+    assert_eq!(applied.take(), []);
+    window.show_live(None);
+    release(&window);
+    assert_eq!(applied.take(), [orange]);
+
+    // O PC desligou com a mídia tocando e a cor pendente. No início com a sessão,
+    // ela é aplicada já na primeira leitura.
+    let (window, applied) = open(Activation::Media);
+    window.imp().sync_due.set(true);
+    window.set_accent(Accent::Available(green));
+    window.receive(&ready(blue));
+    assert_eq!(applied.take(), [green]);
+
+    // Se a mídia já estiver tocando nesse início, espera a primeira pausa.
+    let (window, applied) = open(Activation::Media);
+    window.imp().sync_due.set(true);
+    window.receive(&ready(blue));
+    window.show_live(live());
+    window.set_accent(Accent::Available(green));
+    assert_eq!(applied.take(), []);
+    window.show_live(None);
+    release(&window);
+    assert_eq!(applied.take(), [green]);
+
+    // No modo "Sempre", só depois de desligar a reação.
+    let (window, applied) = open(Activation::Always);
+    window.receive(&ready(blue));
+    window.set_accent(Accent::Available(blue));
+    window.set_accent(Accent::Available(green));
+    wait(SYNC_DELAY * 2);
+    assert_eq!(applied.take(), []);
+    window.preferences().set_activation(Activation::Off);
+    window.sync_if_due();
+    assert_eq!(applied.take(), [green]);
+}
+
 fn check_loss() {
     let blue = Rgb::new(0x35, 0x84, 0xe4);
     let green = Rgb::new(0x3a, 0x94, 0x4a);
@@ -1146,6 +1251,7 @@ fn verifica_a_interface() {
     check_details();
     check_portal();
     check_sync();
+    check_sync_with_reaction();
     check_loss();
     check_access_keys();
     check_background();

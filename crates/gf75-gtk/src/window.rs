@@ -5,13 +5,13 @@
 use std::cell::{Cell, OnceCell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use adw::prelude::*;
 use adw::subclass::prelude::*;
 use gf75_core::{
-    Accent, AccentWatcher, Change, ColorSource, Error, Features, Frame, Revision, States,
-    UpdateError, Updates,
+    Accent, AccentWatcher, Activation, Change, ColorSource, DIRECT_RELEASE_TIME, Error, Features,
+    Frame, Revision, States, UpdateError, Updates,
 };
 use gtk::{gio, glib};
 
@@ -112,6 +112,8 @@ mod imp {
         /// Aviso da perda, enquanto estiver na tela.
         pub loss: RefCell<Option<adw::Toast>>,
         pub sync_timer: RefCell<Option<glib::SourceId>>,
+        /// Quando o teclado terá voltado ao próprio efeito, depois da reação.
+        pub released_at: Cell<Option<Instant>>,
         #[cfg(test)]
         pub announced: RefCell<Vec<String>>,
         /// No lugar do worker, que os testes não têm.
@@ -332,6 +334,14 @@ impl Window {
     /// Recebe uma situação do teclado.
     fn receive(&self, status: &Status) {
         let imp = self.imp();
+        // A música começou bem na hora de gravar a cor do sistema. Ninguém pediu
+        // essa gravação agora: ela só espera a próxima pausa.
+        if *status == Status::ApplyFailed(Error::DirectModeActive)
+            && !imp.lighting_page.is_writing()
+        {
+            imp.sync_due.set(true);
+            return;
+        }
         match status {
             Status::Disconnected | Status::Receiver | Status::Bluetooth => self.set_revision(None),
             Status::Revision(revision) => self.set_revision(revision.clone()),
@@ -460,8 +470,14 @@ impl Window {
                 details.set_reacting(live);
             }
         }
+        let stopped = imp.lighting_page.is_reacting() && !live;
         imp.lighting_page.show_live(frame.clone());
         imp.reaction_page.show_live(frame);
+        if stopped {
+            imp.released_at
+                .set(Some(Instant::now() + DIRECT_RELEASE_TIME));
+            self.sync_if_due();
+        }
     }
 
     /// A primeira cor, lida ao abrir o app, só é oferecida. As trocas seguintes
@@ -489,8 +505,13 @@ impl Window {
             return;
         }
         imp.sync_due.set(true);
+        self.sync_after(SYNC_DELAY);
+    }
+
+    /// Tenta sincronizar depois de `delay`, no lugar de uma espera anterior.
+    fn sync_after(&self, delay: Duration) {
         let timer = glib::timeout_add_local_once(
-            SYNC_DELAY,
+            delay,
             glib::clone!(
                 #[weak(rename_to = window)]
                 self,
@@ -500,7 +521,7 @@ impl Window {
                 }
             ),
         );
-        if let Some(previous) = imp.sync_timer.replace(Some(timer)) {
+        if let Some(previous) = self.imp().sync_timer.replace(Some(timer)) {
             previous.remove();
         }
     }
@@ -537,14 +558,30 @@ impl Window {
 
     /// Leva a cor do sistema ao teclado sem esperar o clique em "Aplicar".
     ///
-    /// Com a reação ao áudio ligada, a cor do sistema é só uma fonte de cor dela
-    /// e nada é gravado. A sincronização fica pendente para quando a reação for
-    /// desligada. Onde a reação não é suportada, ela não segura a sincronização.
+    /// Enquanto a reação ao áudio está com os LEDs, nada é gravado. A sincronização
+    /// fica pendente até ela parar, como em uma pausa da música, e o teclado voltar
+    /// ao próprio efeito. No modo "Sempre", até ela ser desligada.
+    ///
+    /// A pendência não é guardada nem gravada ao encerrar: a sessão pode terminar o
+    /// app a qualquer momento. No próximo início, a cor é comparada de novo.
     fn sync_if_due(&self) {
         let imp = self.imp();
-        if self.preferences().reaction().activation.is_enabled() && imp.reaction_page.is_supported()
+        if !imp.sync_due.get() || imp.lighting_page.is_reacting() {
+            return;
+        }
+        if self.preferences().reaction().activation == Activation::Always
+            && imp.reaction_page.is_supported()
         {
             return;
+        }
+        // Se a música voltar durante a espera, a gravação não chega a ser pedida.
+        if let Some(at) = imp.released_at.get() {
+            let left = at.saturating_duration_since(Instant::now());
+            if !left.is_zero() {
+                self.sync_after(left);
+                return;
+            }
+            imp.released_at.set(None);
         }
         if imp.lighting_page.is_ready()
             && imp.sync_due.replace(false)
@@ -922,14 +959,11 @@ pub fn build(app: &adw::Application, hidden: bool) -> Window {
     let reaction = worker.clone();
     let target = window.downgrade();
     preferences.connect_reaction(move |settings| {
-        let enabled = settings.activation.is_enabled();
         reaction.configure(settings);
         if let Some(window) = target.upgrade() {
             window.imp().reaction_page.refresh();
-            // Desligada a reação, a cor do sistema volta a ser gravada no teclado.
-            if !enabled {
-                window.sync_if_due();
-            }
+            // A reação pode ter deixado de segurar a cor do sistema.
+            window.sync_if_due();
         }
     });
 
