@@ -6,7 +6,9 @@ Aplicativo nativo para Linux que controla a iluminação RGB do teclado
 **Epomaker x Aula F75**, com sincronização com a cor de destaque (accent color)
 do sistema. Escrito em Rust com GTK4 e libadwaita.
 
-![Janela principal do GF75, com a prévia do teclado e as opções de efeito, cor, brilho e velocidade](data/screenshots/principal.png)
+Site: [gf75.vinicgobbi.dev.br](https://gf75.vinicgobbi.dev.br/pt-br/)
+
+<img src="data/screenshots/principal.png" width="480" alt="Janela principal do GF75, com a prévia do teclado e as opções de efeito, cor, brilho e velocidade">
 
 ## Recursos
 
@@ -30,7 +32,7 @@ até você clicar em **Aplicar**. Enquanto houver ajustes pendentes, a aba Ilumi
 marcada com um ponto, e o botão **Descartar** volta a prévia e os controles ao que está no
 teclado.
 
-![Ajustes pendentes, com a prévia em rosa, o ponto na aba Iluminação e os botões Descartar e Aplicar](data/screenshots/pendente.png)
+<img src="data/screenshots/pendente.png" width="480" alt="Ajustes pendentes, com a prévia em rosa, o ponto na aba Iluminação e os botões Descartar e Aplicar">
 
 Sem o teclado no cabo, a prévia e os controles continuam disponíveis, com o último
 estado lido pelo app. Um aviso no topo explica por que não dá para aplicar. Os ajustes
@@ -76,7 +78,7 @@ As cores são escolhidas como na iluminação: a cor do sistema, as mesmas prede
 outra cor livre ou o multicolorido do teclado. Há ainda um gradiente com várias cores,
 da esquerda para a direita.
 
-![Aba Reação ao áudio, com o efeito Espectro na prévia em vermelho, roxo e azul](data/screenshots/reacao.png)
+<img src="data/screenshots/reacao.png" width="480" alt="Aba Reação ao áudio, com o efeito Espectro na prévia em vermelho, roxo e azul">
 
 Nada é gravado no teclado: o app envia as cores enquanto a reação está ativa e, quando
 ela para ou o app fecha, o teclado volta sozinho ao próprio efeito em cerca de 2 s.
@@ -117,8 +119,13 @@ Detalhes em [audio.md](docs/audio.md).
 - Enquanto a reação ao áudio lê o som, o sistema pode mostrar o ícone de microfone em
   uso, como faz o GNOME, mesmo sem usar o microfone. No modo **Sempre**, o ícone fica o
   tempo todo.
-- Enquanto a reação controla os LEDs, o botão **Aplicar** fica desativado. Com a
-  reação ligada, a sincronização com a cor do sistema muda só a cor da reação.
+- Enquanto a reação controla os LEDs, o botão **Aplicar** fica desativado, e a
+  sincronização com a cor do sistema muda só a cor da reação. A cor do efeito do
+  teclado é gravada uns 3 s depois que a reação para. No modo **Sempre**, só quando
+  ela é desligada.
+- Se o computador for desligado antes disso, o teclado fica com a cor anterior até o
+  app abrir de novo. No início automático, a cor é aplicada sozinha; ao abrir a janela,
+  ela aparece pronta para **Aplicar**.
 - Sem o teclado, a prévia mostra o último estado que o app leu. Se ele foi alterado
   por outro programa depois disso, a diferença só aparece ao conectar o cabo.
 
@@ -328,6 +335,11 @@ Para uma versão de teste, marque também **Versão de teste**. Ela sai como `0.
 marcada como pre-release, e só é avisada a quem incluiu as versões de teste nas
 preferências. As mudanças dela entram de novo nas notas da versão final.
 
+Depois de publicar uma versão final, o workflow dispara o deploy do
+[site](https://github.com/vinicgobbi/gf75-website), que mostra a última versão. Ele usa o
+segredo `SITE_DEPLOY_TOKEN`, um token restrito ao `gf75-website` com `Actions: write`. Se
+o aviso falhar, a release continua valendo e o site se atualiza sozinho em até um dia.
+
 Depois, traga o commit de versão para a `development`:
 
 ```sh
@@ -347,6 +359,8 @@ GF75 is a native Linux app that controls the RGB lighting of the **Epomaker x Au
 keyboard and can keep it in sync with the system accent color. The interface is available
 in English and Brazilian Portuguese.
 
+Website: [gf75.vinicgobbi.dev.br](https://gf75.vinicgobbi.dev.br/)
+
 It offers the Static effect, with a solid color, and 14 of the keyboard's animated
 effects, with brightness and speed.
 Ten of them accept any color. The other four use their own colors, which GF75 never
@@ -357,7 +371,7 @@ click **Apply**. While there are pending changes, a dot marks the Lighting tab, 
 **Discard** goes back to what is on the keyboard. The preview also works without the
 keyboard, showing the last state the app read.
 
-![GF75 main window, with the keyboard preview and the effect, color, brightness and speed options](data/screenshots/main.png)
+<img src="data/screenshots/main.png" width="480" alt="GF75 main window, with the keyboard preview and the effect, color, brightness and speed options">
 
 **Use System Color** is only available when the desktop environment provides an accent
 color through the XDG Desktop Portal. It has been tested on GNOME, which provides one since
@@ -372,7 +386,7 @@ Nothing is written to the keyboard: when the reaction stops, it returns to its o
 effect. While the sound is read, the system may show the microphone icon, as GNOME does,
 but the microphone is not used.
 
-![Audio Reaction tab, with the Spectrum effect in red, purple and blue on the preview](data/screenshots/reaction.png)
+<img src="data/screenshots/reaction.png" width="480" alt="Audio Reaction tab, with the Spectrum effect in red, purple and blue on the preview">
 
 Lighting can only be changed over the USB cable. The 2.4 GHz receiver and Bluetooth are
 detected, but not controlled. The app never touches the firmware. Only USB revision
