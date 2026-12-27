@@ -182,3 +182,25 @@ jobs:
           --title "GF75 $VERSION"
           --notes-file "$RUNNER_TEMP/release/bump/notas.md"
           "$RUNNER_TEMP"/release/pacotes/*
+
+  site:
+    name: Aviso ao site
+    needs: publish
+    # O site só mostra versões estáveis.
+    if: ${{ !inputs.simular && !inputs.teste }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    # A release já saiu: uma falha aqui não muda isso, e o site se atualiza sozinho uma vez por dia.
+    continue-on-error: true
+    permissions: {}
+    steps:
+      - name: Disparar o deploy do site
+        env:
+          # Token restrito ao gf75-website, com Actions: write. O GITHUB_TOKEN não alcança outro
+          # repositório.
+          GH_TOKEN: ${{ secrets.SITE_DEPLOY_TOKEN }}
+        run: |
+          if ! gh workflow run deploy.yml --repo vinicgobbi/gf75-website --ref main; then
+            echo '::warning::O site não foi avisado. Confira o segredo SITE_DEPLOY_TOKEN ou dispare o Deploy no gf75-website.'
+            exit 1
+          fi

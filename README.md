@@ -328,6 +328,11 @@ Para uma versão de teste, marque também **Versão de teste**. Ela sai como `0.
 marcada como pre-release, e só é avisada a quem incluiu as versões de teste nas
 preferências. As mudanças dela entram de novo nas notas da versão final.
 
+Depois de publicar uma versão final, o workflow dispara o deploy do
+[site](https://github.com/vinicgobbi/gf75-website), que mostra a última versão. Ele usa o
+segredo `SITE_DEPLOY_TOKEN`, um token restrito ao `gf75-website` com `Actions: write`. Se
+o aviso falhar, a release continua valendo e o site se atualiza sozinho em até um dia.
+
 Depois, traga o commit de versão para a `development`:
 
 ```sh
