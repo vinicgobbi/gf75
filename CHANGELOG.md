@@ -1,3 +1,9 @@
+## v0.8.1 (2026-12-27)
+
+### Correções
+
+- **gtk**: sincroniza a cor do sistema com a reação parada
+
 ## v0.8.0 (2026-12-26)
 
 ### Novidades

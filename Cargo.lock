@@ -384,7 +384,7 @@ dependencies = [
 
 [[package]]
 name = "gf75-core"
-version = "0.8.0"
+version = "0.8.1"
 dependencies = [
  "futures-core",
  "hidapi",
@@ -400,7 +400,7 @@ dependencies = [
 
 [[package]]
 name = "gf75-gtk"
-version = "0.8.0"
+version = "0.8.1"
 dependencies = [
  "ashpd",
  "gettext-rs",
