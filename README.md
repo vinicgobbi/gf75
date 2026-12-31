@@ -214,10 +214,9 @@ dados seus. Como em qualquer site, o GitHub vê o endereço IP. A última respos
 Por padrão, só o root acessa o canal de iluminação. A regra udev libera esse acesso
 para o usuário com a sessão ativa, apenas no cabo USB.
 
-Os pacotes e o `sudo make install` já instalam a regra. Para rodar sem instalar, ou no Flatpak, que
-não pode alterar o sistema, baixe
-[`70-gf75.rules`](https://raw.githubusercontent.com/vinicgobbi/gf75/main/data/udev/70-gf75.rules)
-ou use a cópia deste repositório:
+Os pacotes e o `sudo make install` já instalam a regra. No Flatpak, siga a
+[seção própria](#acesso-no-flatpak). Para rodar sem instalar, use a cópia deste
+repositório:
 
 ```sh
 sudo install -m 644 data/udev/70-gf75.rules /etc/udev/rules.d/
@@ -235,6 +234,34 @@ sudo udevadm control --reload
 > teclas. Com a regra instalada, programas executados pelo seu usuário podem ler a
 > digitação enviada por esse canal.
 
+### Acesso no Flatpak
+
+O Flatpak não pode alterar o sistema, então a regra udev precisa ser instalada à parte,
+uma vez só:
+
+1. Baixe
+   [`70-gf75.rules`](https://raw.githubusercontent.com/vinicgobbi/gf75/main/data/udev/70-gf75.rules).
+2. Na pasta em que o arquivo foi salvo, copie a regra e recarregue o udev:
+
+   ```sh
+   sudo install -m 644 70-gf75.rules /etc/udev/rules.d/
+   sudo udevadm control --reload
+   ```
+
+3. Desconecte e reconecte o cabo.
+
+O app também precisa da permissão do Flatpak para acessar dispositivos. Se ela foi
+retirada, o app avisa que precisa de uma permissão, mesmo com o cabo conectado. Para
+devolvê-la, rode os comandos abaixo e abra o app de novo:
+
+```sh
+flatpak override --user --device=all br.dev.vinicgobbi.gf75
+flatpak kill br.dev.vinicgobbi.gf75
+```
+
+O segundo encerra o app, que pode estar em segundo plano. Se ele já estiver fechado, o
+comando só avisa que não está em execução.
+
 ## Solução de problemas
 
 **Nenhum teclado encontrado:** o aviso no topo da janela pede o cabo. Use o cabo USB e
@@ -248,6 +275,9 @@ do teclado**, no menu, com um botão para copiar.
 **Sem acesso ao teclado:** instale a [regra udev](#acesso-ao-teclado) e reconecte o
 cabo. Se continuar, confira se o arquivo está em `/usr/lib/udev/rules.d/` ou em
 `/etc/udev/rules.d/` e se você está usando a sessão local, não uma sessão remota.
+
+**"O app precisa de uma permissão":** o teclado está no cabo, mas o Flatpak não deixa o app
+acessar dispositivos. Veja [Acesso no Flatpak](#acesso-no-flatpak).
 
 **A opção "Usar cor do sistema" está desativada:** o texto abaixo dela diz o motivo.
 
@@ -419,16 +449,7 @@ built with `make build CHANNEL=distro`, the check is always off.
 
 By default, only root can reach the lighting channel. A udev rule grants access to the
 user of the active session, only over the USB cable. The packages already include it. On
-Flatpak, which cannot change the system, download
-[`70-gf75.rules`](https://raw.githubusercontent.com/vinicgobbi/gf75/main/data/udev/70-gf75.rules)
-and run, in the folder where you saved it:
-
-```sh
-sudo install -m 644 70-gf75.rules /etc/udev/rules.d/
-sudo udevadm control --reload
-```
-
-Then disconnect and reconnect the cable. To remove it:
+Flatpak, follow [its own section](#access-on-flatpak). To remove the rule:
 
 ```sh
 sudo rm /etc/udev/rules.d/70-gf75.rules
@@ -438,6 +459,34 @@ sudo udevadm control --reload
 > **Warning:** the keyboard uses the same interface for the lighting and for some of the
 > keys. With the rule installed, programs run by your user can read the keystrokes sent
 > through that channel.
+
+### Access on Flatpak
+
+Flatpak cannot change the system, so the udev rule has to be installed separately, only
+once:
+
+1. Download
+   [`70-gf75.rules`](https://raw.githubusercontent.com/vinicgobbi/gf75/main/data/udev/70-gf75.rules).
+2. In the folder where you saved it, copy the rule and reload udev:
+
+   ```sh
+   sudo install -m 644 70-gf75.rules /etc/udev/rules.d/
+   sudo udevadm control --reload
+   ```
+
+3. Disconnect and reconnect the cable.
+
+The app also needs the Flatpak permission to access devices. If it was removed, the app
+says it needs a permission, even with the cable connected. To give it back, run the
+commands below and open the app again:
+
+```sh
+flatpak override --user --device=all br.dev.vinicgobbi.gf75
+flatpak kill br.dev.vinicgobbi.gf75
+```
+
+The second one closes the app, which may be running in the background. If it is already
+closed, the command only says that it is not running.
 
 ### If something goes wrong
 
