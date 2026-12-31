@@ -115,6 +115,10 @@ pub fn describe(error: &Error) -> String {
             "no permission to access {node}; install the GF75 udev rule",
             &[("node", &node.to_string())],
         ),
+        Error::NodeMissing(node) => tr_with(
+            "the keyboard is connected, but {node} does not exist; allow the app to access devices",
+            &[("node", &node.to_string())],
+        ),
         Error::Unrecognized(mismatch) => tr_with(
             "the keyboard is not a supported F75: {reason}",
             &[("reason", &describe_mismatch(mismatch))],
@@ -208,6 +212,7 @@ mod tests {
             Error::DirectModeActive,
             Error::UntestedRevision(Default::default()),
             Error::PermissionDenied("/dev/hidraw1".into()),
+            Error::NodeMissing("/dev/hidraw1".into()),
             Error::Hid("hid_error".into()),
         ] {
             assert!(apply_failure(&error).chars().count() <= 38);

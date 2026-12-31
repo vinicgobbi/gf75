@@ -13,6 +13,9 @@ pub enum Error {
     Ambiguous(usize),
     /// O usuário não tem acesso ao dispositivo; falta a regra udev.
     PermissionDenied(String),
+    /// O sistema lista o teclado, mas o nó dele não existe em `/dev`. Acontece no
+    /// Flatpak sem acesso aos dispositivos.
+    NodeMissing(String),
     /// O teclado não corresponde à assinatura do F75. Exceto pela leitura do modelo,
     /// em [`Mismatch::Reply`], nada foi enviado.
     Unrecognized(Mismatch),
@@ -66,6 +69,10 @@ impl fmt::Display for Error {
             Self::PermissionDenied(node) => write!(
                 f,
                 "sem permissão para acessar {node}; instale a regra udev do GF75"
+            ),
+            Self::NodeMissing(node) => write!(
+                f,
+                "o teclado está conectado, mas {node} não existe; libere o acesso do app aos dispositivos"
             ),
             Self::Unrecognized(mismatch) => {
                 write!(f, "o teclado não é um F75 suportado: {mismatch}")

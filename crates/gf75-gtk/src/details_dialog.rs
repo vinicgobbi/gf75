@@ -380,6 +380,7 @@ mod tests {
         for status in [
             Status::Reading,
             Status::NoPermission,
+            Status::NoDeviceAccess,
             Status::Failed(Error::Ambiguous(2)),
             Status::Receiver,
             Status::Bluetooth,
