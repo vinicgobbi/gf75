@@ -40,6 +40,9 @@ pub enum Status {
     Reading,
     Ready(Lighting),
     NoPermission,
+    /// Cabo conectado, mas o app não enxerga os dispositivos, como no Flatpak sem
+    /// essa permissão.
+    NoDeviceAccess,
     /// O teclado no cabo não é um F75 compatível.
     Unrecognized(Mismatch),
     Failed(Error),
@@ -494,6 +497,7 @@ fn status(connection: Connection, read: impl FnOnce() -> Result<Lighting, Error>
         Connection::Cable => match read() {
             Ok(lighting) => Status::Ready(lighting),
             Err(Error::PermissionDenied(_)) => Status::NoPermission,
+            Err(Error::NodeMissing(_)) => Status::NoDeviceAccess,
             Err(Error::NotFound) => Status::Disconnected,
             Err(Error::Unrecognized(mismatch)) => Status::Unrecognized(mismatch),
             Err(error) => Status::Failed(error),
@@ -501,11 +505,12 @@ fn status(connection: Connection, read: impl FnOnce() -> Result<Lighting, Error>
     }
 }
 
-/// Repete só enquanto faltar permissão.
+/// Repete só enquanto faltar acesso: ao conectar o cabo, o nó e a permissão dele
+/// podem demorar um instante.
 fn retry<T>(interval: Duration, mut action: impl FnMut() -> Result<T, Error>) -> Result<T, Error> {
     for _ in 1..OPEN_ATTEMPTS {
         match action() {
-            Err(Error::PermissionDenied(_)) => thread::sleep(interval),
+            Err(Error::PermissionDenied(_) | Error::NodeMissing(_)) => thread::sleep(interval),
             result => return result,
         }
     }
@@ -571,6 +576,10 @@ mod tests {
 
     fn denied() -> Error {
         Error::PermissionDenied("/dev/hidraw1".into())
+    }
+
+    fn missing() -> Error {
+        Error::NodeMissing("/dev/hidraw1".into())
     }
 
     #[derive(Default)]
@@ -1023,6 +1032,7 @@ mod tests {
     fn traduz_as_falhas_do_cabo() {
         for (error, expected) in [
             (denied(), Status::NoPermission),
+            (missing(), Status::NoDeviceAccess),
             (Error::NotFound, Status::Disconnected),
             (
                 Error::Unrecognized(Mismatch::Descriptor),
@@ -1035,7 +1045,7 @@ mod tests {
     }
 
     #[test]
-    fn insiste_so_enquanto_falta_permissao() {
+    fn insiste_so_enquanto_falta_acesso() {
         let mut calls = 0;
         let result = retry(Duration::ZERO, || {
             calls += 1;
@@ -1043,12 +1053,26 @@ mod tests {
         });
         assert_eq!(result, Ok(3));
 
+        for error in [denied(), missing()] {
+            let mut calls = 0;
+            let result = retry(Duration::ZERO, || {
+                calls += 1;
+                Err::<(), _>(error.clone())
+            });
+            assert_eq!((result, calls), (Err(error), OPEN_ATTEMPTS));
+        }
+
+        // Desconectado no meio: o nó some um instante antes do teclado.
         let mut calls = 0;
         let result = retry(Duration::ZERO, || {
             calls += 1;
-            Err::<(), _>(denied())
+            Err::<(), _>(if calls < 2 {
+                missing()
+            } else {
+                Error::NotFound
+            })
         });
-        assert_eq!((result, calls), (Err(denied()), OPEN_ATTEMPTS));
+        assert_eq!((result, calls), (Err(Error::NotFound), 2));
 
         let mut calls = 0;
         let result = retry(Duration::ZERO, || {

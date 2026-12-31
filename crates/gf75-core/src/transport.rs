@@ -89,7 +89,7 @@ impl HidTransport {
     pub(crate) fn open(node: &DeviceNode) -> Result<Self, Error> {
         let device = HidApi::new()?
             .open_path(&node.path)
-            .map_err(|error| open_error(node, error.into()))?;
+            .map_err(|error| open_error(node, error.into(), DeviceNode::locate))?;
         let mut descriptor = [0; MAX_REPORT_DESCRIPTOR_SIZE];
         let len = device.get_report_descriptor(&mut descriptor)?;
         // O nó pode ter passado a outro dispositivo depois da conferência no sysfs.
@@ -123,13 +123,23 @@ impl Transport for HidTransport {
 }
 
 /// A hidapi só informa a causa em texto; aqui ela é identificada pelo sistema.
-fn open_error(node: &DeviceNode, original: Error) -> Error {
+///
+/// Sem o nó, `locate` diz se o teclado foi desconectado durante a leitura ou se
+/// continua conectado, com o acesso bloqueado.
+fn open_error(
+    node: &DeviceNode,
+    original: Error,
+    locate: impl FnOnce() -> Result<DeviceNode, Error>,
+) -> Error {
     let path = Path::new(OsStr::from_bytes(node.path.as_bytes()));
     match OpenOptions::new().read(true).write(true).open(path) {
         Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
             Error::PermissionDenied(node.to_string())
         }
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Error::NotFound,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => match locate() {
+            Ok(current) if current.path == node.path => Error::NodeMissing(node.to_string()),
+            _ => Error::NotFound,
+        },
         _ => original,
     }
 }
@@ -177,17 +187,29 @@ mod tests {
             revision: Revision::default(),
         };
 
+        let unused = || panic!("só procura de novo se o nó não existe");
         assert_eq!(
-            open_error(&node("/nao/existe"), original()),
-            Error::NotFound
+            open_error(&node("/dev/null"), original(), unused),
+            original()
         );
-        assert_eq!(open_error(&node("/dev/null"), original()), original());
+
+        // Desconectado, ou reconectado em outro nó, durante a leitura.
+        for located in [Err(Error::NotFound), Ok(node("/dev/hidraw7"))] {
+            assert_eq!(
+                open_error(&node("/nao/existe"), original(), || located),
+                Error::NotFound
+            );
+        }
+        assert_eq!(
+            open_error(&node("/nao/existe"), original(), || Ok(node("/nao/existe"))),
+            Error::NodeMissing("/nao/existe".into())
+        );
 
         // Só o root pode abrir este arquivo para escrita.
         let protected = "/etc/passwd";
         if OpenOptions::new().write(true).open(protected).is_err() {
             assert_eq!(
-                open_error(&node(protected), original()),
+                open_error(&node(protected), original(), unused),
                 Error::PermissionDenied(protected.into())
             );
         }

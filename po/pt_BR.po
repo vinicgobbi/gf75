@@ -271,6 +271,15 @@ msgstr "sem permissão para acessar {node}; instale a regra udev do GF75"
 
 #: crates/gf75-gtk/src/i18n.rs
 #, python-brace-format
+msgid ""
+"the keyboard is connected, but {node} does not exist; allow the app to "
+"access devices"
+msgstr ""
+"o teclado está conectado, mas {node} não existe; libere o acesso do app aos "
+"dispositivos"
+
+#: crates/gf75-gtk/src/i18n.rs
+#, python-brace-format
 msgid "the keyboard is not a supported F75: {reason}"
 msgstr "o teclado não é um F75 suportado: {reason}"
 
@@ -660,6 +669,11 @@ msgstr "Resposta inesperada do GitHub. Tente mais tarde."
 msgid "#keyboard-access"
 msgstr "#acesso-ao-teclado"
 
+#. TRANSLATORS: section of README.md in your language.
+#: crates/gf75-gtk/src/window.rs
+msgid "#access-on-flatpak"
+msgstr "#acesso-no-flatpak"
+
 #: crates/gf75-gtk/src/window.rs
 msgid "Changes applied to the keyboard"
 msgstr "Ajustes aplicados ao teclado"
@@ -743,6 +757,10 @@ msgstr "Sem acesso ao teclado. Falta um arquivo do sistema."
 #: crates/gf75-gtk/src/window.rs
 msgid "See I_nstructions"
 msgstr "Ver in_struções"
+
+#: crates/gf75-gtk/src/window.rs
+msgid "No access to the keyboard. The app needs a permission."
+msgstr "Sem acesso ao teclado. O app precisa de uma permissão."
 
 #: crates/gf75-gtk/src/window.rs
 msgid "Tr_y Again"

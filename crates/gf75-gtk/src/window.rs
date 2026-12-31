@@ -293,6 +293,10 @@ impl Window {
                 // TRANSLATORS: section of README.md in your language.
                 window.open_help(tr("#keyboard-access"));
             }),
+            entry("device-help", |window| {
+                // TRANSLATORS: section of README.md in your language.
+                window.open_help(tr("#access-on-flatpak"));
+            }),
         ]);
     }
 
@@ -866,6 +870,10 @@ impl Window {
             Status::NoPermission => (
                 tr("No access to the keyboard. A system file is missing."),
                 Some((tr("See I_nstructions"), "win.permission-help")),
+            ),
+            Status::NoDeviceAccess => (
+                tr("No access to the keyboard. The app needs a permission."),
+                Some((tr("See I_nstructions"), "win.device-help")),
             ),
             Status::Failed(error) => (read_failure(error), Some((tr("Tr_y Again"), "win.retry"))),
             Status::Unrecognized(_) => (

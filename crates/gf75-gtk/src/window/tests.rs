@@ -168,6 +168,7 @@ fn check_offline() {
         Status::Receiver,
         Status::Bluetooth,
         Status::NoPermission,
+        Status::NoDeviceAccess,
         Status::Unrecognized(Mismatch::Descriptor),
         Status::Failed(Error::Ambiguous(2)),
     ] {
@@ -211,6 +212,10 @@ fn check_offline() {
     assert_eq!(
         action(Status::NoPermission).as_deref(),
         Some("win.permission-help")
+    );
+    assert_eq!(
+        action(Status::NoDeviceAccess).as_deref(),
+        Some("win.device-help")
     );
     assert_eq!(
         action(Status::Failed(Error::Ambiguous(2))).as_deref(),
@@ -1308,6 +1313,7 @@ fn captura_as_telas() {
         ("bluetooth", Status::Bluetooth),
         ("lendo", Status::Reading),
         ("sem-permissao", Status::NoPermission),
+        ("sem-dispositivos", Status::NoDeviceAccess),
         (
             "falha",
             Status::Failed(Error::Hid("resposta <inválida> & curta".into())),
